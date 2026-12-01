@@ -22,6 +22,7 @@ that needs an API key. [Not verified](#not-verified) lists what that leaves open
 | Models retire and prices rise on schedule | So the picker stays right without a new release. |
 | Whole paragraphs for the Realtime models | One request per paragraph, up to 1,000 characters, instead of four sentences or 400 characters: better intonation and fewer sessions. |
 | Read just the selection | A toolbar button and a right-click item read only the highlighted text, then stop. |
+| Hardened workflows | Releases are built without a write token, verifiable, and noted from the changelog. See [Workflows](#workflows). |
 | Windows build fix | The build wrote broken paths on Windows. |
 | Wider `.gitignore` | Keeps credentials and local files out of commits. |
 | Local server: your own voice names | For servers that don't list their voices ([issue #1](https://github.com/swrdfish/Narro/issues/1)). See [Local server](#local-server). |
@@ -135,6 +136,18 @@ as an error after reading started, and a model the server didn't list couldn't b
 
 This is the first of three steps from the design reviewed for issue #1. Network access to other
 computers with a Test button, and saved server profiles, are still to come.
+
+## Workflows
+
+- **Test** runs on pull requests and on pushes to `master`, once per change, with a read-only token.
+- **Release** builds and tests in a job that can only read, with no token kept in its checkout,
+  because installing dependencies runs their install scripts. A separate job with no install step
+  publishes. Each release gets the zip, `SHA256SUMS.txt` and a build provenance attestation, and
+  its notes are the version's section of `CHANGELOG.md`; it stops if that section is missing. Run
+  by hand, it's a dry run that publishes nothing.
+- **Landing page** runs only in the original repository, whose site it publishes.
+- **Every action is pinned to an exact commit,** with its version in a comment, and Dependabot
+  proposes updates monthly.
 
 ## Build fix
 

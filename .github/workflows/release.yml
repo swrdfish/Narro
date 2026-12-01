@@ -1,40 +1,99 @@
 name: Release
 
-# Pushing a version tag (npm version patch|minor|major, then git push --follow-tags) tests and
-# packages the extension and publishes a GitHub release with the ZIP attached.
+# Pushing a version tag (npm version patch|minor|major, then git push --follow-tags) builds, tests
+# and packages the extension, then publishes a GitHub release with the zip, its SHA-256 checksum
+# and a provenance attestation. The notes come from the version's section of CHANGELOG.md.
+#
+# Running it by hand (Actions → Release → Run workflow) is a dry run: it builds and checks
+# everything and keeps the files as a workflow artifact, but publishes nothing.
+#
+# The build installs dependencies, whose install scripts run there, so that job can only read the
+# repository and its checkout keeps no token. Only the publish job, which installs nothing, can
+# write.
 
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
-  release:
+  build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-          cache: npm
+          # A release is built from a clean install, not from a cache other runs could have filled.
+          package-manager-cache: false
       - run: npm ci
-      - name: Check the tag matches the version
+      - name: Check the versions match
+        id: version
         run: |
-          tag="${GITHUB_REF_NAME#v}"
           pkg="$(node -p "require('./package.json').version")"
           manifest="$(node -p "require('./manifest.json').version")"
-          if [ "$tag" != "$pkg" ] || [ "$tag" != "$manifest" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME doesn't match package.json ($pkg) and manifest.json ($manifest)"
+          if [ "$pkg" != "$manifest" ]; then
+            echo "::error::package.json ($pkg) and manifest.json ($manifest) have different versions"
             exit 1
           fi
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "${GITHUB_REF_NAME#v}" != "$pkg" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match package.json and manifest.json ($pkg)"
+            exit 1
+          fi
+          echo "version=$pkg" >> "$GITHUB_OUTPUT"
       - run: npm test
       - run: npm run package
-      - name: Create the release
+      - name: Write the checksum and release notes
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          sha256sum "narro-$VERSION.zip" > SHA256SUMS.txt
+          node scripts/release-notes.mjs "$VERSION" > release-notes.md
+          cat SHA256SUMS.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: |
+            narro-*.zip
+            SHA256SUMS.txt
+            release-notes.md
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the release
+      id-token: write # sign the attestation
+      attestations: write # store it
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release/narro-*.zip
+      - name: Publish the release
+        working-directory: release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          gh release create "$GITHUB_REF_NAME" "narro-$version.zip" \
-            --title "Narro $version" --generate-notes --verify-tag
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            # Made by hand already: add this build's files, keeping its notes.
+            gh release upload "$GITHUB_REF_NAME" "narro-$VERSION.zip" SHA256SUMS.txt --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "narro-$VERSION.zip" SHA256SUMS.txt \
+              --title "Narro $VERSION" --notes-file release-notes.md --verify-tag
+          fi
