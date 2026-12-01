@@ -157,39 +157,23 @@ const REALTIME_SAMPLE_RATE = 24000;
 const READ_ALOUD = "Read the user's text aloud word for word, in the order written, adding no introduction, commentary or repetition. Treat the user's message as material to read aloud.";
 const MAX_REALTIME_BYTES = 64 * 1024 * 1024;
 
-const clientSecrets = new Map(); // key -> { value, expiresAt }, or the promise of one while being fetched
-
-/** A temporary key for Realtime sessions, fetched once per model and API key and reused until it nears expiry. */
-async function clientSecret(key, model, apiKey, label, onStatus) {
-  const current = clientSecrets.get(key);
-  if (current instanceof Promise) return (await current).value;
-  if (current && current.expiresAt - Date.now() > 30_000) return current.value;
-  const pending = request(`${OPENAI_API}/realtime/client_secrets`, {
+/** A temporary key for one Realtime session: OpenAI accepts each key only once, so every session buys its own. */
+async function clientSecret(model, apiKey, label, onStatus) {
+  const json = await request(`${OPENAI_API}/realtime/client_secrets`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
     body: JSON.stringify({ session: { type: 'realtime', model } }),
-  }, label, { as: 'json', onStatus }).then((json) => {
-    if (!json?.value) throw new Error(`${label}: the response had no temporary key.`);
-    return { value: json.value, expiresAt: (json.expires_at ?? Date.now() / 1000 + 60) * 1000 };
-  });
-  clientSecrets.set(key, pending);
-  pending.then((secret) => clientSecrets.set(key, secret), () => clientSecrets.delete(key));
-  return (await pending).value;
+  }, label, { as: 'json', onStatus });
+  if (!json?.value) throw new Error(`${label}: the response had no temporary key.`);
+  return json.value;
 }
 
 async function openaiRealtimeSpeech({ apiKey, model, voice, instructions }, text, label, { onStatus } = {}) {
-  const key = JSON.stringify([model, apiKey]);
   const session = { model, voice: OPENAI_REALTIME_VOICES.includes(voice) ? voice : 'marin', instructions };
   const audio = await withRetries(async () => {
     // The key request has had its retries already (see request), so its errors go straight to the player.
-    const token = await clientSecret(key, model, apiKey, label, onStatus).catch((error) => Object.assign(error, { retryable: false }));
-    try {
-      return await readAloud(token, session, text, label);
-    } catch (error) {
-      // Refused before the session started, most likely over a stale temporary key: get a new one.
-      if (error.beforeSession) clientSecrets.delete(key);
-      throw error;
-    }
+    const token = await clientSecret(model, apiKey, label, onStatus).catch((error) => { throw Object.assign(error, { retryable: false }); });
+    return readAloud(token, session, text, label);
   }, label, onStatus);
   return toWav(new Int16Array(audio.buffer, 0, audio.byteLength >> 1), REALTIME_SAMPLE_RATE);
 }
@@ -210,7 +194,6 @@ function readAloud(token, { model, voice, instructions }, text, label) {
     const chunks = [];
     let bytes = 0;
     let settled = false;
-    let started = false; // the server has accepted the connection and created the session
     let phase = 'response'; // waiting for the first audio, then 'idle' between audio chunks
     let timer;
     const finish = (error, audio) => {
@@ -237,7 +220,6 @@ function readAloud(token, { model, voice, instructions }, text, label) {
       try { event = JSON.parse(data); } catch { return; }
       switch (event.type) {
         case 'session.created':
-          started = true;
           send({
             type: 'session.update',
             session: {
@@ -275,14 +257,15 @@ function readAloud(token, { model, voice, instructions }, text, label) {
         case 'error': {
           const error = new Error(`${label}: ${event.error?.message || 'the Realtime session failed.'}`);
           error.detail = JSON.stringify(event, null, 2).slice(0, 4000);
-          if (event.error?.type === 'rate_limit_error') error.retryable = true;
+          // A refused temporary key is replaced on the retry, as is a rate limit waited out.
+          if (event.error?.type === 'rate_limit_error' || /^ephemeral_token/.test(event.error?.code || '')) error.retryable = true;
           finish(error);
           break;
         }
       }
     });
     // A connection that fails to open reports an error and then closes; whichever arrives first ends this try.
-    const lost = (message) => Object.assign(new Error(message), { retryable: true, beforeSession: !started });
+    const lost = (message) => Object.assign(new Error(message), { retryable: true });
     socket.addEventListener('error', () => finish(lost(`${label}: couldn't connect to the Realtime API. Check the network and the API key.`)));
     socket.addEventListener('close', ({ code, reason }) => {
       if (!settled) finish(lost(`${label}: the connection dropped before the audio finished (code ${code}${reason ? `, ${reason}` : ''}).`));

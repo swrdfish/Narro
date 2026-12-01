@@ -267,13 +267,12 @@ test('OpenAI Realtime: a voice the model lacks gives way to marin', async () => 
   }
 });
 
-test('OpenAI Realtime: reuses the temporary key, and buys a new one when a session is refused before it starts', async (t) => {
+test('OpenAI Realtime: each session buys a temporary key of its own, and a key reported as used is replaced', async (t) => {
   const calls = keyFetch();
-  const settings = realtime({ apiKey: 'sk-own-key' }); // a key of this test's own, so earlier tests' cached keys don't count
+  const settings = realtime({ apiKey: 'sk-own-key' });
   const ws = fakeWebSocket((socket, index) => {
-    if (index === 2) { // the server closes this connection before creating a session
-      socket.readyState = 3;
-      socket.emit('close', { code: 1006, reason: '' });
+    if (index === 2) { // OpenAI accepts each temporary key once, and says so when one comes back
+      socket.receive({ type: 'error', error: { type: 'invalid_request_error', code: 'ephemeral_token_already_used', message: 'Ephemeral token already used. Create a new realtime client secret and retry.' } });
     } else {
       answer(socket, 0, 0);
     }
@@ -281,13 +280,12 @@ test('OpenAI Realtime: reuses the temporary key, and buys a new one when a sessi
   try {
     await synthesize(settings, 'One.');
     await synthesize(settings, 'Two.');
-    assert.equal(calls.length, 1, 'one key serves both readings');
+    assert.equal(calls.length, 2, 'one key per reading: a key works only once');
     const statuses = [];
     const blob = await withClock(t, () => synthesize(settings, 'Three.', { onStatus: (s) => statuses.push(s) }));
     assert.equal(blob.size, 44 + 2, 'the reading succeeds on the retry');
-    assert.equal(calls.length, 2, 'a key that was refused is replaced');
     assert.deepEqual(ws.sockets.map((s) => s.protocols[1]), [
-      'openai-insecure-api-key.ek_1', 'openai-insecure-api-key.ek_1', 'openai-insecure-api-key.ek_1', 'openai-insecure-api-key.ek_2',
+      'openai-insecure-api-key.ek_1', 'openai-insecure-api-key.ek_2', 'openai-insecure-api-key.ek_3', 'openai-insecure-api-key.ek_4',
     ]);
     assert.deepEqual(statuses, ['OpenAI had a problem, retrying…']);
   } finally {
