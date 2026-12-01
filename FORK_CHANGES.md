@@ -57,6 +57,9 @@ in a short session of its own over a WebSocket:
 3. The passage is added as the user's message, a response is requested, and the audio chunks that
    arrive are joined into one WAV file.
 
+OpenAI accepts each temporary key only once, so every session buys its own. A key that OpenAI
+reports as used or invalid is replaced on the retry.
+
 These models have ten voices, where the speech endpoint has thirteen: `fable`, `nova` and `onyx` are
 not available, so the voice list follows the chosen model and an unavailable voice becomes `marin`.
 The model reads by request rather than by design: OpenAI says instructions "are not guaranteed to be
@@ -73,6 +76,13 @@ silence.
 GPT-Live has no event for "finished speaking", so the extension listens for the model to go quiet:
 one second after its transcript reaches the end of the passage, or two and a half seconds otherwise.
 The quiet ends are then cut from the recording and the session is closed, which stops the billing.
+
+Chrome passes a remote WebRTC track to Web Audio as silence unless a media element is also playing
+it, so a muted `<audio>` element plays the model's track while the extension records it. Without it
+the model's speech was never heard, and every reading ended in "no response for 40 seconds". If a
+reading still times out, the player's error details say how far the session got. The track also
+keeps sending silence after the model stops, so only sound restarts the wait for quiet; otherwise
+the silence kept the reading open until the safety limit ended it as "kept speaking".
 
 GPT-Live bills by session time, at $0.05 a minute, so it is the dearest model here and it may not read
 exactly. For exact reading, prefer `gpt-realtime-2.1-mini`.
@@ -141,8 +151,8 @@ keys in the tests (`sk-test`, `sk-or-test`) are not real.
 
 - **GPT-Live end to end.** Whether the service accepts a silent track in place of a caller, whether
   Chrome starts the audio it needs in an extension's background page, and how reliably the model
-  reads a passage exactly. If the silent track is refused, the reading fails with "no response for 40
-  seconds".
+  reads a passage exactly. The silent-audio fix was confirmed in Chrome 158 with two local WebRTC
+  peers, not yet against OpenAI.
 - **The OpenAI Realtime connection from an extension page.** The documented browser flow is followed,
   but it was not run against the live service.
 - **The local server changes against a real server.** They were checked with unit tests, and by

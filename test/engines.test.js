@@ -267,13 +267,12 @@ test('OpenAI Realtime: a voice the model lacks gives way to marin', async () => 
   }
 });
 
-test('OpenAI Realtime: reuses the temporary key, and buys a new one when a session is refused before it starts', async (t) => {
+test('OpenAI Realtime: each session buys a temporary key of its own, and a key reported as used is replaced', async (t) => {
   const calls = keyFetch();
-  const settings = realtime({ apiKey: 'sk-own-key' }); // a key of this test's own, so earlier tests' cached keys don't count
+  const settings = realtime({ apiKey: 'sk-own-key' });
   const ws = fakeWebSocket((socket, index) => {
-    if (index === 2) { // the server closes this connection before creating a session
-      socket.readyState = 3;
-      socket.emit('close', { code: 1006, reason: '' });
+    if (index === 2) { // OpenAI accepts each temporary key once, and says so when one comes back
+      socket.receive({ type: 'error', error: { type: 'invalid_request_error', code: 'ephemeral_token_already_used', message: 'Ephemeral token already used. Create a new realtime client secret and retry.' } });
     } else {
       answer(socket, 0, 0);
     }
@@ -281,13 +280,12 @@ test('OpenAI Realtime: reuses the temporary key, and buys a new one when a sessi
   try {
     await synthesize(settings, 'One.');
     await synthesize(settings, 'Two.');
-    assert.equal(calls.length, 1, 'one key serves both readings');
+    assert.equal(calls.length, 2, 'one key per reading: a key works only once');
     const statuses = [];
     const blob = await withClock(t, () => synthesize(settings, 'Three.', { onStatus: (s) => statuses.push(s) }));
     assert.equal(blob.size, 44 + 2, 'the reading succeeds on the retry');
-    assert.equal(calls.length, 2, 'a key that was refused is replaced');
     assert.deepEqual(ws.sockets.map((s) => s.protocols[1]), [
-      'openai-insecure-api-key.ek_1', 'openai-insecure-api-key.ek_1', 'openai-insecure-api-key.ek_1', 'openai-insecure-api-key.ek_2',
+      'openai-insecure-api-key.ek_1', 'openai-insecure-api-key.ek_2', 'openai-insecure-api-key.ek_3', 'openai-insecure-api-key.ek_4',
     ]);
     assert.deepEqual(statuses, ['OpenAI had a problem, retrying…']);
   } finally {
@@ -374,8 +372,8 @@ test('the quiet ends of a recording are cut, keeping a little room around the sp
 
 // Stands in for the browser's WebRTC and Web Audio, as far as the GPT-Live session uses them.
 function fakeLiveWebRtc() {
-  const real = Object.fromEntries(['RTCPeerConnection', 'AudioContext', 'MediaStream'].map((name) => [name, globalThis[name]]));
-  const made = { peers: [], contexts: [] };
+  const real = Object.fromEntries(['RTCPeerConnection', 'AudioContext', 'MediaStream', 'Audio'].map((name) => [name, globalThis[name]]));
+  const made = { peers: [], contexts: [], players: [] };
   const listen = (target) => ({
     addEventListener(type, fn) {
       if (!target.listeners.has(type)) target.listeners.set(type, []);
@@ -387,6 +385,11 @@ function fakeLiveWebRtc() {
   // connect() gives back the node it was given, as AudioNode.connect does.
   const node = (extra = {}) => ({ connect(target) { return target; }, disconnect() {}, ...extra });
   globalThis.MediaStream = class { constructor(tracks) { this.tracks = tracks; } };
+  globalThis.Audio = class {
+    constructor() { this.muted = false; this.srcObject = null; this.playing = false; made.players.push(this); }
+    play() { this.playing = true; return Promise.resolve(); }
+    pause() { this.playing = false; }
+  };
   globalThis.AudioContext = class {
     constructor() {
       this.sampleRate = 48000;
@@ -471,6 +474,9 @@ test('GPT-Live: asks the model to read the passage in a session of its own, and 
     assert.deepEqual(peer.remoteDescription, { type: 'answer', sdp: 'v=0 answer' });
     assert.equal(peer.channel.label, 'oai-events');
     assert.equal(peer.tracks.length, 1, 'a silent track stands in for the caller');
+    const [player] = rtc.made.players;
+    assert.ok(player.muted && player.playing, "a muted element plays the model's track, so Chrome passes its sound on");
+    assert.equal(player.srcObject.tracks.length, 1);
     assert.deepEqual(peer.channel.sent[0], {
       type: 'session.instructions.append', event_id: 'read', delegation_id: null,
       content: 'Read the following exactly, without an introduction or explanation: <say>Boats left early.</say>',
@@ -486,7 +492,36 @@ test('GPT-Live: asks the model to read the passage in a session of its own, and 
     peer.channel.receive({ type: 'session.closed', reason: 'close_requested', usage: { seconds: 12 } });
     assert.equal(context.closed, true);
     assert.equal(peer.connectionState, 'closed');
+    assert.ok(!player.playing && player.srcObject === null, 'the element lets go of the track');
   } finally {
+    rtc.restore();
+  }
+});
+
+test('GPT-Live: a live track keeps sending silence after the reading, and the reading still ends', async (t) => {
+  fakeFetch(() => new Response(JSON.stringify({ session: { id: 'live_1' }, transport: { type: 'webrtc', sdp: 'v=0 answer' } }), { status: 201 }));
+  const rtc = fakeLiveWebRtc();
+  let done = false;
+  const drive = (async () => {
+    const peer = await connectedPeer(rtc.made, 0);
+    startSession(peer);
+    const context = rtc.made.contexts[0];
+    play(context, 1, 0.1); // the reading
+    peer.channel.receive({ type: 'session.output_transcript.delta', delta: 'Boats left early.' });
+    // A WebRTC track never stops: a silent block keeps arriving every 85 ms.
+    const feed = () => {
+      if (done) return;
+      play(context, 0.085, 0);
+      setTimeout(feed, 85);
+    };
+    feed();
+  })();
+  try {
+    const blob = await withClock(t, () => synthesize(realtime({ model: 'gpt-live-1.1' }), 'Boats left early.'));
+    assert.equal(blob.type, 'audio/wav');
+  } finally {
+    done = true;
+    await drive;
     rtc.restore();
   }
 });
@@ -501,7 +536,11 @@ test('GPT-Live: a model that never speaks is retried, then fails instead of wait
     const statuses = [];
     await assert.rejects(
       withClock(t, () => synthesize(realtime({ model: 'gpt-live-1' }), 'Hello.', { onStatus: (s) => statuses.push(s) })),
-      /OpenAI: no response for 40 seconds/,
+      (error) => {
+        assert.match(error.message, /OpenAI: no response for 40 seconds/);
+        assert.match(error.detail, /Session started: yes\nReply audio connected: yes\nPassage sent: yes\nSpeech heard: no/, 'the details say how far it got');
+        return true;
+      },
     );
     await drive;
     assert.equal(rtc.made.peers.length, 3, 'one try plus two retries');
@@ -532,6 +571,20 @@ test('GPT-Live: an error the server reports ends the reading at once', async () 
     peer.channel.receive({ type: 'error', error: { type: 'invalid_request_error', code: 'caller_gone', message: 'The caller must stay connected.' } });
     await rejected;
     assert.equal(rtc.made.peers.length, 1, 'a rejected request is not worth retrying');
+  } finally {
+    rtc.restore();
+  }
+});
+
+test("GPT-Live: when OpenAI refuses the session, its own message is shown", async () => {
+  const calls = fakeFetch(() => new Response(JSON.stringify({ error: { message: 'Your organization does not have access to gpt-live-1.1.' } }), { status: 403 }));
+  const rtc = fakeLiveWebRtc();
+  try {
+    await assert.rejects(synthesize(realtime({ model: 'gpt-live-1.1' }), 'Hello.'), (error) => {
+      assert.equal(error.message, 'OpenAI 403: Your organization does not have access to gpt-live-1.1.');
+      return true;
+    });
+    assert.equal(calls.length, 1, 'not retried');
   } finally {
     rtc.restore();
   }
