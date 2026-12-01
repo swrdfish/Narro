@@ -77,7 +77,9 @@ The quiet ends are then cut from the recording and the session is closed, which 
 Chrome passes a remote WebRTC track to Web Audio as silence unless a media element is also playing
 it, so a muted `<audio>` element plays the model's track while the extension records it. Without it
 the model's speech was never heard, and every reading ended in "no response for 40 seconds". If a
-reading still times out, the player's error details say how far the session got.
+reading still times out, the player's error details say how far the session got. The track also
+keeps sending silence after the model stops, so only sound restarts the wait for quiet; otherwise
+the silence kept the reading open until the safety limit ended it as "kept speaking".
 
 GPT-Live bills by session time, at $0.05 a minute, so it is the dearest model here and it may not read
 exactly. For exact reading, prefer `gpt-realtime-2.1-mini`.

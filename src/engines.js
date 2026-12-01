@@ -422,11 +422,16 @@ function liveSession(apiKey, { model, voice, instructions }, text, label, onStat
       if (!asked) return;
       const block = event.inputBuffer.getChannelData(0);
       blocks.push(new Float32Array(block));
-      if (volume(block) > VOICE_LEVEL && ++heard.voiced === 1) {
+      // The track keeps sending blocks of silence; only speech restarts the wait for quiet.
+      if (volume(block) <= VOICE_LEVEL) return;
+      if (++heard.voiced === 1) {
         // The model has started: from here, a limit on how long it may go on replaces the wait for it.
         clearTimeout(timer);
         const capMs = Math.max(25_000, readingMs() * 4 + 10_000);
-        capTimer = setTimeout(() => finish(lost(`${label}: GPT-Live kept speaking long past the end of the passage.`, false)), capMs);
+        capTimer = setTimeout(() => finish(Object.assign(
+          lost(`${label}: GPT-Live kept speaking long past the end of the passage.`, false),
+          { detail: progress() },
+        )), capMs);
       }
       armQuiet();
     };

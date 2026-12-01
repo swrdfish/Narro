@@ -500,6 +500,34 @@ test('GPT-Live: asks the model to read the passage in a session of its own, and 
   }
 });
 
+test('GPT-Live: a live track keeps sending silence after the reading, and the reading still ends', async (t) => {
+  fakeFetch(() => new Response(JSON.stringify({ session: { id: 'live_1' }, transport: { type: 'webrtc', sdp: 'v=0 answer' } }), { status: 201 }));
+  const rtc = fakeLiveWebRtc();
+  let done = false;
+  const drive = (async () => {
+    const peer = await connectedPeer(rtc.made, 0);
+    startSession(peer);
+    const context = rtc.made.contexts[0];
+    play(context, 1, 0.1); // the reading
+    peer.channel.receive({ type: 'session.output_transcript.delta', delta: 'Boats left early.' });
+    // A WebRTC track never stops: a silent block keeps arriving every 85 ms.
+    const feed = () => {
+      if (done) return;
+      play(context, 0.085, 0);
+      setTimeout(feed, 85);
+    };
+    feed();
+  })();
+  try {
+    const blob = await withClock(t, () => synthesize(realtime({ model: 'gpt-live-1.1' }), 'Boats left early.'));
+    assert.equal(blob.type, 'audio/wav');
+  } finally {
+    done = true;
+    await drive;
+    rtc.restore();
+  }
+});
+
 test('GPT-Live: a model that never speaks is retried, then fails instead of waiting forever', async (t) => {
   fakeFetch(() => new Response(JSON.stringify({ session: { id: 'live_1' }, transport: { type: 'webrtc', sdp: 'v=0 answer' } }), { status: 201 }));
   const rtc = fakeLiveWebRtc();
