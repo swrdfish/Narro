@@ -57,6 +57,9 @@ in a short session of its own over a WebSocket:
 3. The passage is added as the user's message, a response is requested, and the audio chunks that
    arrive are joined into one WAV file.
 
+OpenAI accepts each temporary key only once, so every session buys its own. A key that OpenAI
+reports as used or invalid is replaced on the retry.
+
 These models have ten voices, where the speech endpoint has thirteen: `fable`, `nova` and `onyx` are
 not available, so the voice list follows the chosen model and an unavailable voice becomes `marin`.
 The model reads by request rather than by design: OpenAI says instructions "are not guaranteed to be
