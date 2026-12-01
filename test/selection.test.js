@@ -57,6 +57,13 @@ test('a selection ending where a sentence starts, or covering only spaces, adds 
 
 const bundle = (await build({ entryPoints: ['src/content.js'], bundle: true, write: false, format: 'iife', platform: 'browser', target: 'chrome116' })).outputFiles[0].text;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// Waits until `check()` holds, for up to five seconds: fixed waits fail when the machine is busy.
+async function until(check, what) {
+  for (const end = Date.now() + 5000; !check();) {
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await wait(10);
+  }
+}
 
 // An article with a sidebar. Narro's page reading picks the article; a selection can be anywhere.
 function fixture() {
@@ -89,12 +96,12 @@ function fixture() {
   window.eval(bundle);
   const message = (value) => { for (const listener of listeners) listener(value, {}, () => {}); };
   const speaks = () => messages.filter((m) => m.type === 'speak');
-  const shadow = () => window.document.getElementById('ai-reader-host').shadowRoot;
-  const info = () => shadow().querySelector('.info .text').textContent;
-  const play = async (speak) => {
+  const shadow = () => window.document.getElementById('ai-reader-host')?.shadowRoot;
+  const info = () => shadow()?.querySelector('.info .text')?.textContent;
+  // Plays a clip to its end.
+  const play = (speak) => {
     message({ type: 'tts-event', event: 'started', seq: speak.seq });
     message({ type: 'tts-event', event: 'ended', seq: speak.seq });
-    await wait(30);
   };
   return { dom, window, message, speaks, info, play, stored };
 }
@@ -105,19 +112,19 @@ test('reading the selection reads just that, even outside the article, then stop
     const { document, getSelection } = context.window;
     getSelection().addRange(select(document, 'Sidebar tip two', 8, 'without a stop', 14));
     context.message({ type: 'control', action: 'selection' });
-    await wait(50);
+    await until(() => context.speaks().length === 1, 'the first clip');
 
     const first = context.speaks().at(-1);
     assert.equal(first.text, 'tip two.', 'cut to where the selection starts');
     assert.deepEqual(Array.from(first.prefetch), ['Sidebar tip three without a stop'], 'the last sentence is kept without a full stop');
-    await context.play(first);
+    context.play(first);
+    await until(() => context.speaks().length === 2, 'the second clip');
     const second = context.speaks().at(-1);
     assert.equal(second.text, 'Sidebar tip three without a stop');
-    await context.play(second);
+    context.play(second);
 
+    await until(() => context.info() === 'Finished', '"Finished"');
     assert.equal(context.speaks().length, 2, 'nothing after the selection is read');
-    await wait(150);
-    assert.equal(context.info(), 'Finished');
     assert.ok(!context.stored.some((value) => 'positions' in value), 'the page\'s saved position is left alone');
   } finally {
     context.message({ type: 'control', action: 'stop' });
@@ -129,9 +136,8 @@ test('with nothing selected, reading the selection says to select some text', as
   const context = fixture();
   try {
     context.message({ type: 'control', action: 'selection' });
-    await wait(30);
+    await until(() => context.info() === 'Select some text on the page first.', 'the message');
     assert.equal(context.speaks().length, 0);
-    assert.equal(context.info(), 'Select some text on the page first.');
   } finally {
     context.dom.window.close();
   }

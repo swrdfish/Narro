@@ -20,7 +20,9 @@ async function withRetries(attempt, label, onStatus) {
     } catch (error) {
       if (!error.retryable || tries >= RETRY_DELAYS.length) throw error;
       onStatus?.(`${label} ${error.timedOut ? "didn't respond" : 'had a problem'}, retrying…`);
-      await new Promise((resolve) => setTimeout(resolve, error.retryAfter ?? RETRY_DELAYS[tries]));
+      // A server's Retry-After is capped when it's read (requestOnce); capped here too, whatever set it.
+      const delay = Math.min(error.retryAfter ?? RETRY_DELAYS[tries], MAX_RETRY_AFTER);
+      await new Promise((resolve) => setTimeout(resolve, delay));
     }
   }
 }
