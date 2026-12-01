@@ -153,10 +153,14 @@ computers with a Test button, and saved server profiles, are still to come.
 
 ## Dependencies
 
-`package.json` overrides `sharp` to 0.35.6 or later. The in-browser voices' library pins it to 0.34,
-which has known security flaws, and Dependabot can't update it past that pin. The extension never
-loads `sharp`: the library only uses it when running in Node.js, and the built extension is
-unchanged with the override.
+`package.json` overrides two packages that the in-browser voices' library pins to versions with
+known security flaws, which Dependabot can't update past the pin:
+
+- `sharp` to 0.35.6 or later (pinned to 0.34). The library only uses it when running in Node.js.
+- `tar` to 8.0.4 or later (pinned to 7 through `onnxruntime-node`). Only `onnxruntime-node`'s install
+  script uses it, and that still works with `tar` 8.
+
+The extension never loads either, and the built extension is unchanged with the overrides.
 
 ## Build fix
 
