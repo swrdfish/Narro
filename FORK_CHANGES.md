@@ -118,8 +118,9 @@ as an error after reading started, and a model the server didn't list couldn't b
   names.
 - **Error text**: FastAPI servers' plain-text `detail` and validation lists now appear in the
   player's message, not just the status code.
-- **Editing the voice list or the key** no longer restarts the sentence being read or empties the
-  clip cache; only the address, model and voice count.
+- **Editing the voice list** doesn't restart the sentence being read or empty the clip cache; for
+  the local server only the address, model and voice count. For every engine, changing the API key
+  mid-reading no longer restarts the sentence either.
 
 This is the first of three steps from the design reviewed for issue #1. Network access to other
 computers with a Test button, and saved server profiles, are still to come.
@@ -144,8 +145,9 @@ keys in the tests (`sk-test`, `sk-or-test`) are not real.
   seconds".
 - **The OpenAI Realtime connection from an extension page.** The documented browser flow is followed,
   but it was not run against the live service.
-- **The local server changes against a real server.** They were checked with unit tests and in
-  Chrome against a mock server. What Kokoro-FastAPI's `/v1/audio/voices` returns, and the status
+- **The local server changes against a real server.** They were checked with unit tests, and by
+  running the built settings page in Chrome (outside the extension, with stand-ins for its APIs)
+  against a mock server. The popup and the extension's permission prompt weren't exercised. What Kokoro-FastAPI's `/v1/audio/voices` returns, and the status
   and text it gives for an unknown voice, are assumed, not observed.
 - **Detecting the end of a GPT-Live reading** is a judgement based on silence. A long pause inside a
   passage could end it early, or extra words could be kept.
