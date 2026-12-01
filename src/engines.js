@@ -7,7 +7,9 @@ import { isRealtimeModel, speechFields, OPENAI_REALTIME_VOICES } from './setting
 const CLOUD_TIMEOUTS = { response: 40_000, idle: 20_000 };
 const LOCAL_SERVER_TIMEOUTS = { response: 120_000, idle: 60_000 }; // CPU speech servers can be slow
 const RETRY_DELAYS = [1000, 3000];
-const MAX_RETRY_AFTER = 10_000;
+// The waits a server's Retry-After can ask for before a retry, in milliseconds: its seconds round up
+// to one of these, so only these values ever set a timer, and no answer holds a retry past the last.
+const RETRY_AFTER_WAITS = [1000, 2000, 3000, 5000, 7500, 10_000];
 
 /**
  * Runs `attempt` up to three times: an error it marks as retryable (a network error, a time-out, or
@@ -97,8 +99,8 @@ async function requestOnce(url, init, label, as, timeouts) {
       if (raw && raw.trim() !== message.trim()) error.detail = raw.slice(0, 4000);
       error.status = res.status;
       error.retryable = [408, 429, 500, 502, 503, 504].includes(res.status) && !/quota/i.test(message);
-      const retryAfter = Number(res.headers.get('retry-after'));
-      if (retryAfter > 0) error.retryAfter = Math.min(retryAfter * 1000, MAX_RETRY_AFTER);
+      const seconds = Number(res.headers.get('retry-after'));
+      if (seconds > 0) error.retryAfter = RETRY_AFTER_WAITS.find((ms) => ms >= seconds * 1000) ?? RETRY_AFTER_WAITS.at(-1);
       throw error;
     }
 

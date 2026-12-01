@@ -92,6 +92,15 @@ test('on its shutdown day, a saved choice moves to the default model, with a voi
   assert.equal(after.openai.apiKey, 'sk-keep');
 });
 
+test("saved settings can't reach the object prototypes", async () => {
+  stored(JSON.parse('{"__proto__": {"pollutedByNarro": true}, "openai": {"constructor": {"prototype": {"x": 1}}, "voice": "cedar"}}'));
+  const settings = await getSettings();
+  assert.equal(({}).pollutedByNarro, undefined, 'a saved __proto__ key is ignored');
+  assert.equal(Object.prototype.pollutedByNarro, undefined);
+  assert.equal(settings.openai.voice, 'cedar', 'the rest is kept');
+  assert.equal(settings.openai.constructor, Object, 'constructor is left alone');
+});
+
 test('settings saved before the Voices field existed get an empty voice list, keeping the rest', async () => {
   stored({ engine: 'localServer', localServer: { baseUrl: 'http://localhost:8880/v1', model: 'kokoro', voice: 'af_sky' } });
   const settings = await getSettings();

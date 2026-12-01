@@ -121,6 +121,32 @@ test('Cloud requests: 5xx and rate limits are retried, honouring Retry-After', a
   assert.equal((await withClock(t, () => synthesize(openai, 'Hello.'))).size, 3);
 });
 
+test("Cloud requests: a server's Retry-After rounds up to a set wait, never past 10 seconds", async (t) => {
+  for (const [header, expected] of [['3600', 10_000], ['4', 5000], ['0.5', 1000]]) {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const waits = [];
+    const mocked = globalThis.setTimeout;
+    globalThis.setTimeout = (fn, ms, ...rest) => { waits.push(ms); return mocked(fn, ms, ...rest); };
+    let n = 0;
+    fakeFetch(() => (n++ === 0
+      ? new Response(JSON.stringify({ error: { message: 'Rate limit reached' } }), { status: 429, headers: { 'retry-after': header } })
+      : mp3()));
+    let settled = false;
+    const reading = synthesize(openai, 'Hello.').finally(() => { settled = true; });
+    try {
+      for (let i = 0; i < 100 && !settled; i++) {
+        await new Promise((resolve) => setImmediate(resolve));
+        t.mock.timers.tick(1000);
+      }
+      assert.equal((await reading).size, 3);
+      const retryWaits = waits.filter((ms) => ms !== 40_000 && ms !== 20_000); // the request time limits
+      assert.deepEqual(retryWaits, [expected], `Retry-After: ${header}`);
+    } finally {
+      t.mock.timers.reset();
+    }
+  }
+});
+
 test("Cloud requests: errors that a retry can't fix fail at once", async (t) => {
   let calls = fakeFetch(() => new Response(JSON.stringify({ error: { message: 'You exceeded your current quota.' } }), { status: 429 }));
   await assert.rejects(withClock(t, () => synthesize(openai, 'Hello.')), /OpenAI 429: You exceeded your current quota/);
