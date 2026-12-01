@@ -7,9 +7,9 @@ name: Release
 # Running it by hand (Actions → Release → Run workflow) is a dry run: it builds and checks
 # everything and keeps the files as a workflow artifact, but publishes nothing.
 #
-# The build installs dependencies, whose install scripts run there, so that job can only read the
-# repository and its checkout keeps no token. Only the publish job, which installs nothing, can
-# write.
+# The build installs dependencies (without running their install scripts), and that job can only
+# read the repository, with no token kept in its checkout. Only the publish job, which installs
+# nothing, can write.
 
 on:
   push:
@@ -34,7 +34,9 @@ jobs:
           node-version: 24
           # A release is built from a clean install, not from a cache other runs could have filled.
           package-manager-cache: false
-      - run: npm ci
+      # Dependencies' install scripts don't run: the build and tests don't need them, and one
+      # (onnxruntime-node's, which the extension doesn't use) fails on Linux fetching CUDA files.
+      - run: npm ci --ignore-scripts
       - name: Check the versions match
         id: version
         run: |

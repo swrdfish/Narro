@@ -28,6 +28,8 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      # Dependencies' install scripts don't run: the build and tests don't need them, and one
+      # (onnxruntime-node's, which the extension doesn't use) fails on Linux fetching CUDA files.
+      - run: npm ci --ignore-scripts
       - run: npm test
       - run: npm run build

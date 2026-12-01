@@ -140,12 +140,14 @@ computers with a Test button, and saved server profiles, are still to come.
 ## Workflows
 
 - **Test** runs on pull requests and on pushes to `master`, once per change, with a read-only token.
-- **Release** builds and tests in a job that can only read, with no token kept in its checkout,
-  because installing dependencies runs their install scripts. A separate job with no install step
-  publishes. Each release gets the zip, `SHA256SUMS.txt` and a build provenance attestation, and
+- **Release** builds and tests in a job that can only read, with no token kept in its checkout, and
+  a separate job with no install step publishes. Each release gets the zip, `SHA256SUMS.txt` and a build provenance attestation, and
   its notes are the version's section of `CHANGELOG.md`; it stops if that section is missing. Run
   by hand, it's a dry run that publishes nothing.
 - **Landing page** runs only in the original repository, whose site it publishes.
+- **Dependencies install without running their install scripts** (`npm ci --ignore-scripts`). The
+  tests and build don't need them, the output is identical, and one of them, onnxruntime-node's,
+  failed on GitHub's Linux machines trying to download GPU files the extension never uses.
 - **Every action is pinned to an exact commit,** with its version in a comment, and Dependabot
   proposes updates monthly.
 
