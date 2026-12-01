@@ -150,7 +150,22 @@ as an error after reading started, and a model the server didn't list couldn't b
 - `scripts/mock-speech-server.mjs` is a stand-in server for the tests and for trying the settings
   without a real one.
 
-Saved server profiles, the last step of the design reviewed for issue #1, are still to come.
+### Saved servers
+
+- **Several servers, or models, saved and switched between.** Each saved server has a name, address,
+  API key, model, voice list and its own chosen voice. The settings page has a **Server** list with
+  **Add server** (a copy of the current one, so the same server with another model is one change)
+  and **Delete**.
+- **In the popup**, the Server list appears once there's more than one, next to Voice, with a
+  **Manage servers…** link to the settings page. Setting servers up happens on the settings page.
+- **How it's stored:** `settings.localServer` is still the server in use, so reading works as before.
+  The saved servers sit beside it in `settings.localServerProfiles`, with `activeLocalProfile`.
+  The first time the settings page opens, the server in use becomes the first saved server. If a
+  version of Narro without saved servers changed the server in use meanwhile, that change wins.
+- **An open settings tab follows changes made elsewhere**, such as a switch in the popup, so it
+  can't later save the old server back over it.
+
+This completes the design reviewed for issue #1.
 
 ## Workflows
 
