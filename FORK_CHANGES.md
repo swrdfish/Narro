@@ -20,6 +20,7 @@ that needs an API key. [Not verified](#not-verified) lists what that leaves open
 | OpenAI GPT-Live, tried and removed | It records each passage in real time before playing it, costs more and reads less exactly. See [GPT-Live](#gpt-live-not-offered). |
 | Cost per minute in the model picker | The models differ in price by a factor of eight. |
 | Models retire and prices rise on schedule | So the picker stays right without a new release. |
+| Whole paragraphs for the Realtime models | One request per paragraph, up to 1,000 characters, instead of four sentences or 400 characters: better intonation and fewer sessions. |
 | Windows build fix | The build wrote broken paths on Windows. |
 | Wider `.gitignore` | Keeps credentials and local files out of commits. |
 | Local server: your own voice names | For servers that don't list their voices ([issue #1](https://github.com/swrdfish/Narro/issues/1)). See [Local server](#local-server). |
@@ -58,6 +59,11 @@ in a short session of its own over a WebSocket:
 
 OpenAI accepts each temporary key only once, so every session buys its own. A key that OpenAI
 reports as used or invalid is replaced on the retry.
+
+Each request is a whole paragraph, up to 1,000 characters, so the voice carries a paragraph as one
+thought. A longer paragraph is split at sentence ends into parts of about equal length; paragraphs
+are never joined. Other voices keep requests of up to four sentences or 400 characters. Starting
+or jumping still begins with two single sentences, so speech starts quickly.
 
 These models have ten voices, where the speech endpoint has thirteen: `fable`, `nova` and `onyx` are
 not available, so the voice list follows the chosen model and an unavailable voice becomes `marin`.
