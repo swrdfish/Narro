@@ -1,6 +1,6 @@
 // Content script: builds the reading list, drives sentence-by-sentence playback,
 // highlights the current sentence and shows the floating player.
-import { buildSentences, findContentRoot, sentenceAt } from './text.js';
+import { buildSentences, findContentRoot, sentenceAt, sentencesIn } from './text.js';
 import { getSettings, saveSettings, speechFields, ENGINES, KITTEN_VOICES, KOKORO_VOICES, SUPERTONIC_VOICES } from './settings.js';
 import { createKindleReader, isKindleUrl, visualSentenceAt } from './kindle.js';
 import { chunkBounds, chunkEnd, chunkLimits, chunkText, sentenceAtFraction, sentenceEndFraction, startsNewBlock } from './chunks.js';
@@ -35,6 +35,7 @@ function main() {
     preparing: false,
     sourceInfo: '',
     quick: 0, // one-sentence clips still to come after a start or jump
+    selectionOnly: false, // reading just the selected text, not the page
   };
   let preparation;
   // The user turned the page (or resized the window) themselves. The reader's own page turn is
@@ -106,12 +107,27 @@ function main() {
 
   // --- Reading list -----------------------------------------------------------------------------
 
+  const pageLang = () => document.documentElement.lang || navigator.language || 'en';
+
   function build() {
     const root = findContentRoot();
-    state.sentences = buildSentences(root, {
-      lang: document.documentElement.lang || navigator.language || 'en',
-      skipIncompleteLast: state.settings.skipIncompleteLast,
-    });
+    state.sentences = buildSentences(root, { lang: pageLang(), skipIncompleteLast: state.settings.skipIncompleteLast });
+  }
+
+  // Just the selected text. Its sentences come from the part of the page around it rather than the
+  // main article, so text in a sidebar or a post can be read too; a sentence it only partly covers
+  // is cut to the selection. A last sentence without a full stop is kept: it was chosen.
+  function buildSelection(selection) {
+    let root = selection.commonAncestorContainer;
+    if (root.nodeType !== Node.ELEMENT_NODE) root = root.parentElement;
+    root = root?.closest('p, blockquote, li, dd, td, th, div, article, section, main') || document.body;
+    state.sentences = sentencesIn(buildSentences(root, { lang: pageLang(), skipIncompleteLast: false }), selection);
+  }
+
+  // The selected text on the page, as a Range, or null.
+  function selectedRange() {
+    const sel = getSelection();
+    return sel && sel.rangeCount && !sel.isCollapsed ? sel.getRangeAt(0).cloneRange() : null;
   }
 
   function firstVisibleSentence() {
@@ -155,7 +171,7 @@ function main() {
   function rememberPosition() {
     // On Kindle the page may already have turned under the old page's last sentence; the new
     // page's first sentence is saved when it starts.
-    if (!state.sentences[state.idx] || (kindle && upcoming)) return;
+    if (!state.sentences[state.idx] || (kindle && upcoming) || state.selectionOnly) return;
     savePosition(chrome.storage.local, positionKey(), state.sentences, state.idx).catch(() => {});
   }
 
@@ -348,7 +364,8 @@ function main() {
     play(0, { first: false }); // its first chunk was prefetched while the last page finished
   }
 
-  async function prepare() {
+  // `selection`: read just this Range instead of the page.
+  async function prepare({ selection = null } = {}) {
     preparation?.abort();
     const controller = new AbortController();
     preparation = controller;
@@ -366,14 +383,17 @@ function main() {
         ui.show();
         state.sentences = await kindle.read({ lang: 'en', skipIncompleteLast: state.settings.skipIncompleteLast }, controller.signal,
           kindleStatus, (hidden) => ui.captureHidden(hidden));
-      } else build();
+      } else if (selection) buildSelection(selection);
+      else build();
       controller.signal.throwIfAborted();
+      state.selectionOnly = !!selection;
       if (state.sentences.length) {
         newPageRetries = 0;
         prepared = true;
         return true;
       }
-      fail(kindle ? 'No readable English text found. Try a larger font and a text page rather than the cover.' : 'No readable text found on this page.');
+      fail(kindle ? 'No readable English text found. Try a larger font and a text page rather than the cover.'
+        : selection ? 'No readable text in the selection.' : 'No readable text found on this page.');
       return false;
     } catch (error) {
       if (controller.signal.aborted) return false;
@@ -413,6 +433,20 @@ function main() {
     if (resumed && i > 0) ui.setInfo('Resuming where you left off');
   }
 
+  // Reads the selected text and stops at its end.
+  async function readSelection() {
+    if (!connected()) return disconnected();
+    const selection = kindle ? null : selectedRange();
+    if (!selection) {
+      ui.show();
+      ui.setInfo(kindle ? "Kindle Cloud Reader pages can't be read by selection." : 'Select some text on the page first.', true);
+      return;
+    }
+    if (!(await prepare({ selection }))) return;
+    ui.show();
+    play(0);
+  }
+
   function stop({ report = true } = {}) {
     clearTimeout(newPageTimer);
     newPageTimer = null;
@@ -431,7 +465,7 @@ function main() {
   function finish() {
     stop();
     state.idx = 0;
-    forgetPosition(); // read to the end: next time starts afresh
+    if (!state.selectionOnly) forgetPosition(); // read to the end: next time starts afresh
     ui.setInfo('Finished');
   }
 
@@ -608,6 +642,7 @@ function main() {
     pick: startPick,
     stop: () => { cancelPick(); stop(); ui.hide(); },
     'from-selection': () => { stop(); start(true); },
+    selection: () => { cancelPick(); stop(); readSelection(); },
   };
 
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {

@@ -79,6 +79,7 @@ a small Piper voice needs about as much as Kokoro. Kokoro and Supertonic use Web
 - **Natural speech:** consecutive sentences are sent as one request, so the voice keeps its intonation. The first sentence is sent on its own, so speech starts quickly.
 - **Play/pause, previous/next sentence**, and speed from 0.5× to 3× with pitch preserved.
 - **Start anywhere:** Point and select capability. Select text and right-click → *Read aloud from here*.
+- **Read just a selection:** Select text, then press *Read selection* in the toolbar popup or right-click → *Read selection aloud*. Narro reads exactly what's highlighted, even outside the main article, and stops at its end.
 - **Resumes where you left off** on each page.
 - **Control it from any tab:** the popup shows what's being read, with pause and stop. The toolbar icon shows a red ▶︎ while it plays.
 - **Kindle Cloud Reader:** reads book pages with on-device OCR and turns pages automatically ([details](#kindle-cloud-reader)).

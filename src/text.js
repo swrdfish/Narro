@@ -217,6 +217,37 @@ export function buildSentences(root, { lang = 'en', skipIncompleteLast = true } 
 }
 
 /**
+ * The sentences inside `selection` (a Range), for reading just the selected text: those it only
+ * partly covers are cut to where it starts and ends, and those outside it are left out.
+ */
+export function sentencesIn(sentences, selection) {
+  const out = [];
+  for (const sentence of sentences) {
+    const { range } = sentence;
+    let before;
+    let after;
+    try {
+      // -1: the point is before the selection, 0: inside it (ends included), 1: after it.
+      before = selection.comparePoint(range.startContainer, range.startOffset);
+      after = selection.comparePoint(range.endContainer, range.endOffset);
+    } catch {
+      continue; // in another document
+    }
+    if (after < 0 || before > 0) continue; // ends before the selection, or starts after it
+    if (before === 0 && after === 0) {
+      out.push(sentence);
+      continue;
+    }
+    const cut = range.cloneRange();
+    if (before < 0) cut.setStart(selection.startContainer, selection.startOffset);
+    if (after > 0) cut.setEnd(selection.endContainer, selection.endOffset);
+    const text = cut.toString().replace(/\s+/g, ' ').trim();
+    if (/[\p{L}\p{N}]/u.test(text)) out.push({ ...sentence, text, range: cut });
+  }
+  return out;
+}
+
+/**
  * Index of the sentence containing (node, offset), or -1.
  * Unless `exact`, falls back to the first sentence after the point.
  */

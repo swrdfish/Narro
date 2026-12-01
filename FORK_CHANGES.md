@@ -21,6 +21,7 @@ that needs an API key. [Not verified](#not-verified) lists what that leaves open
 | Cost per minute in the model picker | The models differ in price by a factor of eight. |
 | Models retire and prices rise on schedule | So the picker stays right without a new release. |
 | Whole paragraphs for the Realtime models | One request per paragraph, up to 1,000 characters, instead of four sentences or 400 characters: better intonation and fewer sessions. |
+| Read just the selection | A toolbar button and a right-click item read only the highlighted text, then stop. |
 | Windows build fix | The build wrote broken paths on Windows. |
 | Wider `.gitignore` | Keeps credentials and local files out of commits. |
 | Local server: your own voice names | For servers that don't list their voices ([issue #1](https://github.com/swrdfish/Narro/issues/1)). See [Local server](#local-server). |

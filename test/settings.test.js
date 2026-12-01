@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  getSettings, bringUpToDate, isShutDown, speechFields, DEFAULT_SETTINGS, SHUTS_DOWN, isRealtimeModel, openaiVoicesFor, OPENAI_VOICES, OPENAI_REALTIME_VOICES,
+  getSettings, bringUpToDate, isShutDown, speechFields, DEFAULT_SETTINGS, SHUTS_DOWN, isRealtimeModel, openaiVoicesFor, OPENAI_VOICES, OPENAI_REALTIME_VOICES, GEMINI_VOICES,
 } from '../src/settings.js';
 
 // Makes chrome.storage.local answer with these saved settings.
@@ -43,6 +43,10 @@ test('without saved settings, the defaults have a voice each model has', async (
   assert.ok(isRealtimeModel(settings.openai.model));
   assert.ok(OPENAI_REALTIME_VOICES.includes(settings.openai.voice));
   assert.equal(settings.gemini.model, 'gemini-3.8-flash-tts');
+  assert.equal(settings.openai.voice, 'marin');
+  assert.equal(settings.gemini.voice, 'Leda');
+  assert.equal(settings.openrouter.voice, 'Leda', 'OpenRouter starts on the same Gemini model and voice');
+  assert.ok(GEMINI_VOICES.includes(settings.gemini.voice));
 });
 
 test('the two OpenAI model families have their own voices', () => {
