@@ -374,8 +374,8 @@ test('the quiet ends of a recording are cut, keeping a little room around the sp
 
 // Stands in for the browser's WebRTC and Web Audio, as far as the GPT-Live session uses them.
 function fakeLiveWebRtc() {
-  const real = Object.fromEntries(['RTCPeerConnection', 'AudioContext', 'MediaStream'].map((name) => [name, globalThis[name]]));
-  const made = { peers: [], contexts: [] };
+  const real = Object.fromEntries(['RTCPeerConnection', 'AudioContext', 'MediaStream', 'Audio'].map((name) => [name, globalThis[name]]));
+  const made = { peers: [], contexts: [], players: [] };
   const listen = (target) => ({
     addEventListener(type, fn) {
       if (!target.listeners.has(type)) target.listeners.set(type, []);
@@ -387,6 +387,11 @@ function fakeLiveWebRtc() {
   // connect() gives back the node it was given, as AudioNode.connect does.
   const node = (extra = {}) => ({ connect(target) { return target; }, disconnect() {}, ...extra });
   globalThis.MediaStream = class { constructor(tracks) { this.tracks = tracks; } };
+  globalThis.Audio = class {
+    constructor() { this.muted = false; this.srcObject = null; this.playing = false; made.players.push(this); }
+    play() { this.playing = true; return Promise.resolve(); }
+    pause() { this.playing = false; }
+  };
   globalThis.AudioContext = class {
     constructor() {
       this.sampleRate = 48000;
@@ -471,6 +476,9 @@ test('GPT-Live: asks the model to read the passage in a session of its own, and 
     assert.deepEqual(peer.remoteDescription, { type: 'answer', sdp: 'v=0 answer' });
     assert.equal(peer.channel.label, 'oai-events');
     assert.equal(peer.tracks.length, 1, 'a silent track stands in for the caller');
+    const [player] = rtc.made.players;
+    assert.ok(player.muted && player.playing, "a muted element plays the model's track, so Chrome passes its sound on");
+    assert.equal(player.srcObject.tracks.length, 1);
     assert.deepEqual(peer.channel.sent[0], {
       type: 'session.instructions.append', event_id: 'read', delegation_id: null,
       content: 'Read the following exactly, without an introduction or explanation: <say>Boats left early.</say>',
@@ -486,6 +494,7 @@ test('GPT-Live: asks the model to read the passage in a session of its own, and 
     peer.channel.receive({ type: 'session.closed', reason: 'close_requested', usage: { seconds: 12 } });
     assert.equal(context.closed, true);
     assert.equal(peer.connectionState, 'closed');
+    assert.ok(!player.playing && player.srcObject === null, 'the element lets go of the track');
   } finally {
     rtc.restore();
   }
@@ -501,7 +510,11 @@ test('GPT-Live: a model that never speaks is retried, then fails instead of wait
     const statuses = [];
     await assert.rejects(
       withClock(t, () => synthesize(realtime({ model: 'gpt-live-1' }), 'Hello.', { onStatus: (s) => statuses.push(s) })),
-      /OpenAI: no response for 40 seconds/,
+      (error) => {
+        assert.match(error.message, /OpenAI: no response for 40 seconds/);
+        assert.match(error.detail, /Session started: yes\nReply audio connected: yes\nPassage sent: yes\nSpeech heard: no/, 'the details say how far it got');
+        return true;
+      },
     );
     await drive;
     assert.equal(rtc.made.peers.length, 3, 'one try plus two retries');
@@ -532,6 +545,20 @@ test('GPT-Live: an error the server reports ends the reading at once', async () 
     peer.channel.receive({ type: 'error', error: { type: 'invalid_request_error', code: 'caller_gone', message: 'The caller must stay connected.' } });
     await rejected;
     assert.equal(rtc.made.peers.length, 1, 'a rejected request is not worth retrying');
+  } finally {
+    rtc.restore();
+  }
+});
+
+test("GPT-Live: when OpenAI refuses the session, its own message is shown", async () => {
+  const calls = fakeFetch(() => new Response(JSON.stringify({ error: { message: 'Your organization does not have access to gpt-live-1.1.' } }), { status: 403 }));
+  const rtc = fakeLiveWebRtc();
+  try {
+    await assert.rejects(synthesize(realtime({ model: 'gpt-live-1.1' }), 'Hello.'), (error) => {
+      assert.equal(error.message, 'OpenAI 403: Your organization does not have access to gpt-live-1.1.');
+      return true;
+    });
+    assert.equal(calls.length, 1, 'not retried');
   } finally {
     rtc.restore();
   }

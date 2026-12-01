@@ -352,6 +352,7 @@ function liveSession(apiKey, { model, voice, instructions }, text, label, onStat
     let peer = null;
     let channel = null;
     let source = null;
+    let player = null; // a muted <audio> playing the model's track; see the 'track' listener
     let started = false; // the server has started the session
     let capturing = false; // the model's audio is being listened to
     let asked = false; // the passage has been asked for
@@ -370,6 +371,10 @@ function liveSession(apiKey, { model, voice, instructions }, text, label, onStat
       channel?.close();
       peer?.close();
       source?.disconnect();
+      if (player) {
+        player.pause();
+        player.srcObject = null;
+      }
       context?.close().catch(() => {});
     };
     // The server stops billing once it confirms the close; the connection going ends it too.
@@ -437,9 +442,18 @@ function liveSession(apiKey, { model, voice, instructions }, text, label, onStat
       }));
     };
 
+    // How far the session got, for the player's error details.
+    const progress = () => [
+      `Session started: ${started ? 'yes' : 'no'}`,
+      `Reply audio connected: ${capturing ? 'yes' : 'no'}`,
+      `Passage sent: ${asked ? 'yes' : 'no'}`,
+      `Speech heard: ${heard.voiced ? 'yes' : 'no'}`,
+      `Transcript of the reply: ${heard.transcript ? JSON.stringify(heard.transcript.slice(0, 300)) : 'none'}`,
+    ].join('\n');
+
     timer = setTimeout(() => finish(Object.assign(
       new Error(`${label}: no response for ${Math.round(CLOUD_TIMEOUTS.response / 1000)} seconds. Press Play to try again.`),
-      { retryable: true, timedOut: true },
+      { retryable: true, timedOut: true, detail: progress() },
     )), CLOUD_TIMEOUTS.response);
 
     (async () => {
@@ -454,7 +468,14 @@ function liveSession(apiKey, { model, voice, instructions }, text, label, onStat
         peer.addEventListener('track', (event) => {
           if (capturing || settled) return;
           try {
-            source = context.createMediaStreamSource(new MediaStream([event.track]));
+            const stream = new MediaStream([event.track]);
+            // Chrome hands a remote WebRTC track to Web Audio as silence unless a media element is
+            // playing it too, so one plays it, muted (the reading is played later, from the recording).
+            player = new Audio();
+            player.muted = true;
+            player.srcObject = stream;
+            player.play().catch(() => {});
+            source = context.createMediaStreamSource(stream);
             const processor = context.createScriptProcessor(4096, 1, 1);
             const muted = context.createGain();
             muted.gain.value = 0; // the graph has to reach the speakers to run, but sends them nothing
@@ -523,7 +544,7 @@ function liveSession(apiKey, { model, voice, instructions }, text, label, onStat
             session: { model, instructions, audio: { output: { voice } }, delegation: { type: 'client' } },
             transport: { type: 'webrtc', sdp: peer.localDescription.sdp },
           }),
-        }, label, { as: 'json', onStatus }).catch((error) => Object.assign(error, { retryable: false }));
+        }, label, { as: 'json', onStatus }).catch((error) => { throw Object.assign(error, { retryable: false }); });
         if (settled) return;
         if (!answer?.transport?.sdp) throw lost(`${label}: GPT-Live sent no connection answer.`, false);
         await peer.setRemoteDescription({ type: 'answer', sdp: answer.transport.sdp });
