@@ -10,6 +10,7 @@ const RETRY_DELAYS = [1000, 3000];
 // The waits a server's Retry-After can ask for before a retry, in milliseconds: its seconds round up
 // to one of these, so only these values ever set a timer, and no answer holds a retry past the last.
 const RETRY_AFTER_WAITS = [1000, 2000, 3000, 5000, 7500, 10_000];
+const MAX_RETRY_WAIT = RETRY_AFTER_WAITS.at(-1);
 
 /**
  * Runs `attempt` up to three times: an error it marks as retryable (a network error, a time-out, or
@@ -22,7 +23,10 @@ async function withRetries(attempt, label, onStatus) {
     } catch (error) {
       if (!error.retryable || tries >= RETRY_DELAYS.length) throw error;
       onStatus?.(`${label} ${error.timedOut ? "didn't respond" : 'had a problem'}, retrying…`);
-      await new Promise((resolve) => setTimeout(resolve, error.retryAfter ?? RETRY_DELAYS[tries]));
+      // Only a wait within the limit is honoured, whatever set it: an error can carry text a server sent.
+      const asked = error.retryAfter;
+      const wait = typeof asked === 'number' && asked > 0 && asked <= MAX_RETRY_WAIT ? asked : RETRY_DELAYS[tries];
+      await new Promise((resolve) => setTimeout(resolve, wait));
     }
   }
 }
