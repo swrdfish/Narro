@@ -6,13 +6,13 @@
 
 **Read any web page aloud with on device AI voices. Supports Kindle online reader.**
 
-[Install](#install) · [Features](#features) · [Privacy](#privacy) · [Report an issue](https://github.com/jayjay181818/Narro/issues) · [What this fork changes](FORK_CHANGES.md)
+[Install](#install) · [Features](#features) · [Privacy](#privacy) · [Report an issue](https://github.com/jayjay181818/Narro/issues) · [Changelog](CHANGELOG.md) · [What this fork changes](FORK_CHANGES.md)
 
 [![Tests](https://github.com/jayjay181818/Narro/actions/workflows/test.yml/badge.svg)](https://github.com/jayjay181818/Narro/actions/workflows/test.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-4fb56e.svg)](LICENSE)
 
 </div>
 
-> **This is a fork of [swrdfish/Narro](https://github.com/swrdfish/Narro).** It adds the speech models OpenAI and Google released in 2026, shows what each model costs and retires models on schedule. It is not on the Chrome Web Store: build it and load the `dist` folder as an unpacked extension, see [Install](#install). [What's different, and why](FORK_CHANGES.md)
+> **This is a fork of [swrdfish/Narro](https://github.com/swrdfish/Narro).** It adds the speech models OpenAI and Google released in 2026, shows what each model costs, retires models on schedule and can read just the text you select. It is not on the Chrome Web Store: download it from [Releases](https://github.com/jayjay181818/Narro/releases) or build it, then load it as an unpacked extension, see [Install](#install). [What's different, and why](FORK_CHANGES.md)
 
 Narro is a Chrome extension that reads the page you're on and highlights each sentence as it's
 spoken. Use a cloud voice with your own API key, or a voice that runs entirely in your browser,
@@ -49,7 +49,7 @@ with no account and no server. It also supports Kindle Online Reader.
 | | Supertonic 2 | 10 voices in English, Spanish, French, Portuguese and Korean |
 | | Piper | Popular [piper-voices](https://huggingface.co/rhasspy/piper-voices) in several languages |
 | | [Kitten TTS Nano](https://huggingface.co/KittenML/kitten-tts-nano-0.8-int8) | 8 voices in English (Jasper, Bella, Luna, Bruno, Rosie, Hugo, Kiki, Leo); the smallest download |
-| **Other** | Local server | Any OpenAI-compatible `/v1/audio/speech` server, e.g. [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI) |
+| **Other** | Local server | Any OpenAI-compatible `/v1/audio/speech` server, e.g. [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI), with your own list of its voice names |
 | | System voices | Your computer's built-in voices |
 
 ### What the in-browser voices need
@@ -89,13 +89,22 @@ a small Piper voice needs about as much as Kokoro. Kokoro and Supertonic use Web
 
 This fork is not published on the Chrome Web Store. The original project's listing installs the
 original version, without this fork's changes, so install this fork by loading it as an unpacked
-extension.
+extension. Either download a release, which needs nothing else, or build it yourself. The voices
+that run in your browser are downloaded by the extension itself, the first time you use them.
+
+### 1a. Download a release
+
+1. Download `narro-<version>.zip` from the latest release on the
+   [Releases page](https://github.com/jayjay181818/Narro/releases).
+2. Unzip it into a folder you'll keep, for example `Documents/Narro`. That folder is the extension:
+   the browser keeps reading from it.
+
+Then load that folder, as in step 2.
+
+### 1b. Or build the extension
 
 You need [Node.js](https://nodejs.org) 24 or later and Git. Building takes about a minute, and most
-of that is the first `npm ci` downloading the packages it builds from. The voices that run in your
-browser are downloaded by the extension itself, the first time you use them.
-
-### 1. Build the extension
+of that is the first `npm ci` downloading the packages it builds from.
 
 ```sh
 git clone https://github.com/jayjay181818/Narro.git
@@ -112,7 +121,7 @@ it is: the browser keeps reading from that folder, and every rebuild replaces it
 1. Open the extensions page: `chrome://extensions` in Chrome, `edge://extensions` in Edge or
    `brave://extensions` in Brave.
 2. Turn on **Developer mode** with the switch at the top right.
-3. Choose **Load unpacked** and select the `dist` folder.
+3. Choose **Load unpacked** and select the unzipped folder, or the `dist` folder if you built it.
 4. Pin Narro with the puzzle-piece icon, so it stays on the toolbar.
 5. Open a page with text, click the Narro icon, choose a voice engine, then **Read this page**.
 
@@ -120,7 +129,11 @@ Keyboard shortcuts are shown in the popup and can be changed at `chrome://extens
 
 ### Updating
 
-An unpacked extension doesn't update itself. To pick up new changes:
+An unpacked extension doesn't update itself. See the [changelog](CHANGELOG.md) for what each
+version changes.
+
+- **From a release:** download the new zip and unzip it over the same folder, replacing its files.
+- **From a build:** pull the changes and build again:
 
 ```sh
 cd Narro
@@ -131,9 +144,8 @@ npm run build
 
 Then open `chrome://extensions` and click the circular reload icon on Narro's card. Your settings
 and API keys are kept: they live in the browser's extension storage, not in the `dist` folder.
-Keep the `Narro` folder where it is, though. An unpacked extension is identified by its path, so
-moving or renaming the folder makes the browser treat it as a different extension, without your
-settings.
+Keep the folder where it is, though. An unpacked extension is identified by its path, so moving or
+renaming the folder makes the browser treat it as a different extension, without your settings.
 
 Chrome may show a "Disable developer mode extensions" prompt when it starts. Choose **Cancel**
 to keep Narro loaded: it only works while developer mode is on.
