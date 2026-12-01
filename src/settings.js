@@ -174,13 +174,12 @@ export async function saveSettings(settings) {
   await chrome.storage.local.set({ settings });
 }
 
-// Keys that would reach the built-in object prototypes instead of a setting.
-const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-
+// Copies saved settings over the defaults. Keys that would reach the built-in object prototypes are
+// skipped, and only the defaults' own groups of settings are merged into.
 function mergeDeep(base, extra) {
   for (const [k, v] of Object.entries(extra)) {
-    if (UNSAFE_KEYS.has(k)) continue;
-    if (v && typeof v === 'object' && !Array.isArray(v) && base[k] && typeof base[k] === 'object') {
+    if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+    if (v && typeof v === 'object' && !Array.isArray(v) && Object.hasOwn(base, k) && base[k] && typeof base[k] === 'object') {
       mergeDeep(base[k], v);
     } else {
       base[k] = v;
