@@ -151,6 +151,13 @@ computers with a Test button, and saved server profiles, are still to come.
 - **Every action is pinned to an exact commit,** with its version in a comment, and Dependabot
   proposes updates monthly.
 
+## Dependencies
+
+`package.json` overrides `sharp` to 0.35.6 or later. The in-browser voices' library pins it to 0.34,
+which has known security flaws, and Dependabot can't update it past that pin. The extension never
+loads `sharp`: the library only uses it when running in Node.js, and the built extension is
+unchanged with the override.
+
 ## Build fix
 
 `build.mjs` rewrites three library paths so the extension loads its WebAssembly and OCR files
