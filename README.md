@@ -99,7 +99,7 @@ that run in your browser are downloaded by the extension itself, the first time 
 2. Unzip it into a folder you'll keep, for example `Documents/Narro`. That folder is the extension:
    the browser keeps reading from it.
 
-Releases from 1.4.1 on are built by GitHub from this repository's code. To check a download, run
+Releases from 1.5.0 on are built by GitHub from this repository's code. To check a download, run
 `gh attestation verify narro-<version>.zip --repo jayjay181818/Narro` with the
 [GitHub CLI](https://cli.github.com), or compare its SHA-256 checksum with the release's
 `SHA256SUMS.txt`.
