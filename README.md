@@ -99,6 +99,11 @@ that run in your browser are downloaded by the extension itself, the first time 
 2. Unzip it into a folder you'll keep, for example `Documents/Narro`. That folder is the extension:
    the browser keeps reading from it.
 
+Releases from 1.4.1 on are built by GitHub from this repository's code. To check a download, run
+`gh attestation verify narro-<version>.zip --repo jayjay181818/Narro` with the
+[GitHub CLI](https://cli.github.com), or compare its SHA-256 checksum with the release's
+`SHA256SUMS.txt`.
+
 Then load that folder, as in step 2.
 
 ### 1b. Or build the extension
@@ -217,6 +222,19 @@ npm run site:preview   # preview the landing page (site/) at http://localhost:80
 
 After a rebuild, reload Narro at `chrome://extensions`, then reload the tab you're testing on. See
 [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
+
+### Releasing
+
+1. Add a section for the new version to [CHANGELOG.md](CHANGELOG.md), headed `## <version> (<date>)`.
+2. Run `npm version <version>`. It updates `package.json` and `manifest.json`, commits, and tags
+   `v<version>`.
+3. Push the commit and the tag: `git push --follow-tags`.
+
+The tag starts the Release workflow. It tests and packages the extension, then publishes the release
+with the zip, `SHA256SUMS.txt` and a provenance attestation, using the changelog section as the
+notes. It stops if the tag, `package.json` and `manifest.json` disagree, or the changelog has no
+section for the version. To check a release without publishing one, run the workflow by hand from
+the Actions tab.
 
 Found a bug or have an idea? [Open an issue](https://github.com/swrdfish/Narro/issues). You can also use the
 **Send feedback or report an issue** link at the bottom of Narro's popup.
