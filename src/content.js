@@ -3,7 +3,7 @@
 import { buildSentences, findContentRoot, sentenceAt } from './text.js';
 import { getSettings, saveSettings, speechFields, ENGINES, KITTEN_VOICES, KOKORO_VOICES, SUPERTONIC_VOICES } from './settings.js';
 import { createKindleReader, isKindleUrl, visualSentenceAt } from './kindle.js';
-import { chunkBounds, chunkEnd, chunkText, sentenceAtFraction, sentenceEndFraction, startsNewBlock } from './chunks.js';
+import { chunkBounds, chunkEnd, chunkLimits, chunkText, sentenceAtFraction, sentenceEndFraction, startsNewBlock } from './chunks.js';
 import { pageKey, loadPosition, savePosition, clearPosition, findPosition } from './positions.js';
 import { PAGE_SHORTCUTS } from './shortcuts.js';
 import { levelsAt } from './levels.js';
@@ -167,12 +167,13 @@ function main() {
 
   // System voices don't report playback progress, so they get one sentence per request.
   const singleSentence = () => state.settings?.engine === 'system';
+  const limits = () => chunkLimits(state.settings);
 
   // The next `count` chunks starting at sentence `from`, as text; the first `quick` are one sentence.
   function chunksFrom(sentences, from, count, quick = 0) {
     const texts = [];
     for (let start = from; texts.length < count && start < sentences.length;) {
-      const end = chunkEnd(sentences, start, { first: texts.length < quick, single: singleSentence() });
+      const end = chunkEnd(sentences, start, { first: texts.length < quick, single: singleSentence(), limits: limits() });
       texts.push(chunkText(sentences, start, end));
       start = end + 1;
     }
@@ -208,7 +209,7 @@ function main() {
     const quick = first || state.quick > 0;
     state.quick = first ? QUICK_START_CLIPS - 1 : Math.max(0, state.quick - 1);
     let start = i;
-    let end = chunkEnd(state.sentences, i, { first: quick, single: singleSentence() });
+    let end = chunkEnd(state.sentences, i, { first: quick, single: singleSentence(), limits: limits() });
     state.chunk = { start, end };
     const seq = ++state.seq;
     ui.newClip();
@@ -234,7 +235,7 @@ function main() {
   // A cached clip holding sentence `i` ([start, end]), preferring the one that starts nearest it:
   // the regular clip, or one that began after a jump inside it.
   async function cachedClip(i) {
-    const [first, end] = chunkBounds(state.sentences, i);
+    const [first, end] = chunkBounds(state.sentences, i, limits());
     const clips = [];
     for (let start = i; start >= first; start--) clips.push([start, end]);
     const res = await send({ type: 'cached', texts: clips.map(([start]) => chunkText(state.sentences, start, end)) });

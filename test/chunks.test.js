@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { JSDOM } from 'jsdom';
-import { chunkBounds, chunkEnd, chunkText, sentenceAtFraction, sentenceEndFraction, startsNewBlock, CHUNK_MAX_SENTENCES } from '../src/chunks.js';
+import { chunkBounds, chunkEnd, chunkLimits, chunkText, sentenceAtFraction, sentenceEndFraction, startsNewBlock, CHUNK_MAX_SENTENCES, CHUNK_LIMITS, PARAGRAPH_LIMITS } from '../src/chunks.js';
 
 const s = (...texts) => texts.map((text) => ({ text }));
 
@@ -186,4 +186,51 @@ test('chunks stop at a block change, so headings and paragraphs are separate cli
   assert.equal(startsNewBlock(s, 2), false);
   assert.equal(startsNewBlock(s, 3), true);
   assert.equal(startsNewBlock(s, 0), false);
+});
+
+// --- Whole paragraphs for OpenAI's Realtime models ------------------------------------------------
+
+// Sentences of `length` characters each (with the full stop), all in one paragraph unless given.
+const sized = (count, length, blockIndex = 0) => Array.from({ length: count }, (_, i) => ({ text: `${String(i).padEnd(length - 1, 'x')}.`, blockIndex }));
+
+test('OpenAI Realtime models get whole paragraphs; other voices keep the 4-sentence, 400-character chunks', () => {
+  assert.equal(chunkLimits({ engine: 'openai', openai: { model: 'gpt-realtime-2.1-mini' } }), PARAGRAPH_LIMITS);
+  assert.equal(chunkLimits({ engine: 'openai', openai: { model: 'gpt-realtime-2.1' } }), PARAGRAPH_LIMITS);
+  assert.equal(chunkLimits({ engine: 'openai', openai: { model: 'gpt-4o-mini-tts' } }), CHUNK_LIMITS);
+  assert.equal(chunkLimits({ engine: 'gemini', gemini: { model: 'gemini-3.8-flash-tts' } }), CHUNK_LIMITS);
+  assert.equal(chunkLimits(undefined), CHUNK_LIMITS);
+});
+
+test('a paragraph up to 1,000 characters is one request, however many sentences it has', () => {
+  const paragraph = sized(9, 100); // 9 × 100 + 8 spaces = 908 characters
+  assert.deepEqual(chunkBounds(paragraph, 0, PARAGRAPH_LIMITS), [0, 8]);
+  assert.deepEqual(chunkBounds(paragraph, 0), [0, 2], 'other voices: up to 400 characters, as before');
+});
+
+test('a longer paragraph is split at sentence ends into parts of about equal length', () => {
+  const paragraph = sized(15, 100); // 1,514 characters: two parts of about 757
+  const first = chunkBounds(paragraph, 0, PARAGRAPH_LIMITS);
+  const second = chunkBounds(paragraph, first[1] + 1, PARAGRAPH_LIMITS);
+  assert.deepEqual([first, second], [[0, 7], [8, 14]]);
+  for (const [start, end] of [first, second]) assert.ok(chunkText(paragraph, start, end).length <= 1000);
+  assert.deepEqual(chunkBounds(paragraph, 11, PARAGRAPH_LIMITS), second, 'the same parts wherever reading started');
+
+  const longer = sized(25, 100); // 2,524 characters: three parts
+  const parts = [];
+  for (let start = 0; start < longer.length;) {
+    const [, end] = chunkBounds(longer, start, PARAGRAPH_LIMITS);
+    parts.push(chunkText(longer, start, end).length);
+    start = end + 1;
+  }
+  assert.equal(parts.length, 3);
+  assert.ok(Math.max(...parts) - Math.min(...parts) <= 101, `about equal: ${parts}`);
+});
+
+test('paragraphs are never joined, and a single long sentence is still sent whole', () => {
+  const page = [...sized(2, 100, 0), ...sized(2, 100, 1)];
+  assert.deepEqual(chunkBounds(page, 0, PARAGRAPH_LIMITS), [0, 1]);
+  assert.deepEqual(chunkBounds(page, 2, PARAGRAPH_LIMITS), [2, 3]);
+  const long = [{ text: `${'x'.repeat(1199)}.`, blockIndex: 0 }, { text: 'Next.', blockIndex: 0 }];
+  assert.deepEqual(chunkBounds(long, 0, PARAGRAPH_LIMITS), [0, 0]);
+  assert.equal(chunkEnd(page, 0, { first: true, limits: PARAGRAPH_LIMITS }), 0, 'starting still begins with one sentence');
 });
