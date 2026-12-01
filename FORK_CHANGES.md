@@ -17,7 +17,7 @@ that needs an API key. [Not verified](#not-verified) lists what that leaves open
 |---|---|
 | Current OpenAI and Google speech models | The models the original shipped with are being retired. |
 | OpenAI Realtime support | OpenAI's replacement speech models use a different API from the speech endpoint. |
-| OpenAI GPT-Live, experimental | The newest OpenAI voice models, which read a passage aloud when asked. |
+| OpenAI GPT-Live, tried and removed | It records each passage in real time before playing it, costs more and reads less exactly. See [GPT-Live](#gpt-live-not-offered). |
 | Cost per minute in the model picker | The models differ in price by a factor of eight. |
 | Models retire and prices rise on schedule | So the picker stays right without a new release. |
 | Windows build fix | The build wrote broken paths on Windows. |
@@ -30,7 +30,6 @@ that needs an API key. [Not verified](#not-verified) lists what that leaves open
 | Engine | Model | Status on 1 December 2026 |
 |---|---|---|
 | OpenAI | `gpt-realtime-2.1-mini`, `gpt-realtime-2.1` | Released 6 July 2026. Realtime API only. The new default is the mini. |
-| OpenAI | `gpt-live-1.1`, `gpt-live-1` | Released 19 November and 10 September 2026. Conversational voice models; experimental here. |
 | OpenAI | `gpt-4o-mini-tts` | Deprecated; shuts down 6 January 2027, when it leaves the picker. |
 | OpenAI | `tts-1`, `tts-1-hd` | Removed: deprecated, same shutdown date. |
 | Google Gemini | `gemini-3.8-flash-tts`, `gemini-3.8-flash-lite-tts` | Released 22 September 2026. |
@@ -65,27 +64,23 @@ not available, so the voice list follows the chosen model and an unavailable voi
 The model reads by request rather than by design: OpenAI says instructions "are not guaranteed to be
 followed", so a passage may occasionally be reworded.
 
-## OpenAI GPT-Live (experimental)
+## GPT-Live (not offered)
 
-`gpt-live-1.1` and `gpt-live-1` are built for two-way conversation. OpenAI documents how to ask one
-to read a passage, so each passage gets a WebRTC session: the connection offer goes to
-`POST /v1/live/sessions` with the API key, a data channel carries the request, and the reply arrives
-as a media track. The session expects a caller, so the extension sends it a track that carries
-silence.
+OpenAI's `gpt-live-1.1` and `gpt-live-1` are voice models built for conversation, with 18 regional
+voices the Realtime models lack. An earlier version of this fork offered them, asking the model to
+read each passage in a WebRTC session of its own. They were removed because, for reading aloud:
 
-GPT-Live has no event for "finished speaking", so the extension listens for the model to go quiet:
-one second after its transcript reaches the end of the passage, or two and a half seconds otherwise.
-The quiet ends are then cut from the recording and the session is closed, which stops the billing.
+- **They're slow.** The model speaks each passage in real time, and the extension can only play it
+  once the model has finished and gone quiet, so reading kept falling behind and pausing to buffer.
+- **They cost more.** GPT-Live bills by session time ($0.05 a minute, at least 15 seconds a
+  session), including connecting and waiting for quiet: roughly $0.06–0.08 a minute of listening,
+  against $0.024 for `gpt-realtime-2.1-mini`.
+- **They read less exactly.** A conversational model asked to read may reword or add words.
 
-Chrome passes a remote WebRTC track to Web Audio as silence unless a media element is also playing
-it, so a muted `<audio>` element plays the model's track while the extension records it. Without it
-the model's speech was never heard, and every reading ended in "no response for 40 seconds". If a
-reading still times out, the player's error details say how far the session got. The track also
-keeps sending silence after the model stops, so only sound restarts the wait for quiet; otherwise
-the silence kept the reading open until the safety limit ended it as "kept speaking".
-
-GPT-Live bills by session time, at $0.05 a minute, so it is the dearest model here and it may not read
-exactly. For exact reading, prefer `gpt-realtime-2.1-mini`.
+A saved GPT-Live choice moves to `gpt-realtime-2.1-mini`, and a voice only GPT-Live had moves to
+`marin`. The code is in the history before this change, with two fixes it needed in Chrome: a muted
+`<audio>` element so Web Audio hears the remote track, and only sound, not silence, restarting the
+wait for the end of a reading.
 
 ## Costs in the picker
 
@@ -99,7 +94,6 @@ starts, and the picker shows the one in force:
 | Gemini 3.8 Flash TTS | $0.0135 | $0.81 |
 | `gpt-4o-mini-tts` | about $0.0144, an estimate | about $0.86 |
 | `gpt-realtime-2.1-mini` | $0.024 | $1.44 |
-| `gpt-live-1.1`, `gpt-live-1` | $0.05, by session time | $3.00 |
 | `gpt-realtime-2.1` | $0.0768 | $4.61 |
 
 Both Gemini prices double on 1 January 2027. OpenAI publishes no per-minute rate for
@@ -143,24 +137,20 @@ match either separator.
 
 ## Tests
 
-`npm test` covers the new request and session flows against stand-ins for the network, the socket
-and the browser's audio, plus the settings migration, the cost text and the date logic. The dummy
+`npm test` covers the new request and session flows against stand-ins for the network and the
+socket, plus the settings migration, the cost text and the date logic. The dummy
 keys in the tests (`sk-test`, `sk-or-test`) are not real.
 
 ## Not verified
 
-- **GPT-Live end to end.** Whether the service accepts a silent track in place of a caller, whether
-  Chrome starts the audio it needs in an extension's background page, and how reliably the model
-  reads a passage exactly. The silent-audio fix was confirmed in Chrome 158 with two local WebRTC
-  peers, not yet against OpenAI.
-- **The OpenAI Realtime connection from an extension page.** The documented browser flow is followed,
-  but it was not run against the live service.
+- **The OpenAI Realtime connection over a whole page.** `gpt-realtime-2.1` read a passage in Chrome,
+  then failed on the next over a reused temporary key. Buying a key per session fixes that in the
+  tests, but a full page hasn't been read against OpenAI since.
 - **The local server changes against a real server.** They were checked with unit tests, and by
   running the built settings page in Chrome (outside the extension, with stand-ins for its APIs)
-  against a mock server. The popup and the extension's permission prompt weren't exercised. What Kokoro-FastAPI's `/v1/audio/voices` returns, and the status
-  and text it gives for an unknown voice, are assumed, not observed.
-- **Detecting the end of a GPT-Live reading** is a judgement based on silence. A long pause inside a
-  passage could end it early, or extra words could be kept.
+  against a mock server. The popup and the extension's permission prompt weren't exercised. What
+  Kokoro-FastAPI's `/v1/audio/voices` returns, and the status and text it gives for an unknown
+  voice, are assumed, not observed.
 
 ## Adding a model or changing a price
 
@@ -176,8 +166,6 @@ keys in the tests (`sk-test`, `sk-or-test`) are not real.
 - [OpenAI: deprecations](https://developers.openai.com/api/docs/deprecations)
 - [OpenAI: text-to-speech guide](https://developers.openai.com/api/docs/guides/text-to-speech)
 - [OpenAI: Realtime over WebSocket](https://developers.openai.com/api/docs/guides/voice-websockets)
-- [OpenAI: connecting a browser to GPT-Live](https://developers.openai.com/api/docs/guides/voice-webrtc)
-- [OpenAI: managing GPT-Live sessions](https://developers.openai.com/api/docs/guides/live-conversations)
 - [OpenAI: pricing](https://developers.openai.com/api/docs/pricing)
 - [Gemini API: deprecations](https://ai.google.dev/gemini-api/docs/deprecations)
 - [Gemini API: speech generation](https://ai.google.dev/gemini-api/docs/speech-generation)

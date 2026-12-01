@@ -103,28 +103,8 @@ export const OPENAI_VOICES = ['alloy', 'ash', 'ballad', 'coral', 'echo', 'fable'
 // The gpt-realtime models have their own set, without fable, nova or onyx. OpenAI recommends
 // marin and cedar for quality.
 export const OPENAI_REALTIME_VOICES = ['alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse', 'marin', 'cedar'];
-// The gpt-live models have the Realtime voices and these, which OpenAI describes by variety of
-// language and presentation.
-export const OPENAI_LIVE_VOICES = {
-  pearl: 'Pearl · Australian English, feminine', quartz: 'Quartz · Australian English, feminine', ripple: 'Ripple · Australian English, masculine',
-  halo: 'Halo · British English, feminine', vesper: 'Vesper · British English, masculine',
-  willow: 'Willow · Irish English, feminine', stone: 'Stone · Irish English, masculine',
-  gleam: 'Gleam · North American English, feminine', meridian: 'Meridian · North American English, masculine',
-  beacon: 'Beacon · Filipino English, masculine', delta: 'Delta · Southern U.S. English, feminine', cinder: 'Cinder · Southern U.S. English, masculine',
-  bossa: 'Bossa · Brazilian Portuguese, feminine', tempo: 'Tempo · Brazilian Portuguese, masculine',
-  calandria: 'Calandria · Argentine Spanish, feminine', compas: 'Compás · Argentine Spanish, masculine', hornero: 'Hornero · Argentine Spanish, masculine',
-  luciernaga: 'Luciérnaga · Mexican Spanish, feminine', destello: 'Destello · Mexican Spanish, masculine',
-  nuri: 'Nuri · German, feminine', juni: 'Juni · German, feminine', flitz: 'Flitz · German, masculine',
-  brise: 'Brise · French, feminine', sillage: 'Sillage · French, masculine',
-  nira: 'Nira · Hindi, feminine', harema: 'Harema · Japanese, feminine', shida: 'Shida · Japanese, masculine', noeul: 'Noeul · Korean, feminine',
-};
-
 export const isRealtimeModel = (model) => /^gpt-realtime/.test(model);
-export const isLiveModel = (model) => /^gpt-live/.test(model);
-export const openaiVoicesFor = (model) => (isLiveModel(model) ? [...OPENAI_REALTIME_VOICES, ...Object.keys(OPENAI_LIVE_VOICES)]
-  : isRealtimeModel(model) ? OPENAI_REALTIME_VOICES : OPENAI_VOICES);
-/** Descriptions of an OpenAI model's voices, where OpenAI publishes any. */
-export const openaiVoiceLabels = (model) => (isLiveModel(model) ? OPENAI_LIVE_VOICES : {});
+export const openaiVoicesFor = (model) => (isRealtimeModel(model) ? OPENAI_REALTIME_VOICES : OPENAI_VOICES);
 
 export const GEMINI_VOICES = ['Zephyr', 'Puck', 'Charon', 'Kore', 'Fenrir', 'Leda', 'Orus', 'Aoede', 'Callirrhoe', 'Autonoe', 'Enceladus', 'Iapetus', 'Umbriel', 'Algieba', 'Despina', 'Erinome', 'Algenib', 'Rasalgethi', 'Laomedeia', 'Achernar', 'Alnilam', 'Schedar', 'Gacrux', 'Pulcherrima', 'Achird', 'Zubenelgenubi', 'Vindemiatrix', 'Sadachbia', 'Sadaltager', 'Sulafat'];
 
@@ -152,7 +132,13 @@ export const KOKORO_VOICES = {
 
 // Models no longer offered, and what replaces them.
 const RETIRED_MODELS = {
-  openai: { 'tts-1': 'gpt-realtime-2.1-mini', 'tts-1-hd': 'gpt-realtime-2.1-mini' },
+  openai: {
+    'tts-1': 'gpt-realtime-2.1-mini',
+    'tts-1-hd': 'gpt-realtime-2.1-mini',
+    // Still offered by OpenAI, but no longer by Narro: slower and dearer than the Realtime models for reading.
+    'gpt-live-1.1': 'gpt-realtime-2.1-mini',
+    'gpt-live-1': 'gpt-realtime-2.1-mini',
+  },
   gemini: { 'gemini-2.5-flash-preview-tts': 'gemini-3.8-flash-tts', 'gemini-2.5-pro-preview-tts': 'gemini-3.8-flash-tts' },
 };
 // When a model still listed stops working, on the provider's date. From that day the picker leaves
