@@ -134,8 +134,23 @@ as an error after reading started, and a model the server didn't list couldn't b
   the local server only the address, model and voice count. For every engine, changing the API key
   mid-reading no longer restarts the sentence either.
 
-This is the first of three steps from the design reviewed for issue #1. Network access to other
-computers with a Test button, and saved server profiles, are still to come.
+### Servers on other computers, and Test
+
+- **Any address.** The server can be on another computer on your network, or behind an https://
+  address, not just this computer. Chrome asks once for access to the server's host, any port,
+  when you choose the engine, read with it or test it. That's possible because the extension can
+  now ask for access to any `http://` or `https://` host. It only ever asks for the one in the
+  server's address. Being optional, it shouldn't add a warning when the extension is installed or
+  updated (not yet checked).
+- **Test server** (on the settings page, not in the popup): it saves, asks for access if needed,
+  checks the server answers within 5 seconds, then has it speak one sentence, allowing up to two
+  minutes for a model that is still loading, and plays it. It makes one attempt, so a wrong voice
+  or model shows the server's own message at once. A timer shows while it waits, and pressing the
+  button again cancels it.
+- `scripts/mock-speech-server.mjs` is a stand-in server for the tests and for trying the settings
+  without a real one.
+
+Saved server profiles, the last step of the design reviewed for issue #1, are still to come.
 
 ## Workflows
 

@@ -1,10 +1,11 @@
 import {
-  getSettings, saveSettings, ENGINE_ORIGINS, PENDING_ENGINE_KEY, DEFAULT_SETTINGS, openaiVoicesFor, isRealtimeModel, isShutDown, GEMINI_VOICES, KITTEN_VOICES, KOKORO_VOICES, SUPERTONIC_VOICES, SUPERTONIC_LANGUAGES,
+  getSettings, saveSettings, originsFor, PENDING_ENGINE_KEY, DEFAULT_SETTINGS, openaiVoicesFor, isRealtimeModel, isShutDown, GEMINI_VOICES, KITTEN_VOICES, KOKORO_VOICES, SUPERTONIC_VOICES, SUPERTONIC_LANGUAGES,
 } from './settings.js';
 import { PAGE_SHORTCUTS, shortcutKeys } from './shortcuts.js';
 import { enhanceSelects } from './select.js';
 import { costText } from './cost.js';
 import { parseVoiceList, voiceChoices, voiceNamesFrom, modelIdsFrom } from './local-server.js';
+import { testSpeech } from './engines.js';
 
 const $ = (sel) => document.querySelector(sel);
 let settings;
@@ -18,18 +19,35 @@ const ENGINE_SERVICES = {
 };
 const CLOUD_ENGINES = new Set(['openai', 'elevenlabs', 'gemini', 'openrouter']);
 
+// What Chrome's access prompt is for, in words: a local server is named by its address.
+function serviceName(engine) {
+  if (engine !== 'localServer') return ENGINE_SERVICES[engine];
+  try {
+    return new URL(settings.localServer.baseUrl).host;
+  } catch {
+    return ENGINE_SERVICES.localServer;
+  }
+}
+
 async function ensureEngineAccess(engine) {
-  const origins = ENGINE_ORIGINS[engine];
-  if (!origins) return true;
-  if (await chrome.permissions.contains({ origins })) return true;
+  const origins = originsFor(settings, engine);
+  if (!origins) return true; // nothing to ask for; an unusable server address fails when it's used
+  if (await chrome.permissions.contains({ origins }).catch(() => false)) return true;
   // Chrome closes the popup while it asks, so this page may not see the answer: save what's been
   // edited, and leave the choice for the background to apply once access is granted.
   clearTimeout(saveTimer);
   saveSettings(settings);
   chrome.storage.session.set({ [PENDING_ENGINE_KEY]: engine });
-  const granted = await chrome.permissions.request({ origins });
-  chrome.storage.session.remove(PENDING_ENGINE_KEY);
-  if (!granted) setStatus(`Narro needs access to ${ENGINE_SERVICES[engine]} to use this voice.`, true);
+  let granted = false;
+  try {
+    granted = await chrome.permissions.request({ origins });
+  } catch (error) {
+    setStatus(`Chrome couldn't ask for access to ${serviceName(engine)} (${error.message}).`, true);
+    return false;
+  } finally {
+    chrome.storage.session.remove(PENDING_ENGINE_KEY);
+  }
+  if (!granted) setStatus(`Narro needs access to ${serviceName(engine)} to use this voice.`, true);
   return granted;
 }
 
@@ -368,6 +386,72 @@ async function pageHasSelection() {
   }
 }
 
+// --- Testing the local server (full page only) ---
+
+let testRun = null; // the AbortController of the test in progress
+let sampleUrl = null;
+
+function setTestStatus(text, isError = false) {
+  $('#local-test-status').textContent = text;
+  $('#local-test-status').classList.toggle('error', isError);
+}
+
+// Saves, gets access to the server, checks it answers, then has it speak a sentence and plays it.
+// Pressing the button again while it runs cancels it.
+async function testLocalServer() {
+  if (testRun) {
+    testRun.abort();
+    return;
+  }
+  const button = $('#local-test');
+  $('#local-test-play').hidden = true;
+  if (!originsFor(settings, 'localServer')) {
+    setTestStatus('Enter an address starting with http:// or https://, such as http://localhost:8880/v1.', true);
+    return;
+  }
+  // Ask for access first, while the click still counts as the user's: the checks below take time.
+  if (!(await ensureEngineAccess('localServer'))) {
+    setTestStatus(`Narro needs access to ${serviceName('localServer')} to test it.`, true);
+    return;
+  }
+  clearTimeout(saveTimer);
+  await saveSettings(settings);
+
+  const run = new AbortController();
+  testRun = run;
+  button.textContent = 'Cancel';
+  let stage = 'reaching';
+  let since = Date.now();
+  const show = () => setTestStatus(stage === 'reaching'
+    ? 'Checking the server answers…'
+    : `Making a sample… ${Math.round((Date.now() - since) / 1000)} s. A model loading for the first time can take a minute or two.`);
+  show();
+  const clock = setInterval(show, 1000);
+  let audio;
+  try {
+    audio = await testSpeech(settings.localServer, {
+      signal: run.signal,
+      onStage: (next) => { stage = next; since = Date.now(); show(); },
+    });
+  } catch (error) {
+    setTestStatus(error.cancelled ? 'Test cancelled.' : error.message, !error.cancelled);
+  } finally {
+    clearInterval(clock);
+    if (testRun === run) testRun = null;
+    button.textContent = 'Test server';
+  }
+  if (!audio) return;
+  if (sampleUrl) URL.revokeObjectURL(sampleUrl);
+  sampleUrl = URL.createObjectURL(audio);
+  setTestStatus('The server works. Playing the sample.');
+  loadLocalServerLists(); // with access granted, its voices and models can be listed
+  // After a long wait the browser may no longer let the page play sound by itself.
+  new Audio(sampleUrl).play().catch(() => {
+    setTestStatus('The server works.');
+    $('#local-test-play').hidden = false;
+  });
+}
+
 function setStatus(text, isError = false) {
   $('#status').textContent = text;
   $('#status').classList.toggle('error', isError);
@@ -413,6 +497,7 @@ function scheduleSave() {
 }
 
 async function init() {
+  document.body.classList.toggle('popup', location.search.includes('popup'));
   // Styled dropdowns over the native selects; they follow the options and values set below.
   enhanceSelects(document);
   settings = await getSettings();
@@ -486,6 +571,9 @@ async function init() {
 
   // The read buttons only make sense in the toolbar popup, where the active tab is the page.
   $('.actions').hidden = !location.search.includes('popup');
+  $('#local-test').onclick = testLocalServer;
+  $('#local-test-play').onclick = () => sampleUrl && new Audio(sampleUrl).play().catch(() => {});
+  $('#local-open-settings').onclick = () => chrome.runtime.openOptionsPage();
   $('#read').onclick = () => startOnPage('toggle');
   $('#pick').onclick = () => startOnPage('pick');
   // With text selected on the page, the main button reads just that.

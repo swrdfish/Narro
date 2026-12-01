@@ -121,7 +121,7 @@
       </div>
 
       <div class="engine" data-engine="localServer">
-        <p class="note">Point at any server exposing <code>/v1/audio/speech</code>, e.g. Kokoro-FastAPI, Orpheus-FastAPI or LocalAI.</p>
+        <p class="note">Point at any server exposing <code>/v1/audio/speech</code>, on this computer or another on your network, e.g. Kokoro-FastAPI, Orpheus-FastAPI or LocalAI. Chrome asks you once to let Narro reach its address.</p>
         <label class="field"><span>Base URL</span><input data-key="localServer.baseUrl" placeholder="http://localhost:8880/v1" spellcheck="false"></label>
         <label class="field"><span>Model</span><input data-key="localServer.model" list="local-models" placeholder="kokoro" spellcheck="false"></label>
         <label class="field"><span>Voices <em>(optional)</em></span><input data-key="localServer.voices" id="local-voice-names" placeholder="af_heart, af_bella, am_adam" spellcheck="false"></label>
@@ -130,6 +130,14 @@
         <p class="note" id="local-voices-hint" hidden>Add the names of your server's voices under Voices.</p>
         <div class="field"><label for="local-key">API key <em>(optional)</em></label>
           <div class="secret"><input id="local-key" type="password" data-key="localServer.apiKey" autocomplete="off" spellcheck="false"></div></div>
+        <div class="server-test full-only">
+          <div class="server-test-buttons">
+            <button type="button" class="secondary" id="local-test">Test server</button>
+            <button type="button" class="secondary" id="local-test-play" hidden>Play sample</button>
+          </div>
+          <p class="note" id="local-test-status" role="status" aria-live="polite"></p>
+        </div>
+        <p class="note popup-only"><button type="button" class="link-button" id="local-open-settings">Test this server on the settings page</button></p>
       </div>
 
       <div class="engine" data-engine="system">

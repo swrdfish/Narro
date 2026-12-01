@@ -250,6 +250,15 @@ kbd {
   font: 500 11px/16px system-ui, sans-serif; color: var(--fg);
   background: var(--field); border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 5px;
 }
+/* The toolbar popup shows the everyday choices; setting up and testing a server is on the full page. */
+body.popup .full-only { display: none; }
+body:not(.popup) .popup-only { display: none; }
+
+.server-test { display: grid; gap: 6px; }
+.server-test-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+#local-test-status:empty { display: none; }
+#local-test-status.error { color: var(--error); }
+
 #status { margin: 10px 0 0; }
 #status:empty { display: none; }
 #status.error { color: var(--error); }
