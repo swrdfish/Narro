@@ -12,16 +12,17 @@ mkdirSync(`${out}/ocr`, { recursive: true });
 // local paths, but the Chrome Web Store rejects any remotely hosted code URL in the package, so the
 // fallbacks are rewritten to the copies shipped in the extension.
 const CDN = /https:\/\/(cdn\.jsdelivr\.net|unpkg\.com|cdnjs\.cloudflare\.com)\//;
+// Paths are matched with either separator: esbuild gives plugins backslash paths on Windows.
 const LOCAL_FALLBACKS = [
   // transformers.js: ONNX Runtime's wasm files
-  [/node_modules\/@huggingface\/transformers\//, /`https:\/\/cdn\.jsdelivr\.net\/npm\/@huggingface\/transformers@\$\{[^}]+\}\/dist\/`/g, "'/ort/'"],
+  [/node_modules[\\/]@huggingface[\\/]transformers[\\/]/, /`https:\/\/cdn\.jsdelivr\.net\/npm\/@huggingface\/transformers@\$\{[^}]+\}\/dist\/`/g, "'/ort/'"],
   // tesseract.js: its worker script
-  [/node_modules\/tesseract\.js\//, /`https:\/\/cdn\.jsdelivr\.net\/npm\/tesseract\.js@v\$\{[^}]+\}\/dist\/worker\.min\.js`/g, "'/ocr/worker.min.js'"],
+  [/node_modules[\\/]tesseract\.js[\\/]/, /`https:\/\/cdn\.jsdelivr\.net\/npm\/tesseract\.js@v\$\{[^}]+\}\/dist\/worker\.min\.js`/g, "'/ocr/worker.min.js'"],
 ];
 const localFallbacks = {
   name: 'local-fallbacks',
   setup(build) {
-    build.onLoad({ filter: /node_modules\/(@huggingface\/transformers|tesseract\.js)\/.*\.js$/ }, (args) => {
+    build.onLoad({ filter: /node_modules[\\/](@huggingface[\\/]transformers|tesseract\.js)[\\/].*\.js$/ }, (args) => {
       let contents = readFileSync(args.path, 'utf8');
       for (const [file, url, local] of LOCAL_FALLBACKS) if (file.test(args.path)) contents = contents.replace(url, local);
       return { contents, loader: 'js' };
