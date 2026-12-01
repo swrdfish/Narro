@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  getSettings, bringUpToDate, isShutDown, speechFields, DEFAULT_SETTINGS, SHUTS_DOWN, isRealtimeModel, isLiveModel, openaiVoicesFor, openaiVoiceLabels, OPENAI_VOICES, OPENAI_REALTIME_VOICES, OPENAI_LIVE_VOICES,
+  getSettings, bringUpToDate, isShutDown, speechFields, DEFAULT_SETTINGS, SHUTS_DOWN, isRealtimeModel, openaiVoicesFor, OPENAI_VOICES, OPENAI_REALTIME_VOICES,
 } from '../src/settings.js';
 
 // Makes chrome.storage.local answer with these saved settings.
@@ -53,14 +53,17 @@ test('the two OpenAI model families have their own voices', () => {
   }
 });
 
-test('the gpt-live models have the Realtime voices and their own, each described', () => {
-  assert.ok(isLiveModel('gpt-live-1') && isLiveModel('gpt-live-1.1'));
-  const voices = openaiVoicesFor('gpt-live-1.1');
-  assert.equal(voices.length, OPENAI_REALTIME_VOICES.length + Object.keys(OPENAI_LIVE_VOICES).length);
-  assert.ok(voices.includes('marin') && voices.includes('halo') && voices.includes('noeul'));
-  assert.ok(!voices.includes('fable'));
-  assert.equal(openaiVoiceLabels('gpt-live-1.1').halo, 'Halo · British English, feminine');
-  assert.deepEqual(openaiVoiceLabels('gpt-realtime-2.1-mini'), {});
+test('a saved GPT-Live choice moves to gpt-realtime-2.1-mini, and a voice only GPT-Live had to the default', async () => {
+  stored({ openai: { model: 'gpt-live-1.1', voice: 'halo', apiKey: 'sk-keep' } });
+  let settings = await getSettings();
+  assert.equal(settings.openai.model, 'gpt-realtime-2.1-mini');
+  assert.equal(settings.openai.voice, 'marin');
+  assert.equal(settings.openai.apiKey, 'sk-keep');
+
+  stored({ openai: { model: 'gpt-live-1', voice: 'cedar' } });
+  settings = await getSettings();
+  assert.equal(settings.openai.model, 'gpt-realtime-2.1-mini');
+  assert.equal(settings.openai.voice, 'cedar', 'a voice the Realtime models share is kept');
 });
 
 // --- Models that shut down on a set date -----------------------------------------------------------------

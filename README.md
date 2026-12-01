@@ -41,7 +41,7 @@ with no account and no server. It also supports Kindle Online Reader.
 
 | | Engine | Notes |
 |---|---|---|
-| **Cloud** | OpenAI | `gpt-realtime-2.1-mini` and `gpt-realtime-2.1` (the current models, with style instructions); `gpt-live-1.1` and `gpt-live-1` (voice models built for conversation, asked to read each passage; experimental); `gpt-4o-mini-tts` until OpenAI retires it on 6 January 2027 |
+| **Cloud** | OpenAI | `gpt-realtime-2.1-mini` and `gpt-realtime-2.1` (the current models, with style instructions); `gpt-4o-mini-tts` until OpenAI retires it on 6 January 2027 |
 | | ElevenLabs | Your own voices, listed with your key |
 | | Google Gemini | `gemini-3.8-flash-tts` and `gemini-3.8-flash-lite-tts`, 30 voices |
 | | [OpenRouter](https://openrouter.ai) | One key for speech models from many providers |

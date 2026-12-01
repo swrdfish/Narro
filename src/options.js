@@ -1,5 +1,5 @@
 import {
-  getSettings, saveSettings, ENGINE_ORIGINS, PENDING_ENGINE_KEY, DEFAULT_SETTINGS, openaiVoicesFor, openaiVoiceLabels, isRealtimeModel, isLiveModel, isShutDown, GEMINI_VOICES, KITTEN_VOICES, KOKORO_VOICES, SUPERTONIC_VOICES, SUPERTONIC_LANGUAGES,
+  getSettings, saveSettings, ENGINE_ORIGINS, PENDING_ENGINE_KEY, DEFAULT_SETTINGS, openaiVoicesFor, isRealtimeModel, isShutDown, GEMINI_VOICES, KITTEN_VOICES, KOKORO_VOICES, SUPERTONIC_VOICES, SUPERTONIC_LANGUAGES,
 } from './settings.js';
 import { PAGE_SHORTCUTS, shortcutKeys } from './shortcuts.js';
 import { enhanceSelects } from './select.js';
@@ -148,12 +148,10 @@ function updateRangeFill(range) {
   range.style.setProperty('--fill', `${((value - min) / (max - min)) * 100}%`);
 }
 
-// Style instructions apply to the gpt-realtime and gpt-live models and to gpt-4o-mini-tts. The
-// gpt-live models need a word of explanation.
+// Style instructions apply to the gpt-realtime models and to gpt-4o-mini-tts.
 function updateStyleField() {
   const { model } = settings.openai;
-  $('#openai-style').hidden = !(isRealtimeModel(model) || isLiveModel(model) || /gpt-4o/.test(model));
-  $('#openai-live-note').hidden = !isLiveModel(model);
+  $('#openai-style').hidden = !(isRealtimeModel(model) || /gpt-4o/.test(model));
 }
 
 // The OpenAI models don't share one voice set: keep the chosen voice if the model has it, and
@@ -164,8 +162,7 @@ function fillOpenAIVoices() {
     settings.openai.voice = DEFAULT_SETTINGS.openai.voice;
     scheduleSave();
   }
-  const labels = openaiVoiceLabels(settings.openai.model);
-  fillSelect($('#openai-voices'), Object.fromEntries(voices.map((v) => [v, labels[v] || v])), settings.openai.voice);
+  fillSelect($('#openai-voices'), Object.fromEntries(voices.map((v) => [v, v])), settings.openai.voice);
 }
 
 // --- OpenRouter: speech models and their voices, listed live (public, no key needed) ---
