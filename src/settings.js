@@ -22,13 +22,13 @@ export const DEFAULT_SETTINGS = {
   gemini: {
     apiKey: '',
     model: 'gemini-3.8-flash-tts',
-    voice: 'Kore',
+    voice: 'Leda',
   },
   openrouter: {
     // One key for many providers' speech models; the popup lists them live from OpenRouter.
     apiKey: '',
     model: 'google/gemini-3.8-flash-tts',
-    voice: 'Kore',
+    voice: 'Leda', // the same Gemini voice as the Gemini engine's default
     instructions: '', // honored by some models (e.g. OpenAI, Gemini), ignored by others
   },
   kokoro: {
