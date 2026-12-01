@@ -65,6 +65,9 @@ section { display: grid; gap: 12px; padding: 14px 0; border-top: 1px solid var(-
 .engine { display: none; gap: 12px; }
 .engine.active { display: grid; }
 .field { display: grid; gap: 6px; }
+/* One column that never grows past the page: a long choice (a model's description) is cut short with
+   an ellipsis instead of widening the popup, which Chrome would then show off-centre. */
+section, .engine, .field { grid-template-columns: minmax(0, 1fr); }
 .field > span, .field > label { font-weight: 600; font-size: 12px; }
 .field em { font-weight: 400; color: var(--muted); font-style: normal; }
 .field[hidden] { display: none; }
