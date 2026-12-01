@@ -4,3 +4,23 @@ dist/
 site-dist/
 narro-*.zip
 store-assets/video/out/
+
+# Secrets and machine-specific settings: never commit these.
+.env
+.env.*
+!.env.example
+.npmrc
+.netrc
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Editor and agent folders, and logs.
+.vscode/
+.idea/
+.aws/
+.codex/
+.agents/
+*.log
+Thumbs.db
