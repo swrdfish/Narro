@@ -1,5 +1,5 @@
 // Text-to-speech engines. Each synthesize() returns a playable audio Blob.
-import { isRealtimeModel, isLiveModel, OPENAI_REALTIME_VOICES, OPENAI_LIVE_VOICES } from './settings.js';
+import { isRealtimeModel, isLiveModel, speechFields, OPENAI_REALTIME_VOICES, OPENAI_LIVE_VOICES } from './settings.js';
 
 // Cloud requests occasionally stall: no response, or audio that stops arriving partway. Without a
 // limit the sentence would wait forever (and stay cached as a pending request), so give up after
@@ -87,7 +87,7 @@ async function requestOnce(url, init, label, as, timeouts) {
         raw = body;
         try {
           const json = JSON.parse(body);
-          message = String(json.error?.message ?? json.detail?.message ?? json.message ?? '');
+          message = serverMessage(json);
           raw = JSON.stringify(json, null, 2);
         } catch {
           message = body;
@@ -114,6 +114,21 @@ async function requestOnce(url, init, label, as, timeouts) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * The message in an error response. Services word it differently: OpenAI and OpenRouter send
+ * { error: { message } }, ElevenLabs { detail: { message } }, FastAPI servers such as Kokoro-FastAPI
+ * a plain { detail: "…" } or, for a request they can't read, { detail: [{ msg }, …] }.
+ */
+export function serverMessage(json) {
+  const text = (value) => (typeof value === 'string' && value.trim() ? value.trim() : '');
+  if (!json || typeof json !== 'object') return text(json);
+  const { error, detail } = json;
+  const fromDetail = Array.isArray(detail)
+    ? detail.map((entry) => text(entry?.msg) || text(entry?.message) || text(entry)).filter(Boolean).join('; ')
+    : text(detail) || text(detail?.message);
+  return text(error?.message) || text(error) || fromDetail || text(json.message);
 }
 
 function requireKey(key, label) {
@@ -634,9 +649,7 @@ function localSpeech(engine, options, text, onStatus) {
 // --- Engine dispatch ----------------------------------------------------------------------------
 
 export function cacheKey(settings) {
-  const e = settings.engine;
-  const s = settings[e];
-  return `${e}|${JSON.stringify({ ...s, apiKey: undefined })}`;
+  return `${settings.engine}|${JSON.stringify(speechFields(settings))}`;
 }
 
 export async function synthesize(settings, text, { onStatus } = {}) {

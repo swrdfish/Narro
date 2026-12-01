@@ -190,8 +190,9 @@ picker leaves it out and a saved choice moves to the engine's default model.
 - To make a permanent change, edit `src/models.json` and run `npm run build`.
 - To make a quick change without rebuilding, edit `dist/models.json` and reload the extension. The next build overwrites this copy.
 
-A saved model that's missing from a list stays selectable. The local server's model list comes from
-its own `/v1/models` endpoint.
+A saved model that's missing from a list stays selectable. The local server's Model field takes any
+name and suggests those from the server's `/v1/models`. Its Voice list has the names you type under
+Voices, separated by commas, then any the server's `/v1/audio/voices` reports.
 
 ## Development
 
