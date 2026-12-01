@@ -1,7 +1,7 @@
 // Content script: builds the reading list, drives sentence-by-sentence playback,
 // highlights the current sentence and shows the floating player.
 import { buildSentences, findContentRoot, sentenceAt } from './text.js';
-import { getSettings, saveSettings, ENGINES, KITTEN_VOICES, KOKORO_VOICES, SUPERTONIC_VOICES } from './settings.js';
+import { getSettings, saveSettings, speechFields, ENGINES, KITTEN_VOICES, KOKORO_VOICES, SUPERTONIC_VOICES } from './settings.js';
 import { createKindleReader, isKindleUrl, visualSentenceAt } from './kindle.js';
 import { chunkBounds, chunkEnd, chunkText, sentenceAtFraction, sentenceEndFraction, startsNewBlock } from './chunks.js';
 import { pageKey, loadPosition, savePosition, clearPosition, findPosition } from './positions.js';
@@ -677,7 +677,7 @@ function main() {
       }
       // Switching voice/engine mid-read takes effect from the current sentence.
       if (state.status === 'playing' || state.status === 'loading') {
-        const voiceChanged = JSON.stringify(changes.settings.newValue?.[s.engine]) !== JSON.stringify(changes.settings.oldValue?.[s.engine]);
+        const voiceChanged = JSON.stringify(speechFields(changes.settings.newValue, s.engine)) !== JSON.stringify(speechFields(changes.settings.oldValue, s.engine));
         if (prevEngine !== s.engine || voiceChanged) play(state.idx);
       }
       ui.render();

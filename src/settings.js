@@ -52,6 +52,7 @@ export const DEFAULT_SETTINGS = {
     apiKey: '',
     model: 'kokoro',
     voice: 'af_heart',
+    voices: '', // names for the Voice list, separated by commas, for servers that don't list their own
   },
   system: {
     voiceName: '',
@@ -68,6 +69,18 @@ export const ENGINE_ORIGINS = {
   openrouter: ['https://openrouter.ai/*'],
   localServer: ['http://localhost/*', 'http://127.0.0.1/*'],
 };
+
+/**
+ * The settings that change how an engine sounds, so the clip cache and a reading in progress follow
+ * them, and nothing else does. API keys never count. For the local server only its address, model
+ * and voice count: editing its list of voice names changes no speech.
+ */
+export function speechFields(settings, engine = settings?.engine) {
+  const s = settings?.[engine];
+  if (!s || typeof s !== 'object') return {};
+  if (engine === 'localServer') return { baseUrl: s.baseUrl, model: s.model, voice: s.voice };
+  return { ...s, apiKey: undefined };
+}
 
 // The engine chosen in the popup while Chrome asks for its access (in chrome.storage.session).
 export const PENDING_ENGINE_KEY = 'pendingEngine';

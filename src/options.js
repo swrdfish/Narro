@@ -4,6 +4,7 @@ import {
 import { PAGE_SHORTCUTS, shortcutKeys } from './shortcuts.js';
 import { enhanceSelects } from './select.js';
 import { costText } from './cost.js';
+import { parseVoiceList, voiceChoices, voiceNamesFrom, modelIdsFrom } from './local-server.js';
 
 const $ = (sel) => document.querySelector(sel);
 let settings;
@@ -308,6 +309,55 @@ function labelLocalSizes(local) {
   }
 }
 
+// --- Local server: the voices typed in its Voices field and those it reports, and its models ---
+
+let serverVoices = []; // names from the server's /audio/voices, when it has that endpoint
+let localLookup = null; // the AbortController of the lookup in progress
+const LOOKUP_TIMEOUT = 5000;
+
+// The saved voice stays in the list even when neither list has it, so it's never changed unasked.
+function fillLocalVoices() {
+  const { voice, voices } = settings.localServer;
+  const mine = parseVoiceList(voices);
+  const choices = voiceChoices(voice, mine, serverVoices);
+  if (!voice && choices.length) {
+    settings.localServer.voice = choices[0];
+    scheduleSave();
+  }
+  const select = $('#local-voices');
+  select.replaceChildren(...choices.map((name) => new Option(name, name)));
+  select.value = settings.localServer.voice;
+  $('#local-voices-hint').hidden = mine.length > 0 || serverVoices.length > 0;
+}
+
+// Asks the server for its voices and models. Servers that don't list them leave the lists empty.
+async function loadLocalServerLists() {
+  localLookup?.abort();
+  const lookup = new AbortController();
+  localLookup = lookup;
+  const { baseUrl, apiKey } = settings.localServer;
+  const base = baseUrl.replace(/\/+$/, '');
+  // The key goes only to servers that need one: the header makes Chrome check with the server first.
+  const headers = apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
+  const signal = AbortSignal.any([lookup.signal, AbortSignal.timeout(LOOKUP_TIMEOUT)]);
+  const get = async (path, read) => {
+    if (!base) return [];
+    try {
+      const res = await fetch(`${base}${path}`, { headers, signal });
+      return res.ok ? read(await res.json()) : [];
+    } catch {
+      return [];
+    }
+  };
+  const [voices, models] = await Promise.all([get('/audio/voices', voiceNamesFrom), get('/models', modelIdsFrom)]);
+  // A later lookup (another address or key) has replaced this one.
+  if (localLookup !== lookup) return;
+  localLookup = null;
+  serverVoices = voices;
+  fillLocalVoices();
+  $('#local-models').replaceChildren(...models.map((id) => new Option(id, id)));
+}
+
 function setStatus(text, isError = false) {
   $('#status').textContent = text;
   $('#status').classList.toggle('error', isError);
@@ -329,17 +379,7 @@ async function loadDynamicVoices() {
       const { voices } = await res.json();
       fillSelect($('#elevenlabs-voices'), Object.fromEntries(voices.map((v) => [v.voice_id, v.name])), settings.elevenlabs.voiceId);
     } else if (settings.engine === 'localServer') {
-      const base = settings.localServer.baseUrl.replace(/\/+$/, '');
-      const [voicesRes, modelsRes] = await Promise.all([fetch(`${base}/audio/voices`).catch(() => null), fetch(`${base}/models`).catch(() => null)]);
-      if (voicesRes?.ok) {
-        const { voices = [] } = await voicesRes.json();
-        $('#local-voices').replaceChildren(...voices.map((v) => new Option(typeof v === 'string' ? v : v.id ?? v.name)));
-      }
-      if (modelsRes?.ok) {
-        const { data = [] } = await modelsRes.json();
-        const ids = data.map((m) => m.id).filter(Boolean);
-        if (ids.length) fillSelect($('#local-models'), Object.fromEntries(ids.map((id) => [id, id])), settings.localServer.model);
-      }
+      await loadLocalServerLists();
     } else if (settings.engine === 'openrouter') {
       await showOpenRouterModels();
     } else if (settings.engine === 'system') {
@@ -386,8 +426,8 @@ async function init() {
   await detectWebGpu();
   labelLocalSizes(models.local);
   renderLocalSpecs(models.local);
-  // The local server's own model list is loaded once it's reachable (see loadDynamicVoices).
-  fillSelect($('#local-models'), { [settings.localServer.model]: settings.localServer.model }, settings.localServer.model);
+  // The local server's own voices and models are suggested once it's reachable (see loadLocalServerLists).
+  fillLocalVoices();
   addRevealButtons();
 
   $('#engine').value = settings.engine;
@@ -420,6 +460,7 @@ async function init() {
         fillOpenAIVoices();
       }
       if (key === 'openrouter.model') fillOpenRouterVoices();
+      if (key === 'localServer.voices') fillLocalVoices();
       if (/^(kokoro|supertonic)\.device$|^piper\.voice$/.test(key)) {
         labelLocalSizes(models.local);
         renderLocalSpecs(models.local);

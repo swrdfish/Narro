@@ -22,6 +22,7 @@ that needs an API key. [Not verified](#not-verified) lists what that leaves open
 | Models retire and prices rise on schedule | So the picker stays right without a new release. |
 | Windows build fix | The build wrote broken paths on Windows. |
 | Wider `.gitignore` | Keeps credentials and local files out of commits. |
+| Local server: your own voice names | For servers that don't list their voices ([issue #1](https://github.com/swrdfish/Narro/issues/1)). See [Local server](#local-server). |
 | No store button or badge | This fork isn't on the Chrome Web Store. The README's "Add to Chrome" button and store badge are removed, and [Install](README.md#install) explains how to load the built `dist` folder as an unpacked extension. They return if a version is published. |
 
 ## The models
@@ -101,6 +102,29 @@ Google lists both Gemini models as free of charge on its free tier, within that 
 leaves it out, and a saved choice of it becomes the engine's default model. `RETIRED_MODELS`, in the
 same file, maps models that are already gone to their replacements.
 
+## Local server
+
+The Local server engine had a free-text Voice box with suggestions only from servers that offer
+`/v1/audio/voices`, and a Model dropdown filled from `/v1/models`. A misspelt voice showed up only
+as an error after reading started, and a model the server didn't list couldn't be chosen.
+
+- **Voices**: a new field for the server's voice names, separated by commas. A blend such as
+  `af_bella+af_sky` is one name.
+- **Voice** is now a dropdown: the saved voice (if neither list has it, so it's never changed
+  unasked), then your names, then any the server reports that you didn't type.
+- **Model** is a text box that suggests the server's models, so any name can be entered.
+- **Lookups** send the API key when one is set, give up after 5 seconds, and an older lookup's answer
+  is dropped when the address or key changes. An address that doesn't answer clears the old server's
+  names.
+- **Error text**: FastAPI servers' plain-text `detail` and validation lists now appear in the
+  player's message, not just the status code.
+- **Editing the voice list** doesn't restart the sentence being read or empty the clip cache; for
+  the local server only the address, model and voice count. For every engine, changing the API key
+  mid-reading no longer restarts the sentence either.
+
+This is the first of three steps from the design reviewed for issue #1. Network access to other
+computers with a Test button, and saved server profiles, are still to come.
+
 ## Build fix
 
 `build.mjs` rewrites three library paths so the extension loads its WebAssembly and OCR files
@@ -121,6 +145,10 @@ keys in the tests (`sk-test`, `sk-or-test`) are not real.
   seconds".
 - **The OpenAI Realtime connection from an extension page.** The documented browser flow is followed,
   but it was not run against the live service.
+- **The local server changes against a real server.** They were checked with unit tests, and by
+  running the built settings page in Chrome (outside the extension, with stand-ins for its APIs)
+  against a mock server. The popup and the extension's permission prompt weren't exercised. What Kokoro-FastAPI's `/v1/audio/voices` returns, and the status
+  and text it gives for an unknown voice, are assumed, not observed.
 - **Detecting the end of a GPT-Live reading** is a judgement based on silence. A long pause inside a
   passage could end it early, or extra words could be kept.
 

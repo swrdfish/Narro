@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { synthesize, reachedEnd, trimSilence } from '../src/engines.js';
+import { synthesize, reachedEnd, trimSilence, cacheKey, serverMessage } from '../src/engines.js';
 
 // Records requests and answers with a fixed response.
 function fakeFetch(respond) {
@@ -547,4 +547,61 @@ test('GPT-Live: a passage too long for one instruction is refused without starti
   } finally {
     rtc.restore();
   }
+});
+
+// --- Local server ---------------------------------------------------------------------------------
+
+const localServer = (overrides = {}) => ({
+  engine: 'localServer',
+  localServer: { baseUrl: 'http://localhost:8880/v1/', apiKey: '', model: 'kokoro', voice: 'af_bella+af_sky', voices: 'af_heart, af_bella+af_sky', ...overrides },
+});
+
+test('Local server: posts the model and voice, with the key only when there is one', async () => {
+  let calls = fakeFetch(() => mp3());
+  await synthesize(localServer(), 'Hello.');
+  assert.equal(calls[0].url, 'http://localhost:8880/v1/audio/speech');
+  assert.deepEqual(calls[0].body, { model: 'kokoro', voice: 'af_bella+af_sky', input: 'Hello.', response_format: 'mp3' }, 'the voice list stays out of the request');
+  assert.equal(calls[0].init.headers.Authorization, undefined);
+
+  calls = fakeFetch(() => mp3());
+  await synthesize(localServer({ apiKey: 'local-key' }), 'Hello.');
+  assert.equal(calls[0].init.headers.Authorization, 'Bearer local-key');
+});
+
+test("Local server: a FastAPI server's error text is shown, not just the status", async () => {
+  fakeFetch(() => new Response(JSON.stringify({ detail: "Voice 'af_nobody' not found" }), { status: 400 }));
+  await assert.rejects(synthesize(localServer(), 'Hello.'), (error) => {
+    assert.equal(error.message, "Local server 400: Voice 'af_nobody' not found");
+    return true;
+  });
+});
+
+test('the clip cache key follows what changes the sound, and nothing else', () => {
+  const key = cacheKey(localServer());
+  assert.equal(cacheKey(localServer({ voices: 'M1, F1' })), key, 'editing the voice list');
+  assert.equal(cacheKey(localServer({ apiKey: 'other' })), key, 'changing the key');
+  assert.notEqual(cacheKey(localServer({ voice: 'af_heart' })), key);
+  assert.notEqual(cacheKey(localServer({ model: 'supertonic-3' })), key);
+  assert.notEqual(cacheKey(localServer({ baseUrl: 'http://192.168.1.20:8880/v1' })), key);
+
+  // Other engines are keyed as before: every setting but the key.
+  const cloud = { engine: 'openai', openai: { apiKey: 'sk-1', model: 'gpt-4o-mini-tts', voice: 'nova', instructions: 'Calm' } };
+  assert.equal(cacheKey(cloud), `openai|${JSON.stringify({ model: 'gpt-4o-mini-tts', voice: 'nova', instructions: 'Calm' })}`);
+  assert.equal(cacheKey({ ...cloud, openai: { ...cloud.openai, apiKey: 'sk-2' } }), cacheKey(cloud));
+  assert.notEqual(cacheKey({ ...cloud, openai: { ...cloud.openai, instructions: 'Lively' } }), cacheKey(cloud));
+});
+
+test('error messages are read from the shapes services send', () => {
+  assert.equal(serverMessage({ error: { message: 'Incorrect API key provided' } }), 'Incorrect API key provided', 'OpenAI');
+  assert.equal(serverMessage({ error: 'model not loaded' }), 'model not loaded');
+  assert.equal(serverMessage({ detail: 'Invalid voice: af_nobody' }), 'Invalid voice: af_nobody', 'FastAPI');
+  assert.equal(serverMessage({ detail: { status: 'quota_exceeded', message: 'Quota exceeded' } }), 'Quota exceeded', 'ElevenLabs');
+  assert.equal(serverMessage({ detail: { error: 'validation_error', message: 'Voice not found', type: 'invalid_request_error' } }), 'Voice not found');
+  assert.equal(serverMessage({ detail: [{ loc: ['body', 'voice'], msg: 'Field required' }, { msg: 'Input should be a valid string' }] }), 'Field required; Input should be a valid string', 'FastAPI validation');
+  assert.equal(serverMessage({ message: 'Server busy' }), 'Server busy');
+  assert.equal(serverMessage({ error: { code: 500 }, message: 'Internal error' }), 'Internal error', 'no [object Object]');
+  assert.equal(serverMessage({ error: { code: 500 } }), '');
+  assert.equal(serverMessage(null), '');
+  assert.equal(serverMessage([1, 2]), '');
+  assert.equal(serverMessage('plain text'), 'plain text');
 });
