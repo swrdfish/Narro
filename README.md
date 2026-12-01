@@ -6,20 +6,13 @@
 
 **Read any web page aloud with on device AI voices. Supports Kindle online reader.**
 
-<a href="https://chromewebstore.google.com/detail/lhkhhmceefdlfikeoojjihjclmjhkjko">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/add-to-chrome-dark.png">
-    <img src="docs/add-to-chrome-light.png" width="151" height="34" alt="Add to Chrome">
-  </picture>
-</a>
+[Install](#install) · [Features](#features) · [Privacy](#privacy) · [Report an issue](https://github.com/jayjay181818/Narro/issues) · [What this fork changes](FORK_CHANGES.md)
 
-[Features](#features) · [Privacy](#privacy) · [Report an issue](https://github.com/jayjay181818/Narro/issues) · [What this fork changes](FORK_CHANGES.md)
-
-[![Chrome Web Store](https://img.shields.io/chrome-web-store/v/lhkhhmceefdlfikeoojjihjclmjhkjko?label=Chrome%20Web%20Store&color=4fb56e)](https://chromewebstore.google.com/detail/lhkhhmceefdlfikeoojjihjclmjhkjko) [![Tests](https://github.com/jayjay181818/Narro/actions/workflows/test.yml/badge.svg)](https://github.com/jayjay181818/Narro/actions/workflows/test.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-4fb56e.svg)](LICENSE)
+[![Tests](https://github.com/jayjay181818/Narro/actions/workflows/test.yml/badge.svg)](https://github.com/jayjay181818/Narro/actions/workflows/test.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-4fb56e.svg)](LICENSE)
 
 </div>
 
-> **This is a fork of [swrdfish/Narro](https://github.com/swrdfish/Narro).** It adds the speech models OpenAI and Google released in 2026, shows what each model costs and retires models on schedule. The Chrome Web Store listing above is the original project's, without these changes: to use them, build this fork from source. [What's different, and why](FORK_CHANGES.md)
+> **This is a fork of [swrdfish/Narro](https://github.com/swrdfish/Narro).** It adds the speech models OpenAI and Google released in 2026, shows what each model costs and retires models on schedule. It is not on the Chrome Web Store: build it and load the `dist` folder as an unpacked extension, see [Install](#install). [What's different, and why](FORK_CHANGES.md)
 
 Narro is a Chrome extension that reads the page you're on and highlights each sentence as it's
 spoken. Use a cloud voice with your own API key, or a voice that runs entirely in your browser,
@@ -93,11 +86,15 @@ a small Piper voice needs about as much as Kokoro. Kokoro and Supertonic use Web
 
 ## Install
 
-The [Chrome Web Store](https://chromewebstore.google.com/detail/lhkhhmceefdlfikeoojjihjclmjhkjko) has the original project's version. For this fork's changes, build it from source:
+This fork is not published on the Chrome Web Store. The original project's listing installs the
+original version, without this fork's changes, so install this fork by loading it as an unpacked
+extension.
 
-### Build from source
+You need [Node.js](https://nodejs.org) 24 or later and Git. Building takes about a minute, and most
+of that is the first `npm ci` downloading the packages it builds from. The voices that run in your
+browser are downloaded by the extension itself, the first time you use them.
 
-To build this fork:
+### 1. Build the extension
 
 ```sh
 git clone https://github.com/jayjay181818/Narro.git
@@ -106,12 +103,39 @@ npm ci
 npm run build
 ```
 
-1. Open `chrome://extensions` and turn on **Developer mode**.
-2. Choose **Load unpacked** and select the `dist/` folder.
-3. Click the Narro icon, choose a voice engine, then **Read this page**.
+This creates a `dist` folder inside the `Narro` folder. That folder is the extension. Load it where
+it is: the browser keeps reading from that folder, and every rebuild replaces its contents.
+
+### 2. Load it in the browser
+
+1. Open the extensions page: `chrome://extensions` in Chrome, `edge://extensions` in Edge or
+   `brave://extensions` in Brave.
+2. Turn on **Developer mode** with the switch at the top right.
+3. Choose **Load unpacked** and select the `dist` folder.
+4. Pin Narro with the puzzle-piece icon, so it stays on the toolbar.
+5. Open a page with text, click the Narro icon, choose a voice engine, then **Read this page**.
 
 Keyboard shortcuts are shown in the popup and can be changed at `chrome://extensions/shortcuts`.
 
+### Updating
+
+An unpacked extension doesn't update itself. To pick up new changes:
+
+```sh
+cd Narro
+git pull
+npm ci
+npm run build
+```
+
+Then open `chrome://extensions` and click the circular reload icon on Narro's card. Your settings
+and API keys are kept: they live in the browser's extension storage, not in the `dist` folder.
+Keep the `Narro` folder where it is, though. An unpacked extension is identified by its path, so
+moving or renaming the folder makes the browser treat it as a different extension, without your
+settings.
+
+Chrome may show a "Disable developer mode extensions" prompt when it starts. Choose **Cancel**
+to keep Narro loaded: it only works while developer mode is on.
 
 ## Privacy
 

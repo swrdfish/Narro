@@ -22,6 +22,7 @@ that needs an API key. [Not verified](#not-verified) lists what that leaves open
 | Models retire and prices rise on schedule | So the picker stays right without a new release. |
 | Windows build fix | The build wrote broken paths on Windows. |
 | Wider `.gitignore` | Keeps credentials and local files out of commits. |
+| No store button or badge | This fork isn't on the Chrome Web Store. The README's "Add to Chrome" button and store badge are removed, and [Install](README.md#install) explains how to load the built `dist` folder as an unpacked extension. They return if a version is published. |
 
 ## The models
 
