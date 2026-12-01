@@ -4,7 +4,7 @@ What changed in each version of this fork of [Narro](https://github.com/swrdfish
 to 1.3.1 are the original project's; see its releases for those. [FORK_CHANGES.md](FORK_CHANGES.md)
 explains the fork's changes in more depth.
 
-## Unreleased
+## 1.5.0 (1 December 2026)
 
 ### Added
 
