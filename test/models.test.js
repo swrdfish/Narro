@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { DEFAULT_SETTINGS } from '../src/settings.js';
+import { DEFAULT_SETTINGS, SHUTS_DOWN } from '../src/settings.js';
 
 const models = JSON.parse(readFileSync(new URL('../src/models.json', import.meta.url), 'utf8'));
 
@@ -26,6 +26,30 @@ for (const engine of ['openai', 'elevenlabs', 'gemini', 'piper']) {
 
 test('Piper voice ids follow piper-voices naming (lang-speaker-quality)', () => {
   for (const id of Object.keys(models.piper)) assert.match(id, /^[a-z]{2,3}_[A-Z]{2}-[a-z0-9_]+-(x_low|low|medium|high)$/, id);
+});
+
+test('models.json gives every current cloud speech model a cost per minute', () => {
+  assert.ok(models.cost, 'the "cost" section is missing');
+  for (const engine of ['openai', 'gemini']) {
+    for (const id of Object.keys(models[engine])) {
+      const entry = models.cost[engine]?.[id];
+      assert.ok(entry, `cost.${engine}["${id}"] is missing`);
+      assert.ok(Array.isArray(entry.prices) && entry.prices.length > 0, `cost.${engine}["${id}"].prices`);
+      for (const price of entry.prices) {
+        assert.ok(Number.isFinite(price.perMinute) && price.perMinute > 0, `cost.${engine}["${id}"]: perMinute`);
+        if (price.from) assert.match(price.from, /^\d{4}-\d{2}-\d{2}$/, `cost.${engine}["${id}"]: from`);
+      }
+    }
+  }
+});
+
+test('every model with a shutdown date is listed, with a plain date', () => {
+  for (const [engine, dates] of Object.entries(SHUTS_DOWN)) {
+    for (const [id, date] of Object.entries(dates)) {
+      assert.ok(id in models[engine], `"${id}" shuts down but isn't listed under ${engine}`);
+      assert.match(date, /^\d{4}-\d{2}-\d{2}$/, date);
+    }
+  }
 });
 
 test('models.json gives the download size and memory of every in-browser model', () => {

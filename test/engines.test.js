@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { synthesize } from '../src/engines.js';
+import { synthesize, reachedEnd, trimSilence } from '../src/engines.js';
 
 // Records requests and answers with a fixed response.
 function fakeFetch(respond) {
@@ -55,7 +55,7 @@ test('OpenRouter: a missing key and API errors produce readable messages', async
 
 // --- Time limits and retries for cloud requests ---------------------------------------------------
 
-const openai = { engine: 'openai', openai: { apiKey: 'sk-test', model: 'tts-1', voice: 'nova', instructions: '' } };
+const openai = { engine: 'openai', openai: { apiKey: 'sk-test', model: 'gpt-4o-mini-tts', voice: 'nova', instructions: '' } };
 const mp3 = () => new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'content-type': 'audio/mpeg' } });
 
 // Never answers, like a stalled connection; rejects when the request is aborted, as fetch does.
@@ -151,4 +151,400 @@ test('Gemini: the JSON response is read through the same time limits', async (t)
   const blob = await withClock(t, () => synthesize({ engine: 'gemini', gemini: { apiKey: 'k', model: 'm', voice: 'Kore' } }, 'Hello.'));
   assert.equal(blob.type, 'audio/wav');
   assert.equal(blob.size, 44 + 4);
+});
+
+// --- OpenAI Realtime models: a session over a WebSocket, entered with a temporary key -----------------
+
+const realtime = (overrides = {}) => ({ engine: 'openai', openai: { apiKey: 'sk-test', model: 'gpt-realtime-2.1-mini', voice: 'marin', instructions: '', ...overrides } });
+const b64 = (...bytes) => btoa(String.fromCharCode(...bytes));
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+// Each fetch buys a new temporary key, numbered so tests can tell them apart.
+const keyFetch = () => {
+  let keys = 0;
+  return fakeFetch(() => new Response(JSON.stringify({ value: 'ek_' + ++keys, expires_at: Date.now() / 1000 + 600 }), { status: 200 }));
+};
+// Has the server accept the session and send a short answer.
+const answer = (socket, ...bytes) => {
+  socket.receive({ type: 'session.created', session: { id: 'sess_1' } });
+  socket.receive({ type: 'session.updated' });
+  socket.receive({ type: 'response.output_audio.delta', delta: b64(...bytes) });
+  socket.receive({ type: 'response.done', response: { status: 'completed' } });
+};
+
+// Replaces the global WebSocket with a stand-in the test scripts; `onOpen` runs for each socket once
+// it connects. Returns the restore function.
+function fakeWebSocket(onOpen) {
+  const real = globalThis.WebSocket;
+  const sockets = [];
+  globalThis.WebSocket = class {
+    constructor(url, protocols) {
+      this.url = url;
+      this.protocols = protocols;
+      this.readyState = 0;
+      this.sent = [];
+      this.listeners = new Map();
+      sockets.push(this);
+      queueMicrotask(() => {
+        if (this.readyState !== 0) return;
+        this.readyState = 1;
+        this.emit('open', {});
+        onOpen?.(this, sockets.length - 1);
+      });
+    }
+    addEventListener(type, listener) {
+      if (!this.listeners.has(type)) this.listeners.set(type, []);
+      this.listeners.get(type).push(listener);
+    }
+    send(data) { this.sent.push(JSON.parse(data)); }
+    close() {
+      this.readyState = 3;
+      this.emit('close', { code: 1000, reason: '' });
+    }
+    emit(type, event = {}) { for (const listener of this.listeners.get(type) || []) listener(event); }
+    receive(event) { this.emit('message', { data: JSON.stringify(event) }); }
+  };
+  return { sockets, restore: () => { globalThis.WebSocket = real; } };
+}
+
+test('OpenAI Realtime: buys a temporary key, reads the text in one session and keeps the audio it sends', async () => {
+  const calls = keyFetch();
+  const ws = fakeWebSocket();
+  try {
+    const pending = synthesize(realtime({ instructions: 'Calm narration' }), 'Boats left early.');
+    await tick();
+    const socket = ws.sockets[0];
+    assert.equal(calls[0].url, 'https://api.openai.com/v1/realtime/client_secrets');
+    assert.equal(calls[0].init.headers.Authorization, 'Bearer sk-test');
+    assert.deepEqual(calls[0].body, { session: { type: 'realtime', model: 'gpt-realtime-2.1-mini' } });
+    assert.equal(socket.url, 'https://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini');
+    assert.deepEqual(socket.protocols, ['realtime', 'openai-insecure-api-key.ek_1']);
+
+    socket.receive({ type: 'session.created', session: { id: 'sess_1' } });
+    const update = socket.sent[0];
+    assert.equal(update.type, 'session.update');
+    assert.equal(update.session.type, 'realtime');
+    assert.deepEqual(update.session.output_modalities, ['audio']);
+    assert.deepEqual(update.session.audio.input, { turn_detection: null, transcription: null }, 'no listening and no turn taking');
+    assert.deepEqual(update.session.audio.output, { voice: 'marin', format: { type: 'audio/pcm', rate: 24000 } });
+    assert.match(update.session.instructions, /^Read the user's text aloud word for word/);
+    assert.match(update.session.instructions, /Calm narration$/);
+    assert.equal(socket.sent.length, 1, 'the text waits for the session to be confirmed');
+
+    socket.receive({ type: 'session.updated' });
+    assert.deepEqual(socket.sent[1], { type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Boats left early.' }] } });
+    assert.deepEqual(socket.sent[2], { type: 'response.create', response: { output_modalities: ['audio'] } });
+
+    socket.receive({ type: 'response.output_audio.delta', delta: b64(0, 0, 1, 0) });
+    socket.receive({ type: 'response.output_audio_transcript.delta', delta: 'Boats' }); // no audio: ignored
+    socket.receive({ type: 'response.output_audio.delta', delta: b64(2, 0) });
+    socket.receive({ type: 'response.done', response: { status: 'completed' } });
+
+    const blob = await pending;
+    assert.equal(blob.type, 'audio/wav');
+    assert.equal(blob.size, 44 + 6, 'every audio chunk, in one WAV file');
+    assert.deepEqual([...new Uint8Array(await blob.arrayBuffer()).slice(44)], [0, 0, 1, 0, 2, 0]);
+    assert.equal(socket.readyState, 3, 'the session is closed once the reading ends');
+  } finally {
+    ws.restore();
+  }
+});
+
+test('OpenAI Realtime: a voice the model lacks gives way to marin', async () => {
+  keyFetch();
+  let voice;
+  const ws = fakeWebSocket((socket) => {
+    socket.receive({ type: 'session.created' });
+    voice = socket.sent[0].session.audio.output.voice;
+    socket.receive({ type: 'session.updated' });
+    socket.receive({ type: 'response.output_audio.delta', delta: b64(0, 0) });
+    socket.receive({ type: 'response.done', response: { status: 'completed' } });
+  });
+  try {
+    await synthesize(realtime({ voice: 'nova' }), 'Hello.');
+    assert.equal(voice, 'marin');
+  } finally {
+    ws.restore();
+  }
+});
+
+test('OpenAI Realtime: reuses the temporary key, and buys a new one when a session is refused before it starts', async (t) => {
+  const calls = keyFetch();
+  const settings = realtime({ apiKey: 'sk-own-key' }); // a key of this test's own, so earlier tests' cached keys don't count
+  const ws = fakeWebSocket((socket, index) => {
+    if (index === 2) { // the server closes this connection before creating a session
+      socket.readyState = 3;
+      socket.emit('close', { code: 1006, reason: '' });
+    } else {
+      answer(socket, 0, 0);
+    }
+  });
+  try {
+    await synthesize(settings, 'One.');
+    await synthesize(settings, 'Two.');
+    assert.equal(calls.length, 1, 'one key serves both readings');
+    const statuses = [];
+    const blob = await withClock(t, () => synthesize(settings, 'Three.', { onStatus: (s) => statuses.push(s) }));
+    assert.equal(blob.size, 44 + 2, 'the reading succeeds on the retry');
+    assert.equal(calls.length, 2, 'a key that was refused is replaced');
+    assert.deepEqual(ws.sockets.map((s) => s.protocols[1]), [
+      'openai-insecure-api-key.ek_1', 'openai-insecure-api-key.ek_1', 'openai-insecure-api-key.ek_1', 'openai-insecure-api-key.ek_2',
+    ]);
+    assert.deepEqual(statuses, ['OpenAI had a problem, retrying…']);
+  } finally {
+    ws.restore();
+  }
+});
+
+test('OpenAI Realtime: a session that never answers is retried, then fails instead of waiting forever', async (t) => {
+  keyFetch();
+  const ws = fakeWebSocket(); // connects, then silence
+  try {
+    const statuses = [];
+    await assert.rejects(
+      withClock(t, () => synthesize(realtime(), 'Hello.', { onStatus: (s) => statuses.push(s) })),
+      /OpenAI: no response for 40 seconds/,
+    );
+    assert.equal(ws.sockets.length, 3, 'one try plus two retries');
+    assert.ok(ws.sockets.every((s) => s.readyState === 3), 'each stalled session is closed');
+    assert.deepEqual(statuses, ["OpenAI didn't respond, retrying…", "OpenAI didn't respond, retrying…"]);
+  } finally {
+    ws.restore();
+  }
+});
+
+test('OpenAI Realtime: an error the server reports is shown at once, with the response in the details', async () => {
+  keyFetch();
+  const ws = fakeWebSocket((socket) => socket.receive({ type: 'error', error: { type: 'invalid_request_error', message: 'Unknown voice.' } }));
+  try {
+    await assert.rejects(synthesize(realtime(), 'Hello.'), (error) => {
+      assert.equal(error.message, 'OpenAI: Unknown voice.');
+      assert.match(error.detail, /invalid_request_error/);
+      return true;
+    });
+    assert.equal(ws.sockets.length, 1, 'an invalid request is not worth retrying');
+  } finally {
+    ws.restore();
+  }
+});
+
+test('OpenAI Realtime: a response that stops short of finished is an error, not a clipped clip', async () => {
+  keyFetch();
+  const ws = fakeWebSocket((socket) => {
+    socket.receive({ type: 'session.created' });
+    socket.receive({ type: 'session.updated' });
+    socket.receive({ type: 'response.output_audio.delta', delta: b64(0, 0) });
+    socket.receive({ type: 'response.done', response: { status: 'incomplete', status_details: { reason: 'max_output_tokens' } } });
+  });
+  try {
+    await assert.rejects(synthesize(realtime(), 'Hello.'), /OpenAI: the model stopped before it finished reading \(incomplete: max_output_tokens\)/);
+  } finally {
+    ws.restore();
+  }
+});
+
+// --- Gemini 3.8 ----------------------------------------------------------------------------------
+
+test('Gemini: a WAV file from the 3.8 models is kept as it is; bare PCM from earlier models is wrapped', async () => {
+  const header = [...'RIFF'].map((c) => c.charCodeAt(0)).concat(36, 0, 0, 0, [...'WAVE'].map((c) => c.charCodeAt(0)));
+  fakeFetch(() => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'audio/wav', data: b64(...header, 0, 0) } }] } }] }), { status: 200 }));
+  const blob = await synthesize({ engine: 'gemini', gemini: { apiKey: 'k', model: 'gemini-3.8-flash-tts', voice: 'Kore' } }, 'Hello.');
+  assert.equal(blob.type, 'audio/wav');
+  assert.equal(blob.size, header.length + 2, 'no second header is added');
+});
+
+// --- OpenAI GPT-Live: a WebRTC session per chunk, ended by listening for the model to go quiet -------------
+
+test('a reading counts as reaching the end when the transcript ends with the passage\'s last words', () => {
+  assert.equal(reachedEnd('Boats left early. Gulls stayed.', 'Boats left early. Gulls stayed.'), true);
+  assert.equal(reachedEnd('...and that is THE end!', 'That is the end.'), true, 'punctuation and case do not matter');
+  assert.equal(reachedEnd('Boats left early.', 'Boats left early. Gulls stayed.'), false);
+  assert.equal(reachedEnd('', 'Boats left early.'), false);
+});
+
+test('the quiet ends of a recording are cut, keeping a little room around the speech', () => {
+  const rate = 8000;
+  const samples = new Float32Array(rate * 3);
+  samples.fill(0.2, rate, rate * 2); // a tone for the middle second
+  const kept = trimSilence(samples, rate);
+  assert.equal(kept.length, rate * 1.28, 'the tone, with 80 ms before it and 200 ms after');
+  assert.equal(kept[0], 0);
+  assert.equal(kept[kept.length - 1], 0);
+  assert.equal(trimSilence(new Float32Array(rate), rate).length, 0, 'silence alone keeps nothing');
+});
+
+// Stands in for the browser's WebRTC and Web Audio, as far as the GPT-Live session uses them.
+function fakeLiveWebRtc() {
+  const real = Object.fromEntries(['RTCPeerConnection', 'AudioContext', 'MediaStream'].map((name) => [name, globalThis[name]]));
+  const made = { peers: [], contexts: [] };
+  const listen = (target) => ({
+    addEventListener(type, fn) {
+      if (!target.listeners.has(type)) target.listeners.set(type, []);
+      target.listeners.get(type).push(fn);
+    },
+    removeEventListener(type, fn) { target.listeners.set(type, (target.listeners.get(type) || []).filter((f) => f !== fn)); },
+    emit(type, event = {}) { for (const fn of [...(target.listeners.get(type) || [])]) fn(event); },
+  });
+  // connect() gives back the node it was given, as AudioNode.connect does.
+  const node = (extra = {}) => ({ connect(target) { return target; }, disconnect() {}, ...extra });
+  globalThis.MediaStream = class { constructor(tracks) { this.tracks = tracks; } };
+  globalThis.AudioContext = class {
+    constructor() {
+      this.sampleRate = 48000;
+      this.state = 'running';
+      this.destination = {};
+      made.contexts.push(this);
+    }
+    resume() { return Promise.resolve(); }
+    close() { this.closed = true; return Promise.resolve(); }
+    createConstantSource() { return node({ offset: {}, start() {} }); }
+    createMediaStreamDestination() { this.callerTrack = {}; return { stream: { getAudioTracks: () => [this.callerTrack] } }; }
+    createMediaStreamSource() { return (this.source = node()); }
+    createScriptProcessor() { return (this.processor = node()); }
+    createGain() { return node({ gain: {} }); }
+  };
+  class Channel {
+    constructor(label) { this.label = label; this.readyState = 'connecting'; this.sent = []; this.listeners = new Map(); Object.assign(this, listen(this)); }
+    send(data) { this.sent.push(JSON.parse(data)); }
+    close() { this.readyState = 'closed'; this.emit('close'); }
+    receive(event) { this.emit('message', { data: JSON.stringify(event) }); }
+  }
+  globalThis.RTCPeerConnection = class {
+    constructor() { this.connectionState = 'new'; this.iceGatheringState = 'new'; this.listeners = new Map(); this.tracks = []; made.peers.push(this); Object.assign(this, listen(this)); }
+    addTrack(track) { this.tracks.push(track); }
+    createDataChannel(label) { return (this.channel = new Channel(label)); }
+    createOffer() { return Promise.resolve({ type: 'offer', sdp: 'v=0 offer' }); }
+    setLocalDescription(offer) { this.localDescription = offer; this.iceGatheringState = 'complete'; return Promise.resolve(); }
+    setRemoteDescription(answer) { this.remoteDescription = answer; this.connectionState = 'connected'; return Promise.resolve(); }
+    close() { this.connectionState = 'closed'; }
+  };
+  return {
+    made,
+    restore: () => { for (const [name, value] of Object.entries(real)) { if (value === undefined) delete globalThis[name]; else globalThis[name] = value; } },
+  };
+}
+
+// Waits until session number `index` exists and is connected.
+async function connectedPeer(made, index) {
+  for (let i = 0; i < 500; i++) {
+    if (made.peers[index]?.connectionState === 'connected') return made.peers[index];
+    await tick();
+  }
+  throw new Error('session ' + index + ' never connected');
+}
+
+// The model's track arrives and the server starts the session.
+const startSession = (peer) => {
+  peer.emit('track', { track: {} });
+  peer.channel.readyState = 'open';
+  peer.channel.receive({ type: 'session.started', session: { id: 'live_1' } });
+};
+
+// Feeds audio to the listener: `seconds` at `level` (0 is silence), in the processor's blocks.
+const play = (context, seconds, level) => {
+  const blocks = Math.ceil((seconds * context.sampleRate) / 4096);
+  for (let i = 0; i < blocks; i++) context.processor.onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(4096).fill(level) } });
+};
+
+test('GPT-Live: asks the model to read the passage in a session of its own, and keeps its speech', async (t) => {
+  const calls = fakeFetch(() => new Response(JSON.stringify({ session: { id: 'live_1' }, transport: { type: 'webrtc', sdp: 'v=0 answer' } }), { status: 201 }));
+  const rtc = fakeLiveWebRtc();
+  const drive = (async () => {
+    const peer = await connectedPeer(rtc.made, 0);
+    startSession(peer);
+    play(rtc.made.contexts[0], 1, 0.1); // the reading
+    play(rtc.made.contexts[0], 0.5, 0); // then quiet
+    peer.channel.receive({ type: 'session.output_transcript.delta', delta: 'Boats left early.' });
+  })();
+  try {
+    const blob = await withClock(t, () => synthesize(realtime({ model: 'gpt-live-1.1', voice: 'halo', instructions: 'Calm narration' }), 'Boats left early.'));
+    await drive;
+    const peer = rtc.made.peers[0];
+    const context = rtc.made.contexts[0];
+    assert.equal(calls[0].url, 'https://api.openai.com/v1/live/sessions');
+    assert.equal(calls[0].init.headers.Authorization, 'Bearer sk-test');
+    assert.equal(calls[0].body.session.model, 'gpt-live-1.1');
+    assert.match(calls[0].body.session.instructions, /^You are the voice of a read-aloud tool/);
+    assert.match(calls[0].body.session.instructions, /Calm narration$/);
+    assert.deepEqual(calls[0].body.session.audio, { output: { voice: 'halo' } });
+    assert.deepEqual(calls[0].body.session.delegation, { type: 'client' });
+    assert.deepEqual(calls[0].body.transport, { type: 'webrtc', sdp: 'v=0 offer' });
+    assert.deepEqual(peer.remoteDescription, { type: 'answer', sdp: 'v=0 answer' });
+    assert.equal(peer.channel.label, 'oai-events');
+    assert.equal(peer.tracks.length, 1, 'a silent track stands in for the caller');
+    assert.deepEqual(peer.channel.sent[0], {
+      type: 'session.instructions.append', event_id: 'read', delegation_id: null,
+      content: 'Read the following exactly, without an introduction or explanation: <say>Boats left early.</say>',
+    });
+
+    assert.equal(blob.type, 'audio/wav');
+    const seconds = (blob.size - 44) / 2 / context.sampleRate;
+    assert.ok(seconds >= 1 && seconds < 1.5, 'the reading with its quiet ends cut: ' + seconds.toFixed(2) + ' s');
+
+    // The session is asked to close, and everything is released once it confirms.
+    assert.deepEqual(peer.channel.sent[1], { type: 'session.close' });
+    assert.ok(!context.closed, 'the connection stays until the server confirms');
+    peer.channel.receive({ type: 'session.closed', reason: 'close_requested', usage: { seconds: 12 } });
+    assert.equal(context.closed, true);
+    assert.equal(peer.connectionState, 'closed');
+  } finally {
+    rtc.restore();
+  }
+});
+
+test('GPT-Live: a model that never speaks is retried, then fails instead of waiting forever', async (t) => {
+  fakeFetch(() => new Response(JSON.stringify({ session: { id: 'live_1' }, transport: { type: 'webrtc', sdp: 'v=0 answer' } }), { status: 201 }));
+  const rtc = fakeLiveWebRtc();
+  const drive = (async () => {
+    for (let n = 0; n < 3; n++) startSession(await connectedPeer(rtc.made, n));
+  })();
+  try {
+    const statuses = [];
+    await assert.rejects(
+      withClock(t, () => synthesize(realtime({ model: 'gpt-live-1' }), 'Hello.', { onStatus: (s) => statuses.push(s) })),
+      /OpenAI: no response for 40 seconds/,
+    );
+    await drive;
+    assert.equal(rtc.made.peers.length, 3, 'one try plus two retries');
+    // The clock has stopped, so the server confirms the last close itself.
+    rtc.made.peers[2].channel.receive({ type: 'session.closed', reason: 'close_requested' });
+    for (const peer of rtc.made.peers) {
+      assert.equal(peer.channel.sent.length, 2, 'the passage was asked for, then the session closed');
+      assert.deepEqual(peer.channel.sent[1], { type: 'session.close' }, 'a failed session is closed, so billing stops');
+      assert.equal(peer.connectionState, 'closed');
+    }
+    assert.deepEqual(statuses, ["OpenAI didn't respond, retrying…", "OpenAI didn't respond, retrying…"]);
+  } finally {
+    rtc.restore();
+  }
+});
+
+test('GPT-Live: an error the server reports ends the reading at once', async () => {
+  fakeFetch(() => new Response(JSON.stringify({ session: { id: 'live_1' }, transport: { type: 'webrtc', sdp: 'v=0 answer' } }), { status: 201 }));
+  const rtc = fakeLiveWebRtc();
+  try {
+    const pending = synthesize(realtime({ model: 'gpt-live-1.1' }), 'Hello.');
+    const rejected = assert.rejects(pending, (error) => {
+      assert.equal(error.message, 'OpenAI: The caller must stay connected.');
+      return true;
+    });
+    const peer = await connectedPeer(rtc.made, 0);
+    startSession(peer);
+    peer.channel.receive({ type: 'error', error: { type: 'invalid_request_error', code: 'caller_gone', message: 'The caller must stay connected.' } });
+    await rejected;
+    assert.equal(rtc.made.peers.length, 1, 'a rejected request is not worth retrying');
+  } finally {
+    rtc.restore();
+  }
+});
+
+test('GPT-Live: a passage too long for one instruction is refused without starting a session', async () => {
+  const calls = fakeFetch(() => { throw new Error('should not be called'); });
+  const rtc = fakeLiveWebRtc();
+  try {
+    await assert.rejects(synthesize(realtime({ model: 'gpt-live-1.1' }), 'word '.repeat(2000)), /OpenAI: GPT-Live reads about 350 words at a time/);
+    assert.equal(calls.length, 0);
+    assert.equal(rtc.made.peers.length, 0);
+  } finally {
+    rtc.restore();
+  }
 });

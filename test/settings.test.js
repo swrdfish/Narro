@@ -1,0 +1,86 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  getSettings, bringUpToDate, isShutDown, DEFAULT_SETTINGS, SHUTS_DOWN, isRealtimeModel, isLiveModel, openaiVoicesFor, openaiVoiceLabels, OPENAI_VOICES, OPENAI_REALTIME_VOICES, OPENAI_LIVE_VOICES,
+} from '../src/settings.js';
+
+// Makes chrome.storage.local answer with these saved settings.
+function stored(saved) {
+  globalThis.chrome = { storage: { local: { get: async () => ({ settings: saved }) } } };
+}
+
+test('saved choices follow retired models to their replacements, and drop voices the model lacks', async () => {
+  stored({
+    openai: { model: 'tts-1-hd', voice: 'fable', apiKey: 'sk-keep' },
+    gemini: { model: 'gemini-2.5-pro-preview-tts', voice: 'Puck' },
+  });
+  const settings = await getSettings();
+  assert.equal(settings.openai.model, 'gpt-realtime-2.1-mini');
+  assert.equal(settings.openai.voice, 'marin', "fable isn't a Realtime voice");
+  assert.equal(settings.openai.apiKey, 'sk-keep', 'the rest of the settings are kept');
+  assert.equal(settings.gemini.model, 'gemini-3.8-flash-tts');
+  assert.equal(settings.gemini.voice, 'Puck', 'a voice the model still has is kept');
+});
+
+test('a Realtime model never keeps a voice from the speech endpoint that it lacks', async () => {
+  stored({ openai: { model: 'gpt-realtime-2.1', voice: 'nova' } });
+  assert.equal((await getSettings()).openai.voice, 'marin');
+});
+
+test('choices that are still offered are left alone', async () => {
+  stored({ openai: { model: 'gpt-4o-mini-tts', voice: 'nova' }, gemini: { model: 'gemini-3.8-flash-lite-tts', voice: 'Aoede' } });
+  const settings = await getSettings();
+  assert.equal(settings.openai.model, 'gpt-4o-mini-tts');
+  assert.equal(settings.openai.voice, 'nova');
+  assert.equal(settings.gemini.model, 'gemini-3.8-flash-lite-tts');
+  assert.equal(settings.gemini.voice, 'Aoede');
+});
+
+test('without saved settings, the defaults have a voice each model has', async () => {
+  stored(undefined);
+  const settings = await getSettings();
+  assert.equal(settings.openai.model, DEFAULT_SETTINGS.openai.model);
+  assert.ok(isRealtimeModel(settings.openai.model));
+  assert.ok(OPENAI_REALTIME_VOICES.includes(settings.openai.voice));
+  assert.equal(settings.gemini.model, 'gemini-3.8-flash-tts');
+});
+
+test('the two OpenAI model families have their own voices', () => {
+  assert.deepEqual(openaiVoicesFor('gpt-realtime-2.1-mini'), OPENAI_REALTIME_VOICES);
+  assert.deepEqual(openaiVoicesFor('gpt-4o-mini-tts'), OPENAI_VOICES);
+  for (const voice of ['fable', 'nova', 'onyx']) {
+    assert.ok(OPENAI_VOICES.includes(voice) && !OPENAI_REALTIME_VOICES.includes(voice), voice);
+  }
+});
+
+test('the gpt-live models have the Realtime voices and their own, each described', () => {
+  assert.ok(isLiveModel('gpt-live-1') && isLiveModel('gpt-live-1.1'));
+  const voices = openaiVoicesFor('gpt-live-1.1');
+  assert.equal(voices.length, OPENAI_REALTIME_VOICES.length + Object.keys(OPENAI_LIVE_VOICES).length);
+  assert.ok(voices.includes('marin') && voices.includes('halo') && voices.includes('noeul'));
+  assert.ok(!voices.includes('fable'));
+  assert.equal(openaiVoiceLabels('gpt-live-1.1').halo, 'Halo · British English, feminine');
+  assert.deepEqual(openaiVoiceLabels('gpt-realtime-2.1-mini'), {});
+});
+
+// --- Models that shut down on a set date -----------------------------------------------------------------
+
+test('a model is offered until the day it shuts down, and not after', () => {
+  assert.equal(isShutDown('openai', 'gpt-4o-mini-tts', new Date('2027-01-05T23:59:59')), false);
+  assert.equal(isShutDown('openai', 'gpt-4o-mini-tts', new Date('2027-01-06T00:00:00')), true, 'from the start of the day');
+  assert.equal(isShutDown('openai', 'gpt-realtime-2.1-mini', new Date('2030-01-01')), false, 'a model with no shutdown date stays');
+  assert.equal(isShutDown('gemini', 'gpt-4o-mini-tts', new Date('2030-01-01')), false, 'dates belong to their engine');
+  assert.equal(isShutDown('openai', 'constructor', new Date('2030-01-01')), false);
+});
+
+test('on its shutdown day, a saved choice moves to the default model, with a voice that model has', () => {
+  const saved = { openai: { model: 'gpt-4o-mini-tts', voice: 'nova', apiKey: 'sk-keep' } };
+  const before = bringUpToDate(structuredClone(saved), new Date('2027-01-05T12:00:00'));
+  assert.equal(before.openai.model, 'gpt-4o-mini-tts', 'still offered the day before');
+  assert.equal(before.openai.voice, 'nova');
+
+  const after = bringUpToDate(structuredClone(saved), new Date('2027-01-06T09:00:00'));
+  assert.equal(after.openai.model, DEFAULT_SETTINGS.openai.model);
+  assert.equal(after.openai.voice, DEFAULT_SETTINGS.openai.voice, "nova isn't a Realtime voice");
+  assert.equal(after.openai.apiKey, 'sk-keep');
+});

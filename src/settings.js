@@ -10,8 +10,8 @@ export const DEFAULT_SETTINGS = {
   earlyPageTurn: true, // Kindle: turn near the end of the second-to-last sentence, to hide OCR time
   openai: {
     apiKey: '',
-    model: 'gpt-4o-mini-tts',
-    voice: 'nova',
+    model: 'gpt-realtime-2.1-mini', // the gpt-realtime models speak through a live session; see engines.js
+    voice: 'marin', // one of OPENAI_REALTIME_VOICES
     instructions: 'Read in a natural, engaging audiobook narration style.',
   },
   elevenlabs: {
@@ -21,7 +21,7 @@ export const DEFAULT_SETTINGS = {
   },
   gemini: {
     apiKey: '',
-    model: 'gemini-2.5-flash-preview-tts',
+    model: 'gemini-3.8-flash-tts',
     voice: 'Kore',
   },
   openrouter: {
@@ -85,7 +85,33 @@ export const ENGINES = {
   system: { label: 'System voices', kind: 'local' },
 };
 
+// The speech endpoint (gpt-4o-mini-tts).
 export const OPENAI_VOICES = ['alloy', 'ash', 'ballad', 'coral', 'echo', 'fable', 'nova', 'onyx', 'sage', 'shimmer', 'verse', 'marin', 'cedar'];
+// The gpt-realtime models have their own set, without fable, nova or onyx. OpenAI recommends
+// marin and cedar for quality.
+export const OPENAI_REALTIME_VOICES = ['alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse', 'marin', 'cedar'];
+// The gpt-live models have the Realtime voices and these, which OpenAI describes by variety of
+// language and presentation.
+export const OPENAI_LIVE_VOICES = {
+  pearl: 'Pearl · Australian English, feminine', quartz: 'Quartz · Australian English, feminine', ripple: 'Ripple · Australian English, masculine',
+  halo: 'Halo · British English, feminine', vesper: 'Vesper · British English, masculine',
+  willow: 'Willow · Irish English, feminine', stone: 'Stone · Irish English, masculine',
+  gleam: 'Gleam · North American English, feminine', meridian: 'Meridian · North American English, masculine',
+  beacon: 'Beacon · Filipino English, masculine', delta: 'Delta · Southern U.S. English, feminine', cinder: 'Cinder · Southern U.S. English, masculine',
+  bossa: 'Bossa · Brazilian Portuguese, feminine', tempo: 'Tempo · Brazilian Portuguese, masculine',
+  calandria: 'Calandria · Argentine Spanish, feminine', compas: 'Compás · Argentine Spanish, masculine', hornero: 'Hornero · Argentine Spanish, masculine',
+  luciernaga: 'Luciérnaga · Mexican Spanish, feminine', destello: 'Destello · Mexican Spanish, masculine',
+  nuri: 'Nuri · German, feminine', juni: 'Juni · German, feminine', flitz: 'Flitz · German, masculine',
+  brise: 'Brise · French, feminine', sillage: 'Sillage · French, masculine',
+  nira: 'Nira · Hindi, feminine', harema: 'Harema · Japanese, feminine', shida: 'Shida · Japanese, masculine', noeul: 'Noeul · Korean, feminine',
+};
+
+export const isRealtimeModel = (model) => /^gpt-realtime/.test(model);
+export const isLiveModel = (model) => /^gpt-live/.test(model);
+export const openaiVoicesFor = (model) => (isLiveModel(model) ? [...OPENAI_REALTIME_VOICES, ...Object.keys(OPENAI_LIVE_VOICES)]
+  : isRealtimeModel(model) ? OPENAI_REALTIME_VOICES : OPENAI_VOICES);
+/** Descriptions of an OpenAI model's voices, where OpenAI publishes any. */
+export const openaiVoiceLabels = (model) => (isLiveModel(model) ? OPENAI_LIVE_VOICES : {});
 
 export const GEMINI_VOICES = ['Zephyr', 'Puck', 'Charon', 'Kore', 'Fenrir', 'Leda', 'Orus', 'Aoede', 'Callirrhoe', 'Autonoe', 'Enceladus', 'Iapetus', 'Umbriel', 'Algieba', 'Despina', 'Erinome', 'Algenib', 'Rasalgethi', 'Laomedeia', 'Achernar', 'Alnilam', 'Schedar', 'Gacrux', 'Pulcherrima', 'Achird', 'Zubenelgenubi', 'Vindemiatrix', 'Sadachbia', 'Sadaltager', 'Sulafat'];
 
@@ -111,9 +137,38 @@ export const KOKORO_VOICES = {
   bm_george: 'George (UK M)', bm_fable: 'Fable (UK M)', bm_lewis: 'Lewis (UK M)', bm_daniel: 'Daniel (UK M)',
 };
 
+// Models no longer offered, and what replaces them.
+const RETIRED_MODELS = {
+  openai: { 'tts-1': 'gpt-realtime-2.1-mini', 'tts-1-hd': 'gpt-realtime-2.1-mini' },
+  gemini: { 'gemini-2.5-flash-preview-tts': 'gemini-3.8-flash-tts', 'gemini-2.5-pro-preview-tts': 'gemini-3.8-flash-tts' },
+};
+// When a model still listed stops working, on the provider's date. From that day the picker leaves
+// it out and a saved choice moves on to the engine's default model.
+export const SHUTS_DOWN = { openai: { 'gpt-4o-mini-tts': '2027-01-06' } };
+
 export async function getSettings() {
   const stored = await chrome.storage.local.get('settings');
-  return mergeDeep(structuredClone(DEFAULT_SETTINGS), stored.settings || {});
+  return bringUpToDate(mergeDeep(structuredClone(DEFAULT_SETTINGS), stored.settings || {}));
+}
+
+// Points saved choices at models still offered: a retired model gets its replacement, and a voice
+// its model doesn't have gets the default one. The result is saved the next time the settings are.
+export function bringUpToDate(settings, today = new Date()) {
+  for (const engine of ['openai', 'gemini']) {
+    const saved = settings[engine];
+    if (!saved || typeof saved !== 'object') continue;
+    if (Object.hasOwn(RETIRED_MODELS[engine], saved.model)) saved.model = RETIRED_MODELS[engine][saved.model];
+    if (isShutDown(engine, saved.model, today)) saved.model = DEFAULT_SETTINGS[engine].model;
+  }
+  const { openai } = settings;
+  if (openai && typeof openai === 'object' && !openaiVoicesFor(openai.model).includes(openai.voice)) openai.voice = DEFAULT_SETTINGS.openai.voice;
+  return settings;
+}
+
+/** True from the day a model shuts down. */
+export function isShutDown(engine, model, today = new Date()) {
+  if (!Object.hasOwn(SHUTS_DOWN[engine] || {}, model)) return false;
+  return new Date(`${SHUTS_DOWN[engine][model]}T00:00:00`) <= today;
 }
 
 export async function saveSettings(settings) {

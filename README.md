@@ -13,11 +13,13 @@
   </picture>
 </a>
 
-[Features](#features) · [Privacy](#privacy) · [Report an issue](https://github.com/swrdfish/Narro/issues)
+[Features](#features) · [Privacy](#privacy) · [Report an issue](https://github.com/jayjay181818/Narro/issues) · [What this fork changes](FORK_CHANGES.md)
 
-[![Chrome Web Store](https://img.shields.io/chrome-web-store/v/lhkhhmceefdlfikeoojjihjclmjhkjko?label=Chrome%20Web%20Store&color=4fb56e)](https://chromewebstore.google.com/detail/lhkhhmceefdlfikeoojjihjclmjhkjko) [![Tests](https://github.com/swrdfish/Narro/actions/workflows/test.yml/badge.svg)](https://github.com/swrdfish/Narro/actions/workflows/test.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-4fb56e.svg)](LICENSE)
+[![Chrome Web Store](https://img.shields.io/chrome-web-store/v/lhkhhmceefdlfikeoojjihjclmjhkjko?label=Chrome%20Web%20Store&color=4fb56e)](https://chromewebstore.google.com/detail/lhkhhmceefdlfikeoojjihjclmjhkjko) [![Tests](https://github.com/jayjay181818/Narro/actions/workflows/test.yml/badge.svg)](https://github.com/jayjay181818/Narro/actions/workflows/test.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-4fb56e.svg)](LICENSE)
 
 </div>
+
+> **This is a fork of [swrdfish/Narro](https://github.com/swrdfish/Narro).** It adds the speech models OpenAI and Google released in 2026, shows what each model costs and retires models on schedule. The Chrome Web Store listing above is the original project's, without these changes: to use them, build this fork from source. [What's different, and why](FORK_CHANGES.md)
 
 Narro is a Chrome extension that reads the page you're on and highlights each sentence as it's
 spoken. Use a cloud voice with your own API key, or a voice that runs entirely in your browser,
@@ -46,9 +48,9 @@ with no account and no server. It also supports Kindle Online Reader.
 
 | | Engine | Notes |
 |---|---|---|
-| **Cloud** | OpenAI | `gpt-4o-mini-tts` with style instructions, `tts-1`, `tts-1-hd` |
+| **Cloud** | OpenAI | `gpt-realtime-2.1-mini` and `gpt-realtime-2.1` (the current models, with style instructions); `gpt-live-1.1` and `gpt-live-1` (voice models built for conversation, asked to read each passage; experimental); `gpt-4o-mini-tts` until OpenAI retires it on 6 January 2027 |
 | | ElevenLabs | Your own voices, listed with your key |
-| | Google Gemini | Gemini TTS voices |
+| | Google Gemini | `gemini-3.8-flash-tts` and `gemini-3.8-flash-lite-tts`, 30 voices |
 | | [OpenRouter](https://openrouter.ai) | One key for speech models from many providers |
 | **In your browser** | Kokoro-82M | 8 voices in English |
 | | Supertonic 2 | 10 voices in English, Spanish, French, Portuguese and Korean |
@@ -91,17 +93,16 @@ a small Piper voice needs about as much as Kokoro. Kokoro and Supertonic use Web
 
 ## Install
 
-Install Narro from the [Chrome Web Store](https://chromewebstore.google.com/detail/lhkhhmceefdlfikeoojjihjclmjhkjko), then click the Narro icon on any page,
-choose a voice engine and press **Read this page**.
+The [Chrome Web Store](https://chromewebstore.google.com/detail/lhkhhmceefdlfikeoojjihjclmjhkjko) has the original project's version. For this fork's changes, build it from source:
 
 ### Build from source
 
-To try the latest changes before they reach the store:
+To build this fork:
 
 ```sh
-git clone https://github.com/swrdfish/Narro.git
+git clone https://github.com/jayjay181818/Narro.git
 cd Narro
-npm install
+npm ci
 npm run build
 ```
 
@@ -140,7 +141,7 @@ The **Model** dropdowns for OpenAI, ElevenLabs and Gemini, and the **Piper** voi
 `src/models.json`. Each list maps an ID to the label shown in the dropdown:
 
 ```json
-{ "openai": { "tts-1": "tts-1 · fastest" }, "piper": { "en_US-lessac-medium": "Lessac · US English, female" } }
+{ "openai": { "gpt-realtime-2.1-mini": "gpt-realtime-2.1-mini · newest, fast, lower cost" }, "piper": { "en_US-lessac-medium": "Lessac · US English, female" } }
 ```
 
 The `local` section holds the download size and memory of each in-browser model, shown in the popup:
@@ -150,6 +151,17 @@ voice added to the list needs an entry there too.
 ```json
 { "local": { "piper": { "en_US-lessac-medium": { "downloadMB": 63.2, "memoryMB": 800 } } } }
 ```
+
+The `cost` section holds what each cloud model costs for a minute of speech, shown under the model in
+the picker: the current price, then any later price with the date it starts. Check it against the
+providers' pricing pages when you update the model lists.
+
+```json
+{ "cost": { "openai": { "gpt-realtime-2.1-mini": { "prices": [{ "perMinute": 0.024 }] } } } }
+```
+
+A model that will shut down has its date in `SHUTS_DOWN` in `src/settings.js`. From that day the
+picker leaves it out and a saved choice moves to the engine's default model.
 
 - To make a permanent change, edit `src/models.json` and run `npm run build`.
 - To make a quick change without rebuilding, edit `dist/models.json` and reload the extension. The next build overwrites this copy.

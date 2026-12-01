@@ -1,8 +1,10 @@
 {
   "openai": {
-    "gpt-4o-mini-tts": "gpt-4o-mini-tts · follows style instructions",
-    "tts-1-hd": "tts-1-hd · higher fidelity",
-    "tts-1": "tts-1 · fastest"
+    "gpt-realtime-2.1-mini": "gpt-realtime-2.1-mini · newest, fast, lower cost",
+    "gpt-realtime-2.1": "gpt-realtime-2.1 · newest, full model (about 3× the cost)",
+    "gpt-live-1.1": "gpt-live-1.1 · newest voice model; reads on request (experimental)",
+    "gpt-live-1": "gpt-live-1 · voice model; reads on request (experimental)",
+    "gpt-4o-mini-tts": "gpt-4o-mini-tts · follows style instructions; shuts down 6 Jan 2027"
   },
   "elevenlabs": {
     "eleven_flash_v2_5": "Flash v2.5 · lowest latency",
@@ -11,8 +13,22 @@
     "eleven_v3": "v3 · most expressive"
   },
   "gemini": {
-    "gemini-2.5-flash-preview-tts": "Gemini 2.5 Flash TTS · faster",
-    "gemini-2.5-pro-preview-tts": "Gemini 2.5 Pro TTS · higher quality"
+    "gemini-3.8-flash-tts": "Gemini 3.8 Flash TTS · newest, most expressive",
+    "gemini-3.8-flash-lite-tts": "Gemini 3.8 Flash-Lite TTS · newest, fastest, lowest cost"
+  },
+  "cost": {
+    "_about": "What each cloud model costs for a minute of generated speech, in US dollars on the provider's standard paid tier, taken from their pricing pages on 1 December 2026 and shown under the model in the picker. It covers the audio alone: the text sent adds well under a cent an hour. OpenAI bills Realtime audio at 20 tokens a second and Google at 25; GPT-Live bills by session time, so its minute covers waiting as well as speech. A price without a from date is the current one; each price takes effect on its from date. OpenAI publishes no per-minute rate for gpt-4o-mini-tts, so its figure is an estimate on the same 20-tokens-a-second basis.",
+    "openai": {
+      "gpt-realtime-2.1-mini": { "prices": [{ "perMinute": 0.024 }] },
+      "gpt-realtime-2.1": { "prices": [{ "perMinute": 0.0768 }] },
+      "gpt-live-1.1": { "prices": [{ "perMinute": 0.05 }] },
+      "gpt-live-1": { "prices": [{ "perMinute": 0.05 }] },
+      "gpt-4o-mini-tts": { "prices": [{ "perMinute": 0.0144 }], "estimated": true }
+    },
+    "gemini": {
+      "gemini-3.8-flash-tts": { "prices": [{ "perMinute": 0.0135 }, { "from": "2027-01-01", "perMinute": 0.027 }] },
+      "gemini-3.8-flash-lite-tts": { "prices": [{ "perMinute": 0.009 }, { "from": "2027-01-01", "perMinute": 0.018 }] }
+    }
   },
   "piper": {
     "en_US-lessac-medium": "Lessac · US English, female",

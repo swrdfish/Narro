@@ -1,8 +1,9 @@
 import {
-  getSettings, saveSettings, ENGINE_ORIGINS, PENDING_ENGINE_KEY, OPENAI_VOICES, GEMINI_VOICES, KITTEN_VOICES, KOKORO_VOICES, SUPERTONIC_VOICES, SUPERTONIC_LANGUAGES,
+  getSettings, saveSettings, ENGINE_ORIGINS, PENDING_ENGINE_KEY, DEFAULT_SETTINGS, openaiVoicesFor, openaiVoiceLabels, isRealtimeModel, isLiveModel, isShutDown, GEMINI_VOICES, KITTEN_VOICES, KOKORO_VOICES, SUPERTONIC_VOICES, SUPERTONIC_LANGUAGES,
 } from './settings.js';
 import { PAGE_SHORTCUTS, shortcutKeys } from './shortcuts.js';
 import { enhanceSelects } from './select.js';
+import { costText } from './cost.js';
 
 const $ = (sel) => document.querySelector(sel);
 let settings;
@@ -146,9 +147,24 @@ function updateRangeFill(range) {
   range.style.setProperty('--fill', `${((value - min) / (max - min)) * 100}%`);
 }
 
-// Style instructions only apply to gpt-4o speech models.
+// Style instructions apply to the gpt-realtime and gpt-live models and to gpt-4o-mini-tts. The
+// gpt-live models need a word of explanation.
 function updateStyleField() {
-  $('#openai-style').hidden = !/gpt-4o/.test(settings.openai.model);
+  const { model } = settings.openai;
+  $('#openai-style').hidden = !(isRealtimeModel(model) || isLiveModel(model) || /gpt-4o/.test(model));
+  $('#openai-live-note').hidden = !isLiveModel(model);
+}
+
+// The OpenAI models don't share one voice set: keep the chosen voice if the model has it, and
+// otherwise switch to the default voice.
+function fillOpenAIVoices() {
+  const voices = openaiVoicesFor(settings.openai.model);
+  if (!voices.includes(settings.openai.voice)) {
+    settings.openai.voice = DEFAULT_SETTINGS.openai.voice;
+    scheduleSave();
+  }
+  const labels = openaiVoiceLabels(settings.openai.model);
+  fillSelect($('#openai-voices'), Object.fromEntries(voices.map((v) => [v, labels[v] || v])), settings.openai.voice);
 }
 
 // --- OpenRouter: speech models and their voices, listed live (public, no key needed) ---
@@ -189,6 +205,7 @@ async function showOpenRouterModels() {
 }
 
 // Model lists per engine ({ id: label }), from models.json. A saved model missing from a list stays selectable.
+// The "cost" section holds what each cloud model costs a minute; it shows under the model.
 async function loadModels() {
   try {
     const res = await fetch(chrome.runtime.getURL('models.json'));
@@ -199,6 +216,19 @@ async function loadModels() {
     return {};
   }
 }
+
+function labelCosts(cost, today = new Date()) {
+  for (const engine of ['openai', 'gemini']) {
+    for (const option of $(`#${engine}-models`).options) {
+      const text = costText(cost?.[engine]?.[option.value], today);
+      if (text) option.dataset.detail = text;
+    }
+  }
+}
+
+// The models still working today. One that has shut down is left out; the saved choice has moved on
+// to the default already (see getSettings).
+const offered = (list, engine, today = new Date()) => Object.fromEntries(Object.entries(list || {}).filter(([id]) => !isShutDown(engine, id, today)));
 
 // --- Download size and memory of the in-browser models (models.json "local") ---
 
@@ -337,7 +367,7 @@ async function init() {
   enhanceSelects(document);
   settings = await getSettings();
 
-  fillSelect($('#openai-voices'), Object.fromEntries(OPENAI_VOICES.map((v) => [v, v])), settings.openai.voice);
+  fillOpenAIVoices();
   fillSelect($('#gemini-voices'), Object.fromEntries(GEMINI_VOICES.map((v) => [v, v])), settings.gemini.voice);
   fillSelect($('#kokoro-voices'), KOKORO_VOICES, settings.kokoro.voice);
   fillSelect($('#supertonic-voices'), SUPERTONIC_VOICES, settings.supertonic.voice);
@@ -345,9 +375,10 @@ async function init() {
   fillSelect($('#supertonic-languages'), SUPERTONIC_LANGUAGES, settings.supertonic.language);
   fillSelect($('#elevenlabs-voices'), { [settings.elevenlabs.voiceId]: 'George (default) — add API key to list voices' }, settings.elevenlabs.voiceId);
   const models = await loadModels();
-  fillSelect($('#openai-models'), models.openai || {}, settings.openai.model);
+  fillSelect($('#openai-models'), offered(models.openai, 'openai'), settings.openai.model);
   fillSelect($('#elevenlabs-models'), models.elevenlabs || {}, settings.elevenlabs.model);
-  fillSelect($('#gemini-models'), models.gemini || {}, settings.gemini.model);
+  fillSelect($('#gemini-models'), offered(models.gemini, 'gemini'), settings.gemini.model);
+  labelCosts(models.cost);
   // Until OpenRouter's list loads, show the saved choices.
   fillSelect($('#openrouter-models'), { [settings.openrouter.model]: settings.openrouter.model }, settings.openrouter.model);
   fillOpenRouterVoices();
@@ -384,7 +415,10 @@ async function init() {
         $('#rate-out').textContent = `${v.toFixed(1)}×`;
         updateRangeFill(el);
       }
-      if (key === 'openai.model') updateStyleField();
+      if (key === 'openai.model') {
+        updateStyleField();
+        fillOpenAIVoices();
+      }
       if (key === 'openrouter.model') fillOpenRouterVoices();
       if (/^(kokoro|supertonic)\.device$|^piper\.voice$/.test(key)) {
         labelLocalSizes(models.local);
