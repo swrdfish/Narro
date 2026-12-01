@@ -39,8 +39,11 @@ async function request(url, init, label, { as = 'blob', onStatus, timeouts = CLO
   return withRetries(() => requestOnce(url, init, label, as, timeouts), label, onStatus);
 }
 
-async function requestOnce(url, init, label, as, timeouts) {
+// `signal`: lets the caller cancel (the Test button), which fails with a `cancelled` error.
+async function requestOnce(url, init, label, as, timeouts, signal) {
   const controller = new AbortController();
+  const cancelled = () => Object.assign(new Error(`${label}: cancelled.`), { cancelled: true });
+  if (signal?.aborted) throw cancelled();
   let phase = 'response'; // waiting for the response to start, then 'idle' between body chunks
   let timedOut = false;
   let timer;
@@ -57,8 +60,9 @@ async function requestOnce(url, init, label, as, timeouts) {
   try {
     let res;
     try {
-      res = await fetch(url, { ...init, signal: controller.signal });
+      res = await fetch(url, { ...init, signal: signal ? AbortSignal.any([controller.signal, signal]) : controller.signal });
     } catch (e) {
+      if (signal?.aborted) throw cancelled();
       if (timedOut) throw timeoutError();
       throw Object.assign(new Error(`${label}: network error (${e.message}). Is the server reachable?`), { retryable: true });
     }
@@ -78,6 +82,7 @@ async function requestOnce(url, init, label, as, timeouts) {
           startTimer();
         }
       } catch (e) {
+        if (signal?.aborted) throw cancelled();
         if (timedOut) throw timeoutError();
         throw Object.assign(new Error(`${label}: the connection dropped (${e.message}).`), { retryable: true });
       }
@@ -141,14 +146,61 @@ function requireKey(key, label) {
   if (!key) throw new Error(`${label}: add an API key in the extension settings.`);
 }
 
-async function openaiSpeech({ baseUrl, apiKey, model, voice, instructions }, text, label, options) {
+// The URL and request for an OpenAI-compatible /audio/speech endpoint.
+function speechRequest({ baseUrl, apiKey, model, voice, instructions }, text) {
   const body = { model, voice, input: text, response_format: 'mp3' };
   if (instructions && /gpt-4o/.test(model)) body.instructions = instructions;
   const headers = { 'Content-Type': 'application/json' };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
-  return request(`${baseUrl.replace(/\/+$/, '')}/audio/speech`, {
-    method: 'POST', headers, body: JSON.stringify(body),
-  }, label, options);
+  return [`${baseUrl.replace(/\/+$/, '')}/audio/speech`, { method: 'POST', headers, body: JSON.stringify(body) }];
+}
+
+async function openaiSpeech(fields, text, label, options) {
+  const [url, init] = speechRequest(fields, text);
+  return request(url, init, label, options);
+}
+
+// --- Testing a local server (the settings page's Test button) -------------------------------------
+
+export const TEST_SENTENCE = 'This is a test of your speech server.';
+const REACH_TIMEOUT = 5000;
+
+/**
+ * Checks a local server: that it answers at all within 5 seconds (any HTTP answer counts, since not
+ * every server has /models), then that it speaks a sentence with the chosen model and voice. One
+ * attempt, no retries, so a wrong voice or a down server is reported at once; but the sentence may
+ * take up to `timeouts`, as a model loading for the first time can take most of two minutes.
+ * `onStage('reaching' | 'speaking')` follows its progress, and `signal` cancels it.
+ * Resolves with the audio.
+ */
+export async function testSpeech(fields, { signal, onStage, timeouts = LOCAL_SERVER_TIMEOUTS } = {}) {
+  const label = 'Local server';
+  const base = String(fields.baseUrl || '').trim().replace(/\/+$/, '');
+  let url = null;
+  try {
+    url = new URL(base);
+  } catch {}
+  if (!url || (url.protocol !== 'http:' && url.protocol !== 'https:')) {
+    throw new Error(`${label}: enter an address starting with http:// or https://, such as http://localhost:8880/v1.`);
+  }
+
+  onStage?.('reaching');
+  const headers = fields.apiKey ? { Authorization: `Bearer ${fields.apiKey}` } : {};
+  const reach = AbortSignal.timeout(REACH_TIMEOUT);
+  try {
+    const res = await fetch(`${base}/models`, { headers, signal: signal ? AbortSignal.any([signal, reach]) : reach });
+    res.body?.cancel().catch(() => {});
+  } catch (error) {
+    if (signal?.aborted) throw Object.assign(new Error(`${label}: cancelled.`), { cancelled: true });
+    const why = reach.aborted ? `no answer within ${REACH_TIMEOUT / 1000} seconds` : error.message;
+    throw new Error(`${label}: couldn't reach ${url.host} (${why}). Check the address, and that the server is running and can be reached from this computer.`);
+  }
+
+  onStage?.('speaking');
+  const [speechUrl, init] = speechRequest({ ...fields, baseUrl: base, instructions: '' }, TEST_SENTENCE);
+  const audio = await requestOnce(speechUrl, init, label, 'blob', timeouts, signal);
+  if (!audio.size) throw new Error(`${label}: the server answered, but sent no audio.`);
+  return audio;
 }
 
 // --- OpenAI Realtime (the gpt-realtime models) ------------------------------------------------------

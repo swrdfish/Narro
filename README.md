@@ -157,7 +157,7 @@ to keep Narro loaded: it only works while developer mode is on.
 
 ## Privacy
 
-- **Text you have read aloud**: with a cloud voice, the text is sent to that provider (OpenAI, ElevenLabs or Google) under your account and their terms. With OpenRouter, it goes to OpenRouter and the model's provider. With local models like Kokoro, Supertonic, Piper, Kitten TTS or system voices, nothing leaves your computer. A local server receives the text at the address you configure.
+- **Text you have read aloud**: with a cloud voice, the text is sent to that provider (OpenAI, ElevenLabs or Google) under your account and their terms. With OpenRouter, it goes to OpenRouter and the model's provider. With local models like Kokoro, Supertonic, Piper, Kitten TTS or system voices, nothing leaves your computer. A local server receives the text at the address you configure, which can be another computer on your network.
 - **API keys** are stored in `chrome.storage.local` on your computer. They're never synced and never sent anywhere except to the provider they belong to.
 - **Model downloads**: in-browser voices download their model files from Hugging Face on first use, then cache them in your browser.
 - **Reading positions**: Narro stores a short fingerprint of the last sentence you heard on each page, plus its position, for up to 200 pages. These stay on your computer and don't include the text itself.
@@ -210,7 +210,9 @@ picker leaves it out and a saved choice moves to the engine's default model.
 
 A saved model that's missing from a list stays selectable. The local server's Model field takes any
 name and suggests those from the server's `/v1/models`. Its Voice list has the names you type under
-Voices, separated by commas, then any the server's `/v1/audio/voices` reports.
+Voices, separated by commas, then any the server's `/v1/audio/voices` reports. **Test server**, on
+the settings page, checks the server and plays a sample. To try the settings without a real server,
+run `node scripts/mock-speech-server.mjs` and use `http://127.0.0.1:8880/v1`.
 
 ## Development
 

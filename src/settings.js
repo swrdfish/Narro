@@ -67,8 +67,24 @@ export const ENGINE_ORIGINS = {
   elevenlabs: ['https://api.elevenlabs.io/*'],
   gemini: ['https://generativelanguage.googleapis.com/*'],
   openrouter: ['https://openrouter.ai/*'],
-  localServer: ['http://localhost/*', 'http://127.0.0.1/*'],
 };
+
+/**
+ * The host access an engine needs, as match patterns, or null when it needs none. A local server
+ * needs access to the host in its address, on any port (a match pattern can't name a port); an
+ * address that isn't http:// or https:// gets null, and fails when it's used.
+ */
+export function originsFor(settings, engine = settings?.engine) {
+  if (engine !== 'localServer') return ENGINE_ORIGINS[engine] || null;
+  let url;
+  try {
+    url = new URL(settings?.localServer?.baseUrl || '');
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+  return [`${url.protocol}//${url.hostname}/*`];
+}
 
 /**
  * The settings that change how an engine sounds, so the clip cache and a reading in progress follow
