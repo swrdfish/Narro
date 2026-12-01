@@ -4,6 +4,30 @@ What changed in each version of this fork of [Narro](https://github.com/swrdfish
 to 1.3.1 are the original project's; see its releases for those. [FORK_CHANGES.md](FORK_CHANGES.md)
 explains the fork's changes in more depth.
 
+## Unreleased
+
+### Added
+
+- **Local server: saved servers.** Save several servers, or the same server with different models,
+  each with its own name, voice list and chosen voice, and switch between them from the popup's
+  **Server** list. Set them up on the settings page with **Add server** and **Delete**.
+- **Local server: servers on other computers.** The server can be on another computer on your
+  network, or at an https:// address. Chrome asks once for access to its address.
+- **Local server: Test server**, on the settings page. It checks the server answers, has it speak a
+  sentence and plays it, or shows the server's own error, such as an unknown voice.
+
+### Fixed
+
+- Saved settings can no longer reach the built-in object prototypes (found by CodeQL), and a retry
+  never waits more than 10 seconds, whatever a server asks for.
+- Dependencies with security alerts updated: `puppeteer-core` 25, and `sharp` and `tar` overridden to
+  fixed versions. None of them is part of the built extension.
+
+### Changed
+
+- Releases are built by GitHub from the repository's code, with a checksum file and a provenance
+  attestation, and their notes come from this changelog.
+
 ## 1.4.0 (1 December 2026)
 
 The first release of this fork.

@@ -6,9 +6,14 @@ import { enhanceSelects } from './select.js';
 import { costText } from './cost.js';
 import { parseVoiceList, voiceChoices, voiceNamesFrom, modelIdsFrom } from './local-server.js';
 import { testSpeech } from './engines.js';
+import {
+  syncProfiles, updateActiveProfile, switchProfile, addProfile, deleteProfile, renameProfile, profileLabel, activeProfile,
+} from './local-profiles.js';
 
 const $ = (sel) => document.querySelector(sel);
 let settings;
+// The toolbar popup shows the everyday choices; the full settings page also sets up servers.
+const isPopup = location.search.includes('popup');
 
 const ENGINE_SERVICES = {
   openai: 'OpenAI',
@@ -35,8 +40,7 @@ async function ensureEngineAccess(engine) {
   if (await chrome.permissions.contains({ origins }).catch(() => false)) return true;
   // Chrome closes the popup while it asks, so this page may not see the answer: save what's been
   // edited, and leave the choice for the background to apply once access is granted.
-  clearTimeout(saveTimer);
-  saveSettings(settings);
+  persistNow();
   chrome.storage.session.set({ [PENDING_ENGINE_KEY]: engine });
   let granted = false;
   try {
@@ -343,6 +347,61 @@ function fillLocalVoices() {
   select.replaceChildren(...choices.map((name) => new Option(name, name)));
   select.value = settings.localServer.voice;
   $('#local-voices-hint').hidden = mine.length > 0 || serverVoices.length > 0;
+  $('#local-voices-hint').textContent = isPopup
+    ? 'Add voice names for this server on the settings page (Manage servers).'
+    : "Add the names of your server's voices under Voices.";
+}
+
+// --- Saved servers (profiles) ---
+
+// `typingName`: called while the name is being typed, so the field itself is left alone.
+function fillProfiles({ typingName = false } = {}) {
+  const profiles = settings.localServerProfiles;
+  const select = $('#local-profile');
+  select.replaceChildren(...profiles.map((profile) => new Option(profileLabel(profile), profile.id)));
+  select.value = settings.activeLocalProfile;
+  // In the popup the list only matters once there's a choice.
+  $('#local-profile-field').hidden = isPopup && profiles.length < 2;
+  if (!typingName) $('#local-profile-name').value = activeProfile(settings)?.name ?? '';
+  $('#local-delete').disabled = profiles.length < 2;
+}
+
+// After the server in use changes as a whole (switched, added, deleted, or changed elsewhere):
+// its fields, its voice and model lists, and the profile list.
+function showLocalServer() {
+  serverVoices = [];
+  $('#local-models').replaceChildren();
+  refreshInputs();
+  fillLocalVoices();
+  fillProfiles();
+  setTestStatus('');
+  $('#local-test-play').hidden = true;
+  if (settings.engine === 'localServer') loadLocalServerLists();
+}
+
+async function useProfile(id) {
+  if (!switchProfile(settings, id)) return;
+  showLocalServer();
+  // Saved before asking for access: Chrome closes the popup while it asks.
+  await persistNow();
+  if (settings.engine === 'localServer') await ensureEngineAccess('localServer');
+}
+
+function addServer() {
+  addProfile(settings);
+  showLocalServer();
+  persistNow();
+  $('#local-profile-name').focus();
+  $('#local-profile-name').select();
+}
+
+function deleteServer() {
+  const profile = activeProfile(settings);
+  if (!profile || settings.localServerProfiles.length < 2) return;
+  if (!confirm(`Delete the server "${profileLabel(profile)}" from the list?`)) return;
+  deleteProfile(settings, profile.id);
+  showLocalServer();
+  persistNow();
 }
 
 // Asks the server for its voices and models. Servers that don't list them leave the lists empty.
@@ -414,8 +473,7 @@ async function testLocalServer() {
     setTestStatus(`Narro needs access to ${serviceName('localServer')} to test it.`, true);
     return;
   }
-  clearTimeout(saveTimer);
-  await saveSettings(settings);
+  await persistNow();
 
   const run = new AbortController();
   testRun = run;
@@ -490,17 +548,62 @@ async function loadDynamicVoices() {
   }
 }
 
-let saveTimer;
+// Every save goes through here, so the active saved server always follows the server in use.
+let saveTimer = null;
+let lastSaved = '';
+// Settings as text, with keys in a fixed order, to tell this page's own saves from others'.
+const canonical = (value) => JSON.stringify(value, (_key, v) => (v && typeof v === 'object' && !Array.isArray(v)
+  ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : v));
+
+function persistNow() {
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  updateActiveProfile(settings);
+  lastSaved = canonical(settings);
+  return saveSettings(settings);
+}
+
 function scheduleSave() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => saveSettings(settings), 250);
+  saveTimer = setTimeout(persistNow, 250);
+}
+
+// Puts the settings into the page's fields, changing only those that differ.
+function refreshInputs() {
+  for (const el of document.querySelectorAll('[data-key]')) {
+    const value = getPath(settings, el.dataset.key);
+    if (el.type === 'checkbox') {
+      if (el.checked !== !!value) el.checked = !!value;
+    } else if (el.value !== String(value ?? '')) {
+      el.value = value ?? '';
+    }
+  }
+  $('#engine').value = settings.engine;
+}
+
+// Settings changed elsewhere (the popup switching servers, the player's speed, another settings
+// tab): take them, so this page doesn't later save over them with what it loaded. An edit made
+// here and not yet saved wins; it's saved a moment later anyway.
+function followOtherChanges() {
+  chrome.storage.onChanged.addListener(async (changes, area) => {
+    if (area !== 'local' || !changes.settings?.newValue) return;
+    if (saveTimer !== null || canonical(changes.settings.newValue) === lastSaved) return;
+    const engine = settings.engine;
+    settings = await getSettings();
+    if (syncProfiles(settings)) scheduleSave();
+    $('#rate-out').textContent = `${settings.rate.toFixed(1)}×`;
+    if (settings.engine !== engine) showEngine();
+    showLocalServer();
+    updateStyleField();
+  });
 }
 
 async function init() {
-  document.body.classList.toggle('popup', location.search.includes('popup'));
+  document.body.classList.toggle('popup', isPopup);
   // Styled dropdowns over the native selects; they follow the options and values set below.
   enhanceSelects(document);
   settings = await getSettings();
+  if (syncProfiles(settings)) scheduleSave();
 
   fillOpenAIVoices();
   fillSelect($('#gemini-voices'), Object.fromEntries(GEMINI_VOICES.map((v) => [v, v])), settings.gemini.voice);
@@ -523,6 +626,7 @@ async function init() {
   renderLocalSpecs(models.local);
   // The local server's own voices and models are suggested once it's reachable (see loadLocalServerLists).
   fillLocalVoices();
+  fillProfiles();
   addRevealButtons();
 
   $('#engine').value = settings.engine;
@@ -556,6 +660,10 @@ async function init() {
       }
       if (key === 'openrouter.model') fillOpenRouterVoices();
       if (key === 'localServer.voices') fillLocalVoices();
+      if (key.startsWith('localServer.')) {
+        updateActiveProfile(settings);
+        fillProfiles();
+      }
       if (/^(kokoro|supertonic)\.device$|^piper\.voice$/.test(key)) {
         labelLocalSizes(models.local);
         renderLocalSpecs(models.local);
@@ -570,14 +678,23 @@ async function init() {
   updateStyleField();
 
   // The read buttons only make sense in the toolbar popup, where the active tab is the page.
-  $('.actions').hidden = !location.search.includes('popup');
+  $('.actions').hidden = !isPopup;
   $('#local-test').onclick = testLocalServer;
+  $('#local-profile').onchange = () => useProfile($('#local-profile').value);
+  $('#local-add').onclick = addServer;
+  $('#local-delete').onclick = deleteServer;
+  $('#local-profile-name').addEventListener('input', () => {
+    renameProfile(settings, settings.activeLocalProfile, $('#local-profile-name').value);
+    fillProfiles({ typingName: true });
+    scheduleSave();
+  });
+  followOtherChanges();
   $('#local-test-play').onclick = () => sampleUrl && new Audio(sampleUrl).play().catch(() => {});
   $('#local-open-settings').onclick = () => chrome.runtime.openOptionsPage();
   $('#read').onclick = () => startOnPage('toggle');
   $('#pick').onclick = () => startOnPage('pick');
   // With text selected on the page, the main button reads just that.
-  if (location.search.includes('popup')) {
+  if (isPopup) {
     pageHasSelection().then((selected) => {
       if (!selected) return;
       $('#read').textContent = 'Read selection';
@@ -593,8 +710,7 @@ async function init() {
       return;
     }
     if (!await ensureEngineAccess(settings.engine)) return;
-    clearTimeout(saveTimer);
-    await saveSettings(settings);
+    await persistNow();
     const res = await chrome.runtime.sendMessage({ type: 'start-reading', tabId: tab.id, mode });
     if (res?.error) setStatus(res.error, true);
     else window.close();

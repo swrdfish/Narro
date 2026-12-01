@@ -54,6 +54,10 @@ export const DEFAULT_SETTINGS = {
     voice: 'af_heart',
     voices: '', // names for the Voice list, separated by commas, for servers that don't list their own
   },
+  // Saved servers, each like localServer plus an id and a name; localServer is the one in use (see
+  // local-profiles.js). The settings page makes the first from localServer.
+  localServerProfiles: [],
+  activeLocalProfile: '',
   system: {
     voiceName: '',
   },

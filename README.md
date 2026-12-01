@@ -49,7 +49,7 @@ with no account and no server. It also supports Kindle Online Reader.
 | | Supertonic 2 | 10 voices in English, Spanish, French, Portuguese and Korean |
 | | Piper | Popular [piper-voices](https://huggingface.co/rhasspy/piper-voices) in several languages |
 | | [Kitten TTS Nano](https://huggingface.co/KittenML/kitten-tts-nano-0.8-int8) | 8 voices in English (Jasper, Bella, Luna, Bruno, Rosie, Hugo, Kiki, Leo); the smallest download |
-| **Other** | Local server | Any OpenAI-compatible `/v1/audio/speech` server, e.g. [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI), with your own list of its voice names |
+| **Other** | Local server | Any OpenAI-compatible `/v1/audio/speech` server, e.g. [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI), on this computer or another on your network; save several servers or models and switch between them |
 | | System voices | Your computer's built-in voices |
 
 ### What the in-browser voices need
@@ -210,7 +210,9 @@ picker leaves it out and a saved choice moves to the engine's default model.
 
 A saved model that's missing from a list stays selectable. The local server's Model field takes any
 name and suggests those from the server's `/v1/models`. Its Voice list has the names you type under
-Voices, separated by commas, then any the server's `/v1/audio/voices` reports. **Test server**, on
+Voices, separated by commas, then any the server's `/v1/audio/voices` reports. Several servers, or
+the same server with different models, can be saved and switched between with the **Server** list:
+**Add server** copies the current one. **Test server**, on
 the settings page, checks the server and plays a sample. To try the settings without a real server,
 run `node scripts/mock-speech-server.mjs` and use `http://127.0.0.1:8880/v1`.
 
