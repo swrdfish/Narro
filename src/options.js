@@ -355,6 +355,19 @@ async function loadLocalServerLists() {
   $('#local-models').replaceChildren(...models.map((id) => new Option(id, id)));
 }
 
+// Whether text is selected in the active tab. Opening the popup lets Narro look at that tab; pages
+// Chrome keeps extensions out of answer no.
+async function pageHasSelection() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (tab?.id == null) return false;
+  try {
+    const [frame] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => !!getSelection()?.toString().trim() });
+    return frame?.result === true;
+  } catch {
+    return false;
+  }
+}
+
 function setStatus(text, isError = false) {
   $('#status').textContent = text;
   $('#status').classList.toggle('error', isError);
@@ -475,6 +488,15 @@ async function init() {
   $('.actions').hidden = !location.search.includes('popup');
   $('#read').onclick = () => startOnPage('toggle');
   $('#pick').onclick = () => startOnPage('pick');
+  // With text selected on the page, the main button reads just that.
+  if (location.search.includes('popup')) {
+    pageHasSelection().then((selected) => {
+      if (!selected) return;
+      $('#read').textContent = 'Read selection';
+      $('#read').title = 'Read the text selected on the page. Clear the selection to read the whole page.';
+      $('#read').onclick = () => startOnPage('selection');
+    });
+  }
 
   async function startOnPage(mode) {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });

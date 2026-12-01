@@ -217,13 +217,14 @@ chrome.commands.onCommand.addListener(async (command, tab) => {
 });
 
 chrome.runtime.onInstalled.addListener(() => {
+  chrome.contextMenus.create({ id: 'read-selection', title: 'Read selection aloud', contexts: ['selection'] });
   chrome.contextMenus.create({ id: 'read-from-here', title: 'Read aloud from here', contexts: ['selection'] });
   chrome.contextMenus.create({ id: 'pick-start', title: 'Choose where to start reading…', contexts: ['page'] });
 });
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (tab?.id == null) return;
-  const mode = { 'read-from-here': 'from-selection', 'pick-start': 'pick' }[info.menuItemId];
+  const mode = { 'read-selection': 'selection', 'read-from-here': 'from-selection', 'pick-start': 'pick' }[info.menuItemId];
   if (mode) startReading(tab.id, mode).catch(() => {});
 });
 
