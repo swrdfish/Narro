@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  getSettings, bringUpToDate, isShutDown, speechFields, DEFAULT_SETTINGS, SHUTS_DOWN, isRealtimeModel, openaiVoicesFor, OPENAI_VOICES, OPENAI_REALTIME_VOICES, GEMINI_VOICES,
+  getSettings, saveSettings, updateSettings, bringUpToDate, isShutDown, speechFields, DEFAULT_SETTINGS, SHUTS_DOWN, isRealtimeModel, openaiVoicesFor, OPENAI_VOICES, OPENAI_REALTIME_VOICES, GEMINI_VOICES,
 } from '../src/settings.js';
 
 // Makes chrome.storage.local answer with these saved settings.
@@ -17,7 +17,8 @@ test('saved choices follow retired models to their replacements, and drop voices
   const settings = await getSettings();
   assert.equal(settings.openai.model, 'gpt-realtime-2.1-mini');
   assert.equal(settings.openai.voice, 'marin', "fable isn't a Realtime voice");
-  assert.equal(settings.openai.apiKey, 'sk-keep', 'the rest of the settings are kept');
+  assert.equal(settings.openai.instructions, DEFAULT_SETTINGS.openai.instructions, 'the rest of the settings are kept');
+  assert.equal('apiKey' in settings.openai, false, 'a key left in old settings is never handed out (see secrets.js)');
   assert.equal(settings.gemini.model, 'gemini-3.8-flash-tts');
   assert.equal(settings.gemini.voice, 'Puck', 'a voice the model still has is kept');
 });
@@ -62,7 +63,7 @@ test('a saved GPT-Live choice moves to gpt-realtime-2.1-mini, and a voice only G
   let settings = await getSettings();
   assert.equal(settings.openai.model, 'gpt-realtime-2.1-mini');
   assert.equal(settings.openai.voice, 'marin');
-  assert.equal(settings.openai.apiKey, 'sk-keep');
+  assert.equal('apiKey' in settings.openai, false);
 
   stored({ openai: { model: 'gpt-live-1', voice: 'cedar' } });
   settings = await getSettings();
@@ -119,4 +120,14 @@ test("the settings that change an engine's sound: the local server's address, mo
   // A settings change can arrive without a previous value, or without the engine's settings.
   assert.deepEqual(speechFields(undefined, 'localServer'), {});
   assert.deepEqual(speechFields({ engine: 'piper' }), {});
+});
+
+test("the content script can read settings but never save them, and never sees a key", async () => {
+  stored({ engine: 'gemini', gemini: { apiKey: 'left-by-1.5', model: 'gemini-3.8-flash-tts' }, localServer: { apiKey: 'k' } });
+  const settings = await getSettings();
+  assert.equal('apiKey' in settings.gemini, false);
+  assert.equal('apiKey' in settings.localServer, false);
+  // Outside Narro's own pages (no chrome-extension: location), saving is refused.
+  await assert.rejects(saveSettings(settings), /only be used from its own pages/);
+  await assert.rejects(updateSettings((s) => { s.rate = 2; }), /only be used from its own pages/);
 });

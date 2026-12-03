@@ -5,7 +5,7 @@ import {
 } from '../src/local-profiles.js';
 import { getSettings } from '../src/settings.js';
 
-const kokoro = { baseUrl: 'http://192.168.1.20:8880/v1', apiKey: 'k1', model: 'kokoro', voices: 'af_heart, af_sky', voice: 'af_sky' };
+const kokoro = { baseUrl: 'http://192.168.1.20:8880/v1', model: 'kokoro', voices: 'af_heart, af_sky', voice: 'af_sky' };
 const settingsWith = (localServer, extra = {}) => ({ engine: 'localServer', localServer: { ...localServer }, ...extra });
 
 test('the first time, the server in use becomes the first profile, named after its address', () => {
@@ -101,6 +101,17 @@ test('a profile without a name is listed by its address', () => {
 
 test('only the server fields are ever copied', () => {
   const source = JSON.parse('{"baseUrl":"http://x/v1","model":"m","__proto__":{"polluted":true},"extra":1,"voice":5}');
-  assert.deepEqual(serverFields(source), { baseUrl: 'http://x/v1', apiKey: '', model: 'm', voices: '', voice: '' });
+  assert.deepEqual(serverFields(source), { baseUrl: 'http://x/v1', model: 'm', voices: '', voice: '' });
   assert.equal(({}).polluted, undefined);
+});
+
+test("a profile never holds an API key: it's kept by secrets.js under the profile's id", () => {
+  const settings = settingsWith({ ...kokoro, apiKey: 'k1' });
+  syncProfiles(settings);
+  assert.equal('apiKey' in settings.localServerProfiles[0], false);
+  addProfile(settings, 'second');
+  assert.equal('apiKey' in settings.localServerProfiles[1], false);
+  assert.equal(switchProfile(settings, 'default'), true);
+  assert.equal(settings.localServer.apiKey, 'k1', "switching leaves the page's copy of a key alone; the page loads the profile's key");
+  assert.equal(syncProfiles(settings), false, 'a key in the server in use never makes the profiles differ');
 });

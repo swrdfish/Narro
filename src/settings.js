@@ -1,4 +1,6 @@
-// Shared settings schema. API keys live in chrome.storage.local (never synced).
+// Shared settings schema, in chrome.storage.local (never synced). API keys aren't settings: they're
+// kept by secrets.js, out of reach of the content script, which reads these settings too.
+import { secrets, withoutSecrets } from './secrets.js';
 
 export const DEFAULT_SETTINGS = {
   // Kokoro by default: it runs in the browser, so a new install reads aloud with no API key.
@@ -9,24 +11,20 @@ export const DEFAULT_SETTINGS = {
   autoTurnPages: true, // Kindle: turn the page and keep reading at the end of a page
   earlyPageTurn: true, // Kindle: turn near the end of the second-to-last sentence, to hide OCR time
   openai: {
-    apiKey: '',
     model: 'gpt-realtime-2.1-mini', // the gpt-realtime models speak through a live session; see engines.js
     voice: 'marin', // one of OPENAI_REALTIME_VOICES
     instructions: 'Read in a natural, engaging audiobook narration style.',
   },
   elevenlabs: {
-    apiKey: '',
     model: 'eleven_flash_v2_5',
     voiceId: 'JBFqnCBsd6RMkjVDRZzb',
   },
   gemini: {
-    apiKey: '',
     model: 'gemini-3.8-flash-tts',
     voice: 'Leda',
   },
   openrouter: {
-    // One key for many providers' speech models; the popup lists them live from OpenRouter.
-    apiKey: '',
+    // Many providers' speech models with one key; the popup lists them live from OpenRouter.
     model: 'google/gemini-3.8-flash-tts',
     voice: 'Leda', // the same Gemini voice as the Gemini engine's default
     instructions: '', // honored by some models (e.g. OpenAI, Gemini), ignored by others
@@ -49,7 +47,6 @@ export const DEFAULT_SETTINGS = {
   localServer: {
     // Any OpenAI-compatible /audio/speech server: Kokoro-FastAPI, Orpheus-FastAPI, LocalAI, etc.
     baseUrl: 'http://localhost:8880/v1',
-    apiKey: '',
     model: 'kokoro',
     voice: 'af_heart',
     voices: '', // names for the Voice list, separated by commas, for servers that don't list their own
@@ -92,7 +89,8 @@ export function originsFor(settings, engine = settings?.engine) {
 
 /**
  * The settings that change how an engine sounds, so the clip cache and a reading in progress follow
- * them, and nothing else does. API keys never count. For the local server only its address, model
+ * them, and nothing else does. API keys never count (synthesis gets the engine's key added, see
+ * secrets.js withEngineKey). For the local server only its address, model
  * and voice count: editing its list of voice names changes no speech.
  */
 export function speechFields(settings, engine = settings?.engine) {
@@ -165,10 +163,16 @@ const RETIRED_MODELS = {
 // it out and a saved choice moves on to the engine's default model.
 export const SHUTS_DOWN = { openai: { 'gpt-4o-mini-tts': '2027-01-06' } };
 
+/**
+ * The saved settings over the defaults, brought up to date. Never includes API keys, even ones an
+ * older version left in the stored settings, so it's safe in the content script.
+ */
 export async function getSettings() {
   const stored = await chrome.storage.local.get('settings');
-  return bringUpToDate(mergeDeep(structuredClone(DEFAULT_SETTINGS), stored.settings || {}));
+  return normalize(stored.settings);
 }
+
+const normalize = (stored) => bringUpToDate(mergeDeep(structuredClone(DEFAULT_SETTINGS), withoutSecrets(stored || {})));
 
 // Points saved choices at models still offered: a retired model gets its replacement, and a voice
 // its model doesn't have gets the default one. The result is saved the next time the settings are.
@@ -190,8 +194,24 @@ export function isShutDown(engine, model, today = new Date()) {
   return new Date(`${SHUTS_DOWN[engine][model]}T00:00:00`) <= today;
 }
 
+/**
+ * Saves settings, without API keys (set those with secrets.set). Only Narro's own pages and service
+ * worker can save; the content script asks the service worker instead.
+ */
 export async function saveSettings(settings) {
-  await chrome.storage.local.set({ settings });
+  await secrets.writeSettings(settings);
+}
+
+/**
+ * Changes the stored settings with `change(settings)`, reading and writing them under the same lock as
+ * every other save, so a change made elsewhere at the same moment isn't lost.
+ */
+export async function updateSettings(change) {
+  await secrets.writeSettings((stored) => {
+    const settings = normalize(stored);
+    change(settings);
+    return settings;
+  });
 }
 
 // Copies saved settings over the defaults. Keys that would reach the built-in object prototypes are

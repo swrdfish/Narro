@@ -1,7 +1,7 @@
 // Content script: builds the reading list, drives sentence-by-sentence playback,
 // highlights the current sentence and shows the floating player.
 import { buildSentences, findContentRoot, sentenceAt, sentencesIn } from './text.js';
-import { getSettings, saveSettings, speechFields, ENGINES, KITTEN_VOICES, KOKORO_VOICES, SUPERTONIC_VOICES } from './settings.js';
+import { getSettings, speechFields, ENGINES, KITTEN_VOICES, KOKORO_VOICES, SUPERTONIC_VOICES } from './settings.js';
 import { createKindleReader, isKindleUrl, visualSentenceAt } from './kindle.js';
 import { chunkBounds, chunkEnd, chunkLimits, chunkText, sentenceAtFraction, sentenceEndFraction, startsNewBlock } from './chunks.js';
 import { pageKey, loadPosition, savePosition, clearPosition, findPosition } from './positions.js';
@@ -495,7 +495,7 @@ function main() {
     state.rate = Math.round(Math.min(3, Math.max(0.5, rate)) * 10) / 10;
     ui.render();
     send({ type: 'rate', rate: state.rate });
-    getSettings().then((s) => saveSettings({ ...s, rate: state.rate }));
+    send({ type: 'save-rate', rate: state.rate }); // saved by the service worker
   }
 
   // --- Choosing where to start -----------------------------------------------------------------

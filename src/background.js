@@ -1,12 +1,19 @@
 // Service worker: routes messages between the page (content script), the offscreen audio
 // player, and chrome.tts. Kept stateless apart from chrome.storage.session so it survives restarts.
-import { getSettings, saveSettings, originsFor, PENDING_ENGINE_KEY } from './settings.js';
+import { getSettings, updateSettings, originsFor, PENDING_ENGINE_KEY } from './settings.js';
+import { secrets, withEngineKey, SecretsLockedError } from './secrets.js';
 import { READER_STATE_KEY, nextReaderState, badgeFor } from './reader-state.js';
 import { captureKindle } from './kindle-capture.js';
 import { isKindleUrl } from './kindle-data.js';
 
 let creatingOffscreen = null;
 const kindleRequests = new Map();
+
+// Keys in chrome.storage.session are for Narro's pages and this worker only (Chrome's default); make
+// sure nothing has opened them to content scripts. Then move any keys an older Narro left in the
+// settings, now rather than at the first save.
+chrome.storage.session.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' })?.catch(() => {});
+secrets.migrate().catch((error) => console.error('Narro: moving API keys out of the settings failed.', error));
 
 async function ensureOffscreen() {
   const contexts = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] });
@@ -107,14 +114,22 @@ async function handleFromTab(msg, tabId, title) {
         systemSpeak(tabId, msg.seq, msg.text, settings);
       } else {
         chrome.tts.stop();
-        await toOffscreen({ cmd: 'speak', tabId, seq: msg.seq, text: msg.text, prefetch: msg.prefetch, startAt: msg.startAt, title, settings });
+        // Only the key of the engine in use goes to the player; while keys are locked, the page says so.
+        const speech = await withEngineKey(settings);
+        await toOffscreen({ cmd: 'speak', tabId, seq: msg.seq, text: msg.text, prefetch: msg.prefetch, startAt: msg.startAt, title, settings: speech });
       }
       return { ok: true };
     case 'cached':
       if (system || !Array.isArray(msg.texts)) return { index: -1 };
       return (await toOffscreen({ cmd: 'cached', texts: msg.texts, settings }, { create: false })) ?? { index: -1 };
     case 'prefetch':
-      if (!system && Array.isArray(msg.texts)) await toOffscreen({ cmd: 'prefetch', texts: msg.texts.slice(0, 3), settings });
+      if (!system && Array.isArray(msg.texts)) {
+        const speech = await withEngineKey(settings).catch((error) => {
+          if (error instanceof SecretsLockedError) return null; // nothing to warm while locked
+          throw error;
+        });
+        if (speech) await toOffscreen({ cmd: 'prefetch', texts: msg.texts.slice(0, 3), settings: speech });
+      }
       return { ok: true };
     case 'pause':
       chrome.tts.pause();
@@ -129,6 +144,13 @@ async function handleFromTab(msg, tabId, title) {
     case 'rate':
       await toOffscreen({ cmd: 'rate', rate: msg.rate }, { create: false });
       return { ok: true };
+    case 'save-rate': {
+      // The player's speed buttons: the content script can't save settings itself.
+      const rate = Number(msg.rate);
+      if (!Number.isFinite(rate)) return { error: 'Invalid speed.' };
+      await updateSettings((s) => { s.rate = Math.round(Math.min(3, Math.max(0.5, rate)) * 10) / 10; });
+      return { ok: true };
+    }
     case 'stop':
       await stopSpeech();
       return { ok: true };
@@ -238,5 +260,5 @@ chrome.permissions.onAdded.addListener(async () => {
   const origins = originsFor(settings, engine);
   if (!origins || !(await chrome.permissions.contains({ origins }).catch(() => false))) return;
   await chrome.storage.session.remove(PENDING_ENGINE_KEY);
-  if (settings.engine !== engine) await saveSettings({ ...settings, engine });
+  if (settings.engine !== engine) await updateSettings((s) => { s.engine = engine; });
 });
