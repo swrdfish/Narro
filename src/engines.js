@@ -382,7 +382,7 @@ function floatToInt16(f32) {
 
 // --- In-browser voices (Kokoro, Supertonic, Piper, Kitten) via ONNX Runtime Web, in a worker --------------
 
-// One worker, ended after the idle time in settings.localIdleMinutes (see local-host.js), which
+// One worker, ended after the idle time in settings.modelIdleMinutes (see local-host.js), which
 // frees the loaded model; the next request starts a new one.
 const localHost = createLocalHost({
   createWorker: () => new Worker(chrome.runtime.getURL('local-worker.js'), { type: 'module' }),
@@ -484,7 +484,7 @@ export async function synthesize(settings, text, { onStatus, signal } = {}) {
     case 'supertonic':
     case 'piper':
     case 'kitten':
-      return localSpeech(settings.engine, settings[settings.engine], text, { onStatus, signal, idleMinutes: settings.localIdleMinutes });
+      return localSpeech(settings.engine, settings[settings.engine], text, { onStatus, signal, idleMinutes: settings.modelIdleMinutes });
     default:
       throw new Error(`Unknown engine: ${settings.engine}`);
   }

@@ -31,6 +31,13 @@ test('the button shows the selection and is named by the field label', () => {
   assert.equal(select.tabIndex, -1, 'the hidden native select is out of the tab order');
 });
 
+test('a note describing the select describes the button, which is what has focus', () => {
+  const { button, select } = setup('<label class="field"><span>Lock again</span><select aria-describedby="note"><option value="5">After 5 minutes</option></select></label><p id="note">Reading counts as use.</p>');
+  assert.equal(button.getAttribute('aria-describedby'), 'note');
+  assert.equal(select.getAttribute('aria-hidden'), 'true', 'the native select stays hidden');
+  assert.equal(setup(VOICES).button.hasAttribute('aria-describedby'), false, 'and nothing is added without one');
+});
+
 test('clicking opens the list; choosing updates the native select and fires input/change', () => {
   const { button, list, select, events, options } = setup(VOICES);
   button.click();

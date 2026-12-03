@@ -1,6 +1,7 @@
 // Shared settings schema, in chrome.storage.local (never synced). API keys aren't settings: they're
 // kept by secrets.js, out of reach of the content script, which reads these settings too.
 import { secrets, withoutSecrets } from './secrets.js';
+import { DEFAULT_MODEL_IDLE_MINUTES, modelIdleMinutes } from './model-idle.js';
 
 export const DEFAULT_SETTINGS = {
   // Kokoro by default: it runs in the browser, so a new install reads aloud with no API key.
@@ -10,9 +11,9 @@ export const DEFAULT_SETTINGS = {
   autoScroll: true,
   autoTurnPages: true, // Kindle: turn the page and keep reading at the end of a page
   earlyPageTurn: true, // Kindle: turn near the end of the second-to-last sentence, to hide OCR time
-  // In-browser voices: minutes without speech before the loaded model is unloaded to free its memory
-  // (0 keeps it loaded). Not part of speechFields, so changing it never affects the clip cache.
-  localIdleMinutes: 5,
+  // In-browser voices: unload the model after this many minutes with nothing to read, to free its
+  // memory (0: keep it loaded). The next sentence loads it again. See model-idle.js.
+  modelIdleMinutes: DEFAULT_MODEL_IDLE_MINUTES,
   openai: {
     model: 'gpt-realtime-2.1-mini', // the gpt-realtime models speak through a live session; see engines.js
     voice: 'marin', // one of OPENAI_REALTIME_VOICES
@@ -191,6 +192,8 @@ export function bringUpToDate(settings, today = new Date()) {
   }
   const { openai } = settings;
   if (openai && typeof openai === 'object' && !openaiVoicesFor(openai.model).includes(openai.voice)) openai.voice = DEFAULT_SETTINGS.openai.voice;
+  // A wait that isn't a number of minutes in range unloads after the default instead.
+  settings.modelIdleMinutes = modelIdleMinutes(settings.modelIdleMinutes);
   return settings;
 }
 

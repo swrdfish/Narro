@@ -3,17 +3,14 @@
 // the model; the next request starts a new worker, which loads it again. Kept free of the browser so
 // it can be tested on its own.
 
-export const DEFAULT_IDLE_MINUTES = 5;
-const MAX_IDLE_MINUTES = 24 * 60;
+import { DEFAULT_MODEL_IDLE_MINUTES, modelIdleMinutes } from './model-idle.js';
 
 /**
  * Milliseconds of idleness before the worker is ended, from the setting in minutes: 0 keeps it for
- * as long as the page lives, and anything that isn't a number of minutes from 0 to a day gets the
- * default.
+ * as long as the page lives. Use the same limits as the settings page.
  */
 export function idleDelay(minutes) {
-  const value = typeof minutes === 'string' && minutes.trim() !== '' ? Number(minutes) : minutes;
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > MAX_IDLE_MINUTES) return DEFAULT_IDLE_MINUTES * 60_000;
+  const value = modelIdleMinutes(minutes);
   return value === 0 ? null : Math.round(value * 60_000);
 }
 
@@ -30,7 +27,7 @@ export const cancelledError = () => Object.assign(new Error('cancelled'), { canc
 export function createLocalHost({ createWorker, setTimer = setTimeout, clearTimer = clearTimeout, onReclaim = () => {} }) {
   let worker = null;
   let nextId = 0;
-  let idleMs = idleDelay(DEFAULT_IDLE_MINUTES);
+  let idleMs = idleDelay(DEFAULT_MODEL_IDLE_MINUTES);
   let timer = null;
   const callers = new Map(); // id -> { resolve, reject, onStatus, settle }: requests whose caller still waits
   const outstanding = new Set(); // ids sent to the current worker and not yet answered
@@ -108,7 +105,13 @@ export function createLocalHost({ createWorker, setTimer = setTimeout, clearTime
       callers.set(id, caller);
       outstanding.add(id);
       signal?.addEventListener('abort', onAbort, { once: true });
-      w.postMessage({ ...message, id });
+      try {
+        w.postMessage({ ...message, id });
+      } catch (error) {
+        outstanding.delete(id);
+        caller.settle(() => reject(error));
+        armTimer();
+      }
     });
   }
 

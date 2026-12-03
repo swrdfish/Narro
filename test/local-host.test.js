@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createLocalHost, idleDelay, workerQueue, DEFAULT_IDLE_MINUTES } from '../src/local-host.js';
+import { createLocalHost, idleDelay, workerQueue } from '../src/local-host.js';
 import { DEFAULT_SETTINGS, speechFields } from '../src/settings.js';
 
 // A worker the test answers by hand, and timers the test fires by hand.
@@ -38,10 +38,9 @@ function harness() {
 const lastId = (worker) => worker.posted.filter((m) => m.type !== 'cancel').at(-1).id;
 
 test('the idle time comes from the setting in minutes, 0 meaning never', () => {
-  assert.equal(DEFAULT_SETTINGS.localIdleMinutes, DEFAULT_IDLE_MINUTES);
-  assert.equal(DEFAULT_IDLE_MINUTES, 5);
+  assert.equal(DEFAULT_SETTINGS.modelIdleMinutes, 5);
   assert.equal(idleDelay(5), 300_000);
-  assert.equal(idleDelay('10'), 600_000);
+  assert.equal(idleDelay('10'), 300_000);
   assert.equal(idleDelay(0.5), 30_000);
   assert.equal(idleDelay(0), null);
   for (const bad of [undefined, null, -1, NaN, Infinity, 'soon', '', 24 * 60 + 1, {}]) assert.equal(idleDelay(bad), 300_000, String(bad));
@@ -49,7 +48,7 @@ test('the idle time comes from the setting in minutes, 0 meaning never', () => {
 
 test('the idle setting never changes the clip cache key', () => {
   const a = { ...structuredClone(DEFAULT_SETTINGS), engine: 'kokoro' };
-  const b = { ...a, localIdleMinutes: 30 };
+  const b = { ...a, modelIdleMinutes: 30 };
   assert.deepEqual(speechFields(a), speechFields(b));
 });
 

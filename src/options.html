@@ -147,6 +147,14 @@
       <div class="engine" data-engine="system">
         <label class="field"><span>Voice</span><select data-key="system.voiceName" id="system-voices"></select></label>
       </div>
+
+      <!-- In-browser voices only (model-idle.js). Shown under their own fields, and nowhere near the
+           API key lock: unloading frees memory and never locks anything. -->
+      <div class="model-idle full-only" id="model-idle" hidden>
+        <label class="field"><span>Unload the voice model</span>
+          <select id="model-idle-minutes" data-key="modelIdleMinutes" data-type="number" aria-describedby="model-idle-note"></select></label>
+        <p class="note" id="model-idle-note">The voice keeps its model in memory so reading starts quickly. Unloading frees that memory once Narro has had nothing to read for this long. The next reading loads the model again from this computer, with no new download, which takes a moment. In-browser voices use no API key, so this never locks anything.</p>
+      </div>
     </section>
 
     <!-- How API keys are kept (key-storage.js). Hidden until the key vault answers; in the popup,

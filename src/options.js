@@ -12,6 +12,7 @@ import {
 import { setUpKeyStorage } from './key-storage.js';
 import { keyVaultAdapter } from './key-vault-adapter.js';
 import { secrets, secretIdFor, profileSecretId, withoutSecrets, ENGINE_SECRET_IDS } from './secrets.js';
+import { modelIdleMinutes, modelIdleOptions } from './model-idle.js';
 
 const $ = (sel) => document.querySelector(sel);
 let settings;
@@ -27,6 +28,8 @@ const ENGINE_SERVICES = {
   localServer: 'your local server',
 };
 const CLOUD_ENGINES = new Set(['openai', 'elevenlabs', 'gemini', 'openrouter']);
+// The voices that run in the browser and keep a model in memory (see model-idle.js).
+const IN_BROWSER_ENGINES = new Set(['kokoro', 'supertonic', 'piper', 'kitten']);
 
 // What Chrome's access prompt is for, in words: a local server is named by its address.
 function serviceName(engine) {
@@ -378,6 +381,19 @@ function labelLocalSizes(local) {
   }
 }
 
+// --- When an in-browser voice unloads its model (full page only) ---
+
+// A saved wait that isn't one of the choices stays shown, so it's never changed unasked.
+function fillModelIdle() {
+  const select = $('#model-idle-minutes');
+  const minutes = modelIdleMinutes(settings.modelIdleMinutes);
+  const choices = modelIdleOptions(minutes);
+  if (select.options.length !== choices.length || choices.some(([value], i) => select.options[i].value !== String(value))) {
+    select.replaceChildren(...choices.map(([value, text]) => new Option(text, String(value))));
+  }
+  select.value = String(minutes);
+}
+
 // --- Local server: the voices typed in its Voices field and those it reports, and its models ---
 
 let serverVoices = []; // names from the server's /audio/voices, when it has that endpoint
@@ -619,6 +635,7 @@ async function followKeyStatus(status, reason, previous) {
 function showEngine() {
   for (const el of document.querySelectorAll('.engine')) el.classList.toggle('active', el.dataset.engine === settings.engine);
   $('#cloud-disclosure').hidden = !CLOUD_ENGINES.has(settings.engine);
+  $('#model-idle').hidden = !IN_BROWSER_ENGINES.has(settings.engine);
   keyStorage?.render(); // the popup's unlock form depends on the engine
   loadDynamicVoices();
 }
@@ -672,6 +689,7 @@ function scheduleSave() {
 
 // Puts the settings into the page's fields, changing only those that differ.
 function refreshInputs() {
+  fillModelIdle(); // its choices first, in case the saved wait isn't one of them
   for (const el of document.querySelectorAll('[data-key]')) {
     const value = getPath(settings, el.dataset.key);
     if (el.type === 'checkbox') {
@@ -737,6 +755,7 @@ async function init() {
   // The local server's own voices and models are suggested once it's reachable (see loadLocalServerLists).
   fillLocalVoices();
   fillProfiles();
+  fillModelIdle();
   addRevealButtons();
   keyStorage = setUpKeyStorage($('#key-storage'), await keyVaultAdapter().catch(() => null), {
     popup: isPopup,
@@ -764,7 +783,9 @@ async function init() {
     if (el.type === 'checkbox') el.checked = value;
     else el.value = value;
     el.addEventListener('input', () => {
-      const v = el.type === 'checkbox' ? el.checked : el.type === 'range' ? Number(el.value) : el.value.trim();
+      // A field marked data-type="number" (a dropdown of minutes) saves a number, as the range does.
+      const v = el.type === 'checkbox' ? el.checked
+        : el.type === 'range' || el.dataset.type === 'number' ? Number(el.value) : el.value.trim();
       setPath(settings, key, v);
       if (key.endsWith('.apiKey')) {
         saveKey(key, v);

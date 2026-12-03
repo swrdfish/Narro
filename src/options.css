@@ -256,6 +256,10 @@ kbd {
 body.popup .full-only { display: none; }
 body:not(.popup) .popup-only { display: none; }
 
+/* When an in-browser voice unloads its model: the field, then what it does. */
+.model-idle { display: grid; gap: 6px; }
+.model-idle[hidden] { display: none; }
+
 .server-test { display: grid; gap: 6px; }
 .server-test-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
 #local-test-status:empty { display: none; }
