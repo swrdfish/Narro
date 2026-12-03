@@ -5,7 +5,7 @@ import { failureReason } from './fallback.js';
 import { recognizeKindle, cancelKindle } from './kindle-ocr.js';
 import { LEVEL_BANDS, bandLevels, quietestTime } from './levels.js';
 import { errorCode, httpStatus } from './diagnostics.js';
-import { synthesizeCounted, wavDurationMs, estimateMs, heardTracker, newRecordId, usageModel } from './usage.js';
+import { synthesizeCounted, wavDurationMs, estimateMs, playedMilliseconds, newRecordId, usageModel } from './usage.js';
 import { withinBudget, budgetSettings } from './spending.js';
 
 // Clips kept so going back (or reading on after a jump) replays them instead of synthesizing
@@ -144,11 +144,14 @@ function deliver(id, tries) {
   }, retry);
 }
 
-// Reports how much of a clip played, when it ends or gives way to another, counted on the day heard.
+// Each speak gets its own blob URL, even on a cache hit. A pause reports playback so far;
+// ending or replacing that same clip reports only the part heard since its last pause.
 function reportHeard(token) {
-  if (!token?.heard) return;
-  const heardMs = Math.round(token.heard.take() * 1000);
-  if (heardMs < 100) return;
+  if (!token?.ready || audio.currentSrc !== token.url) return;
+  const playedMs = playedMilliseconds(audio.played);
+  const heardMs = playedMs - token.reportedMs;
+  if (heardMs <= 0) return;
+  token.reportedMs = playedMs;
   report({ id: newRecordId(), kind: 'heard', engine: token.engine, model: token.model, startedAt: Date.now(), heardMs });
 }
 
@@ -174,9 +177,9 @@ const BUDGET_CHECK_TIMEOUT = 3000;
 
 // `quiet`: a preview's check, which never takes the month's notice (the player shows it, and a
 // settings page has no player), so the next reading still tells it.
-function askBudget({ engine, paid }, { quiet = false } = {}) {
+function askBudget({ engine }, { quiet = false } = {}) {
   return Promise.race([
-    chrome.runtime.sendMessage({ target: 'background', type: 'budget-check', engine, paid, quiet }),
+    chrome.runtime.sendMessage({ target: 'background', type: 'budget-check', engine, quiet }),
     new Promise((resolve) => setTimeout(() => resolve(null), BUDGET_CHECK_TIMEOUT)),
   ]);
 }
@@ -329,7 +332,7 @@ async function speak({ tabId, seq, text, prefetch = [], settings, startAt = 0, t
   sessionFor(settings); // another voice than before: what was synthesizing for the old one stops
   current = {
     tabId, seq, title, ready: false, ahead: prefetch.map((t) => keyOf(settings, t)),
-    engine: settings.engine, model: usageModel(settings.engine, settings[settings.engine]?.model), heard: heardTracker(),
+    engine: settings.engine, model: usageModel(settings.engine, settings[settings.engine]?.model), reportedMs: 0,
   };
   const token = current;
   rate = settings.rate;
@@ -362,14 +365,12 @@ async function speak({ tabId, seq, text, prefetch = [], settings, startAt = 0, t
     audio.playbackRate = rate;
     audio.onended = () => {
       if (current !== token) return;
-      token.heard.at(audio.duration);
       reportHeard(token);
       emit(tabId, seq, 'ended');
     };
     audio.onerror = () => playbackFailed(token);
     audio.ontimeupdate = () => {
       if (current !== token || !Number.isFinite(audio.duration)) return;
-      token.heard.at(audio.currentTime);
       // Lets the reader move the highlight through a clip that holds several sentences.
       emit(tabId, seq, 'progress', { time: audio.currentTime, duration: audio.duration });
       showPosition();
@@ -542,6 +543,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       }
       audio.pause();
       keysHolder.pause();
+      reportHeard(current);
       break;
     case 'resume':
       // If the document was recreated (or the sentence is gone), the caller must re-speak.

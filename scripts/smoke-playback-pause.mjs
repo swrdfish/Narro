@@ -22,7 +22,7 @@ try {
   // Load the built offscreen document as an extension tab so we can pause it at the
   // exact native play call. Both the message handler and the audio elements are real.
   await page.evaluateOnNewDocument(() => {
-    const probe = window.probe = { events: [], settled: [], attempts: 0 };
+    const probe = window.probe = { events: [], settled: [], heardMs: 0, attempts: 0 };
     const listen = chrome.runtime.onMessage.addListener.bind(chrome.runtime.onMessage);
     chrome.runtime.onMessage.addListener = (handler) => {
       probe.command = (cmd, fields = {}) => handler({ target: 'offscreen', cmd, ...fields }, {}, () => {});
@@ -30,13 +30,20 @@ try {
     };
     const send = chrome.runtime.sendMessage.bind(chrome.runtime);
     chrome.runtime.sendMessage = (msg, ...args) => {
+      if (msg.type === 'usage-record') {
+        if (msg.record.kind === 'heard') probe.heardMs += msg.record.heardMs;
+        return Promise.resolve({ ok: true });
+      }
       if (msg.type !== 'tts-event') return send(msg, ...args);
       if (['started', 'ended', 'error'].includes(msg.event)) probe.events.push([msg.event, msg.code, msg.message]);
       return Promise.resolve();
     };
     const play = HTMLMediaElement.prototype.play;
     HTMLMediaElement.prototype.play = function () {
-      if (!this.loop) probe.attempts++;
+      if (!this.loop) {
+        probe.attempts++;
+        probe.speech = this;
+      }
       if (probe.damageClip && !this.loop) this.src = 'data:audio/wav;base64,AA==';
       const promise = play.call(this);
       if (probe.pauseAt === (this.loop ? 'loop' : 'speech')) {
@@ -85,8 +92,25 @@ try {
   }
   await page.evaluate((settings) => {
     probe.events.length = 0;
+    probe.heardMs = 0;
+    probe.command('speak', { tabId: 1, seq: 3, text: 'Playback test.', settings: { ...settings, rate: 0.5 } });
+  }, settings);
+  await page.waitForFunction(() => {
+    if (!probe.events.some(([name]) => name === 'started') || probe.speech.currentTime < 0.12) return false;
+    probe.command('pause');
+    return true;
+  });
+  const paused = await page.evaluate(() => ({ reported: probe.heardMs, played: probe.speech.currentTime * 1000 }));
+  assert.ok(paused.reported >= 100 && Math.abs(paused.reported - paused.played) < 15,
+    `Pausing should record the played part of the clip: ${JSON.stringify(paused)}`);
+  await page.evaluate(() => probe.command('resume', { seq: 3 }));
+  await page.waitForFunction(() => probe.events.some(([name]) => name === 'ended'));
+  const total = await page.evaluate(() => probe.heardMs);
+  assert.ok(Math.abs(total - 500) < 15, `Expected the 500 ms clip to be counted once, got ${total} ms`);
+  await page.evaluate((settings) => {
+    probe.events.length = 0;
     probe.damageClip = true;
-    probe.command('speak', { tabId: 1, seq: 3, text: 'Playback test.', settings });
+    probe.command('speak', { tabId: 1, seq: 4, text: 'Playback test.', settings });
   }, settings);
   await page.waitForFunction(() => probe.events.some(([name]) => name === 'error'));
   assert.deepEqual(await page.evaluate(() => probe.events), [['error', 'playback', 'Audio playback failed.']]);

@@ -114,14 +114,10 @@ export const BUDGET_ACTIONS = Object.freeze(['warn', 'stop', 'fallback']);
 /** Whether `whenReached` stops paid voices at the limit. */
 export const stopsAtLimit = (whenReached) => whenReached === 'stop' || whenReached === 'fallback';
 
-/**
- * Whether the limit holds back reading with `settings`: a cloud voice, priced or not, or a saved
- * server the reader marked as paid (local-profiles.js serverCost). A server of unknown cost, and the
- * voices on this computer, are never held back.
- */
-export function paidVoice(settings) {
+/** A cloud voice or an external speech server whose owner hasn't confirmed it is free. */
+export function requiresBudgetCheck(settings) {
   const engine = settings?.engine;
-  return CLOUD_ENGINES.includes(engine) || (engine === 'localServer' && serverCost(settings) === 'paid');
+  return CLOUD_ENGINES.includes(engine) || (engine === 'localServer' && serverCost(settings) !== 'free');
 }
 const MAX_LIMIT = 100_000;
 
@@ -160,15 +156,9 @@ export function budgetStatus(store, settings, now = Date.now()) {
 
 const dollars = (micros) => `$${(micros / 1_000_000).toFixed(2)}`;
 
-/**
- * Whether a clip may be synthesized: refused only when the limit is reached, set to stop paid voices
- * ('stop' or 'fallback'), and the voice costs money: `voice` is { engine, paid }, `paid` as paidVoice
- * says (by default, any cloud voice, priced or not, since a limit means "stop spending"). Free voices
- * and servers of unknown cost always may.
- */
-export function admit(status, voice) {
-  const { engine, paid = CLOUD_ENGINES.includes(engine) } = typeof voice === 'string' ? { engine: voice } : (voice || {});
-  if (!status || status.level !== 'reached' || !stopsAtLimit(status.whenReached) || paid !== true) return { allow: true };
+/** A budget-check message for a server always requires a decision. Confirmed free servers skip the check. */
+export function admit(status, engine) {
+  if (!status || status.level !== 'reached' || !stopsAtLimit(status.whenReached) || !requiresBudgetCheck({ engine })) return { allow: true };
   const limit = dollars(status.limitMicros);
   return {
     allow: false,
@@ -202,18 +192,18 @@ export function budgetNotice(status, told) {
 }
 
 /**
- * Runs `synthesize()` if the limit allows the voice. `check({ engine, paid })` asks the service
+ * Runs `synthesize()` if the limit allows the voice. `check({ engine })` asks the service
  * worker and answers { allow, message?, notice? }; it is asked only when a limit is set and the voice
- * is a paid one (paidVoice): reading, prefetching, a backup voice and a preview alike. When the limit
+ * may cost money (requiresBudgetCheck): reading, prefetching, a backup voice and a preview alike. When the limit
  * stops paid voices ('stop' or 'fallback'), a new paid request needs the worker's yes: no answer, or
  * one that isn't a yes, raises `budget-unavailable` and nothing is sent.
  */
 export async function withinBudget(settings, synthesize, { check, onNotice } = {}) {
   const budget = budgetSettings(settings);
-  if (budget.monthlyLimit > 0 && paidVoice(settings)) {
+  if (budget.monthlyLimit > 0 && requiresBudgetCheck(settings)) {
     let answer = null;
     try {
-      answer = await check({ engine: settings.engine, paid: true });
+      answer = await check({ engine: settings.engine });
     } catch {}
     if (answer?.notice) onNotice?.(answer.notice);
     if (answer?.allow === false) throw Object.assign(new Error(answer.message || 'The spending limit is reached.'), { code: 'budget-reached' });

@@ -126,7 +126,7 @@ test('Spending: past a limit set to stop, paid voices are refused, told once; ot
   await local.set({ settings: { engine: 'gemini' } });
 });
 
-test('Spending: set to switch to a free fallback, paid voices are refused at the limit; a server only when marked paid', async () => {
+test('Spending: set to switch to a free fallback, paid voices are refused at the limit; an unclassified server is held too', async () => {
   await local.set({ settings: { engine: 'gemini', budget: { monthlyLimit: 0.000001, whenReached: 'fallback' } } });
   try {
     await send({ target: 'background', type: 'usage-record', record: clip({ ms: 60_000 }) }, senders.offscreen);
@@ -134,7 +134,7 @@ test('Spending: set to switch to a free fallback, paid voices are refused at the
     assert.equal(paid.allow, false);
     assert.match(paid.message, /no free fallback voice could read on/);
     assert.equal((await send({ target: 'background', type: 'budget-check', engine: 'localServer', paid: true }, senders.offscreen)).allow, false);
-    assert.equal((await send({ target: 'background', type: 'budget-check', engine: 'localServer' }, senders.offscreen)).allow, true);
+    assert.equal((await send({ target: 'background', type: 'budget-check', engine: 'localServer' }, senders.offscreen)).allow, false);
     assert.equal((await send({ target: 'background', type: 'budget-check', engine: 'gemini', paid: false }, senders.offscreen)).allow, false, 'a cloud voice is never let through as unpaid');
     assert.equal((await send({ target: 'background', type: 'budget-check', engine: 'kitten' }, senders.offscreen)).allow, true);
   } finally {

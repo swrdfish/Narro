@@ -93,11 +93,9 @@ Time **made** (`ms`) is audio synthesized; time **heard** (`heardMs`) is audio t
 They differ: a prefetched clip can be made and never heard (reading stopped first), and a clip can
 be heard several times (going back replays it from the cache). Heard time:
 
-- is measured in the offscreen document from the audio element's position at each `timeupdate`:
-  only forward steps of up to 2 seconds count, so pauses add nothing and a jump (a seek, or starting
-  partway into a clip) isn't time heard (`heardTracker()`);
-- is in the clip's own seconds, so 10 seconds of speech heard at double speed is 10 seconds;
-- is reported when the clip ends or gives way to another (a new sentence, stop), on the day heard;
+- uses the audio element's `played` ranges, so a seek skips unheard audio and pauses add no time;
+- counts media time, so ten seconds of audio at double speed count as ten seconds heard;
+- reports newly played time on pause, end, and replacement, including a replay from cache;
 - for system voices, is the time between `start`/`resume` and `pause`/`end`, times the speed.
 
 A heard record is `{ kind: 'heard', id, engine, model, startedAt, heardMs }`, sent and applied the
@@ -234,11 +232,9 @@ budget: {
 $100,000). With no limit, nothing about reading changes: the offscreen document asks nothing.
 `stopsAtLimit(whenReached)` is true for `'stop'` and `'fallback'`.
 
-`paidVoice(settings)` says what the limit holds back: any cloud voice, priced or not, and a saved
-server marked paid (`cost: 'paid'` on it, `local-profiles.js serverCost`). A server of unknown cost
-and the voices on this computer never are; as a backup or a preview a server of unknown cost is
-still asked about, or needs its own opt-in, as before. Nothing in the settings page sets a server's
-`cost` yet, so every server is of unknown cost unless marked in storage.
+`requiresBudgetCheck(settings)` covers cloud voices and saved speech servers of paid or unknown
+cost. A server the reader has marked free and an in-browser or system voice can read at the limit.
+Unknown server costs remain separate in the spending estimate.
 
 `budgetStatus(store, settings, now)` → `null` with no limit, else
 `{ month, limitMicros, spentMicros, fraction, level, whenReached, warnAt, complete, unpriced }`,
@@ -246,26 +242,26 @@ where `level` is `'under'`, `'warning'` (at `warnAt` or more) or `'reached'` (at
 
 ### Enforcement
 
-Before each new clip from a paid voice (`paidVoice`; a cache miss: replays are already paid for),
+Before each new clip from a voice that may cost money (cache misses only),
 when a limit is set, the offscreen document asks the service worker. That is every way a paid voice
 makes speech: reading, prefetching, a backup voice (its settings are the reader's, limit included:
 `voice-targets.js targetSettings`), and a preview a voice makes:
 
 ```js
-chrome.runtime.sendMessage({ target: 'background', type: 'budget-check', engine, paid: true, quiet })
+chrome.runtime.sendMessage({ target: 'background', type: 'budget-check', engine, quiet })
 // → { allow: true } | { allow: false, message } | { unavailable: true }
 // A decision may also carry notice for the player.
 ```
 
 - The worker answers only the offscreen document, under the usage lock, so records that arrived
   first are counted first.
-- `paid: true` says the voice is paid when the worker couldn't tell (a server marked paid); a cloud
-  voice is paid whatever `paid` says, so the message can only make the check stricter.
+- A server check always requests a budget decision. The offscreen document bypasses this for a
+  confirmed free server.
 - `quiet: true` (a preview's check) gives the decision only: the month's notice stays untold, for the
   next reading's player.
 - When the monthly limit is reached and set to stop paid voices (`'stop'` or `'fallback'`), a new
   paid clip raises `budget-reached`. This applies to both priced and unpriced cloud voices, and to
-  servers marked paid. In-browser voices, system voices and servers of unknown cost can continue.
+  paid or unknown-cost servers. In-browser voices, system voices and confirmed free servers can continue.
 - With `'fallback'`, the offscreen document gives that failure the reason `'budget'` (and a failed
   check `'budget-unchecked'`; `fallback.js failureReason(…, { whenReached })`), and the service
   worker's `planFallback` reads on with the reader's next **free** backup (`costTier`) only: one that

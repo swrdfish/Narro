@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   USAGE_KEY, KEEP_DAYS, applyRecord, dayKey, monthOf, normaliseRecord, recordUsage, loadUsage, clearUsage, summarise, wavDurationMs,
-  synthesizeCounted, estimateMs, usageModel, newRecordId, emptyBucket, heardTracker,
+  synthesizeCounted, estimateMs, usageModel, newRecordId, emptyBucket, playedMilliseconds,
 } from '../src/usage.js';
 import { inProcessLocks } from '../src/locks.js';
 import { toWav } from '../src/engines.js';
@@ -177,27 +177,13 @@ test('time heard is counted apart from time made, and only as much as played', a
   assert.doesNotMatch(JSON.stringify(storage.peek(USAGE_KEY)), /never kept/);
 });
 
-test("the tracker counts audio that played: not pauses, not jumps, and in the clip's own time", () => {
-  const heard = heardTracker();
-  for (const time of [0, 0.25, 0.5, 0.75, 1]) heard.at(time);
-  assert.equal(heard.take(), 1);
-  assert.equal(heard.take(), 0, 'taken once');
-
-  heard.at(1); // paused here for a minute; no timeupdates; then playing again
-  heard.at(1.25);
-  assert.equal(heard.take(), 0.25);
-
-  heard.at(1.25);
-  heard.at(30); // a jump forward
-  heard.at(30.5);
-  heard.at(2); // a jump back, then playing on
-  heard.at(2.5);
-  assert.equal(heard.take(), 1);
-
-  heard.at(null); // the clip changed
-  heard.at(5);
-  heard.at(6.5); // 1.5 s of audio between updates, as at triple speed
-  assert.equal(heard.take(), 1.5);
+test('heard milliseconds include only the ranges the audio element played', () => {
+  const ranges = (pairs) => ({
+    length: pairs.length, start: (i) => pairs[i][0], end: (i) => pairs[i][1],
+  });
+  assert.equal(playedMilliseconds(ranges([])), 0);
+  assert.equal(playedMilliseconds(ranges([[1.25, 1.375]])), 125);
+  assert.equal(playedMilliseconds(ranges([[3, 7.75], [10.25, 10.75]])), 5250);
 });
 
 // --- Counting a synthesis -----------------------------------------------------------------------

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   costClass, perMinuteAt, pricing, spending, budgetSettings, budgetOn, budgetStatus, admit, budgetNotice, withinBudget, BUDGET_DEFAULTS,
-  paidVoice, stopsAtLimit,
+  requiresBudgetCheck, stopsAtLimit,
 } from '../src/spending.js';
 import { recordUsage, loadUsage, emptyBucket, normaliseRecord, monthOf, CLOUD_ENGINES } from '../src/usage.js';
 import { inProcessLocks } from '../src/locks.js';
@@ -191,11 +191,11 @@ test('the limit counts this month only, and rises through warning to reached', a
 
 test('a reached limit set to stop refuses paid voices only; warn never refuses', () => {
   const reached = { level: 'reached', whenReached: 'stop', limitMicros: 5_000_000 };
-  for (const engine of CLOUD_ENGINES) {
+  for (const engine of [...CLOUD_ENGINES, 'localServer']) {
     assert.equal(admit(reached, engine).allow, false, engine);
     assert.match(admit(reached, engine).message, /spending limit of \$5\.00 is reached/);
   }
-  for (const engine of ['kokoro', 'piper', 'kitten', 'supertonic', 'system', 'localServer']) assert.equal(admit(reached, engine).allow, true, engine);
+  for (const engine of ['kokoro', 'piper', 'kitten', 'supertonic', 'system']) assert.equal(admit(reached, engine).allow, true, engine);
   assert.equal(admit({ ...reached, whenReached: 'warn' }, 'openai').allow, true);
   assert.equal(admit({ ...reached, level: 'warning' }, 'openai').allow, true);
   assert.equal(admit(null, 'openai').allow, true, 'no limit');
@@ -261,38 +261,38 @@ test('the limit can switch to a free fallback: paid voices are refused as for st
   assert.equal(budgetSettings({ budget: { monthlyLimit: 5, whenReached: 'fallback' } }).whenReached, 'fallback');
   assert.deepEqual(['warn', 'stop', 'fallback', 'other'].map(stopsAtLimit), [false, true, true, false]);
   const reached = { level: 'reached', whenReached: 'fallback', limitMicros: 5_000_000 };
-  for (const engine of CLOUD_ENGINES) assert.equal(admit(reached, engine).allow, false, engine);
+  for (const engine of [...CLOUD_ENGINES, 'localServer']) assert.equal(admit(reached, engine).allow, false, engine);
   assert.match(admit(reached, 'openai').message, /limit of \$5\.00 is reached, and no free fallback voice could read on\. Add one in Fallbacks/);
-  for (const engine of ['kokoro', 'kitten', 'system', 'localServer']) assert.equal(admit(reached, engine).allow, true, engine);
+  for (const engine of ['kokoro', 'kitten', 'system']) assert.equal(admit(reached, engine).allow, true, engine);
   const told = budgetNotice({ level: 'reached', month: '2026-12', spentMicros: 5_100_000, limitMicros: 5_000_000, whenReached: 'fallback', complete: true }, undefined);
   assert.match(told.text, /Paid voices won't make new speech until next month; a free fallback voice reads on\./);
 });
 
-test('a saved server marked paid is held back at the limit like a cloud voice; one of unknown cost never is', async () => {
+test('the spending limit holds paid and unknown-cost servers and permits a confirmed free server', async () => {
   const server = (cost) => ({
     engine: 'localServer', activeLocalProfile: 'g', localServer: { baseUrl: 'http://garage.lan:8880/v1' },
     localServerProfiles: [{ id: 'g', baseUrl: 'http://garage.lan:8880/v1', ...(cost ? { cost } : {}) }],
   });
-  assert.equal(paidVoice(server('paid')), true);
-  assert.equal(paidVoice(server('free')), false);
-  assert.equal(paidVoice(server()), false, 'unknown: not held back, but asked about as a backup or preview (fallback.js, previews.js)');
-  assert.equal(paidVoice({ engine: 'openrouter' }), true, 'any cloud voice, priced or not');
-  assert.equal(paidVoice({ engine: 'kokoro' }), false);
+  assert.equal(requiresBudgetCheck(server('paid')), true);
+  assert.equal(requiresBudgetCheck(server('free')), false);
+  assert.equal(requiresBudgetCheck(server()), true, 'unclassified server');
+  assert.equal(requiresBudgetCheck({ engine: 'openrouter' }), true, 'any cloud voice, priced or not');
+  assert.equal(requiresBudgetCheck({ engine: 'kokoro' }), false);
 
   const reached = { level: 'reached', whenReached: 'stop', limitMicros: 5_000_000 };
-  assert.equal(admit(reached, { engine: 'localServer', paid: true }).allow, false, 'the worker is told it is paid');
-  assert.equal(admit(reached, { engine: 'localServer', paid: false }).allow, true);
-  assert.equal(admit(reached, { engine: 'localServer' }).allow, true, 'not said: unknown');
-  assert.equal(admit(reached, { engine: 'openai', paid: 'yes' }).allow, true, 'only a real true says paid');
+  assert.equal(admit(reached, 'localServer').allow, false);
+  assert.equal(admit({ ...reached, whenReached: 'warn' }, 'localServer').allow, true);
 
   const asked = [];
   let made = 0;
   const check = async (voice) => { asked.push(voice); return { allow: false, message: 'limit' }; };
   const limited = (s) => ({ ...s, budget: { monthlyLimit: 5, whenReached: 'stop' } });
   await assert.rejects(withinBudget(limited(server('paid')), async () => ++made, { check }), { code: 'budget-reached' });
-  assert.deepEqual(asked, [{ engine: 'localServer', paid: true }]);
-  assert.equal(await withinBudget(limited(server()), async () => ++made, { check }), 1, 'unknown cost: made, nothing asked');
-  assert.equal(asked.length, 1);
+  await assert.rejects(withinBudget(limited(server()), async () => ++made, { check }), { code: 'budget-reached' });
+  assert.equal(made, 0, 'neither request left');
+  assert.deepEqual(asked, [{ engine: 'localServer' }, { engine: 'localServer' }]);
+  assert.equal(await withinBudget(limited(server('free')), async () => ++made, { check }), 1);
+  assert.equal(asked.length, 2, 'a confirmed free server needs no decision');
   // Set to switch to a fallback, an unanswered check refuses as for stop.
   const fallbackMode = { engine: 'gemini', budget: { monthlyLimit: 5, whenReached: 'fallback' } };
   await assert.rejects(withinBudget(fallbackMode, async () => ++made, { check: async () => null }), { code: 'budget-unavailable' });
@@ -306,6 +306,6 @@ test('a backup or preview voice carries the limit: asked about like the main voi
   let made = 0;
   const asked = [];
   await assert.rejects(withinBudget(backup, async () => ++made, { check: async (v) => { asked.push(v); return { allow: false, message: 'limit' }; } }), { code: 'budget-reached' });
-  assert.deepEqual([made, asked], [0, [{ engine: 'gemini', paid: true }]]);
+  assert.deepEqual([made, asked], [0, [{ engine: 'gemini' }]]);
   assert.equal(await withinBudget(main, async () => ++made, { check: async () => ({ allow: false }) }), 1, 'the free main voice reads');
 });

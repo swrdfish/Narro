@@ -358,36 +358,11 @@ export async function synthesizeCounted(synthesize, settings, text, { onStatus, 
 
 // --- Time heard ---------------------------------------------------------------------------------
 
-/**
- * Follows how much of a clip's audio plays, from the audio element's position at each timeupdate.
- * Only forward steps of up to MAX_STEP seconds count: a pause adds nothing, and a jump (a seek, or
- * starting partway into a clip) isn't time heard. Times are in the clip's own seconds, so 10 seconds
- * of speech heard at double speed counts as 10 seconds.
- */
-export function heardTracker() {
-  const MAX_STEP = 2;
-  let last = null;
-  let heard = 0;
-  return {
-    /** The audio's position now; null forgets the last one (after a jump). */
-    at(time) {
-      if (time === null || !Number.isFinite(time)) {
-        last = null;
-        return;
-      }
-      if (last !== null) {
-        const step = time - last;
-        if (step > 0 && step <= MAX_STEP) heard += step;
-      }
-      last = time;
-    },
-    /** The seconds heard so far, which are then forgotten. */
-    take() {
-      const seconds = heard;
-      heard = 0;
-      return seconds;
-    },
-  };
+/** Milliseconds actually played, in media time. Seeking past audio leaves a gap in these ranges. */
+export function playedMilliseconds(ranges) {
+  let seconds = 0;
+  for (let i = 0; i < ranges.length; i++) seconds += ranges.end(i) - ranges.start(i);
+  return Math.round(seconds * 1000);
 }
 
 // --- A clip's length ----------------------------------------------------------------------------

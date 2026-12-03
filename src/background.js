@@ -16,7 +16,7 @@ import { requestVoicePicker } from './voice-picker-request.js';
 import { captureKindle } from './kindle-capture.js';
 import { isKindleUrl } from './kindle-data.js';
 import { recordUsage, newRecordId, loadUsage, USAGE_LOCK } from './usage.js';
-import { pricing, budgetStatus, budgetOn, admit, budgetNotice, paidVoice } from './spending.js';
+import { pricing, budgetStatus, budgetOn, admit, budgetNotice, requiresBudgetCheck, stopsAtLimit, budgetSettings } from './spending.js';
 import { withLock } from './locks.js';
 import { reconcile, reconciler, retryAfter, SYNC_ITEM, SYNC_STATE_KEY, SYNC_RETRY_ALARM } from './pref-sync.js';
 
@@ -150,13 +150,14 @@ const OPTION_SECTIONS = ['fallbacks', 'usage'];
 // Who receives the text, and about what it costs, before a backup that may cost money reads.
 const consent = (voice) => consentFacts(voice, { costs: MODELS.cost });
 
-// A backup that costs money (spending.js paidVoice) is skipped while the monthly limit holds paid
+// A backup that costs money (spending.js requiresBudgetCheck) is skipped while the monthly limit holds paid
 // voices back, whatever the main voice's failure: never asked about, as it would be refused. The
 // offscreen document checks the limit again before any request.
 async function usable(voice) {
-  if (paidVoice(voice) && budgetOn(voice)) {
+  if (requiresBudgetCheck(voice) && budgetOn(voice)) {
     const status = await Promise.resolve().then(async () => budgetStatus(await loadUsage(chrome.storage.local), voice)).catch(() => undefined);
-    if (status === undefined || admit(status, { engine: voice.engine, paid: true }).allow === false) return { ok: false, code: 'budget' };
+    const unavailable = status === undefined && stopsAtLimit(budgetSettings(voice).whenReached);
+    if (unavailable || !admit(status, voice.engine).allow) return { ok: false, code: 'budget' };
   }
   return canReadWith(voice, {
     hasAccess: (origins) => chrome.permissions.contains({ origins }),
@@ -319,12 +320,10 @@ const BUDGET_TOLD_KEY = 'budgetTold';
  * Whether the offscreen document may synthesize a clip with `engine`, under the monthly limit
  * (see spending.js). Under the usage lock, so records that arrived first are counted first.
  */
-function checkBudget(engine, paid, { quiet = false } = {}) {
+function checkBudget(engine, { quiet = false } = {}) {
   return withLock(USAGE_LOCK, async () => {
     const status = budgetStatus(await loadUsage(chrome.storage.local), await getSettings());
-    // `paid`: the offscreen document asks only for a paid voice (spending.js paidVoice), which may be
-    // a saved server marked paid; otherwise a cloud voice counts as paid.
-    const answer = admit(status, paid === true ? { engine, paid } : engine);
+    const answer = admit(status, engine);
     // `quiet` (a preview): the decision only, and the notice stays untold for the next reading.
     if (!status || status.level === 'under' || quiet) return answer;
     // The notice can be shown again if session storage is unavailable. Its delivery
@@ -525,7 +524,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
   if (msg.target === 'background' && msg.type === 'budget-check') {
     if (!fromOffscreen(sender)) return;
-    checkBudget(msg.engine, msg.paid, { quiet: msg.quiet === true }).then(sendResponse, () => sendResponse({ unavailable: true }));
+    checkBudget(msg.engine, { quiet: msg.quiet === true }).then(sendResponse, () => sendResponse({ unavailable: true }));
     return true;
   }
   if (msg.target === 'background' && msg.type === 'tts-event') {

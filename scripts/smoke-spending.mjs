@@ -222,6 +222,12 @@ try {
   assert.deepEqual(counts(), before4, 'no request for the preview');
   const told = await settingsPage.evaluate(() => chrome.storage.session.get('budgetTold'));
   assert.equal(told.budgetTold, undefined, "the month's notice is left for reading");
+  const unclassified = settingsWith({ whenReached: 'stop' });
+  delete unclassified.localServerProfiles.find((profile) => profile.id === 'paidb').cost;
+  await save(unclassified);
+  const unknown = await preview('am_adam');
+  assert.equal(unknown.code, 'budget-reached', 'a server with no price declaration is held at the limit');
+  assert.deepEqual(counts(), before4, 'an unknown-cost preview sends zero speech requests');
   await spend(0);
   const made = await preview('am_adam');
   console.log('preview under the limit:', JSON.stringify(made));
