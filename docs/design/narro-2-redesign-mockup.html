@@ -762,7 +762,7 @@ table.keys td.act { text-align: right; white-space: nowrap; }
               <label class="swatch"><input type="radio" name="hl" value="pink"><span class="sw" style="background:#ffd1e3"></span> Pink</label>
               <label class="swatch"><input type="radio" name="hl" value="underline"><span class="sw" style="background:linear-gradient(transparent 60%, #4fb56e 60% 75%, transparent 75%)"></span> Underline only</label>
             </fieldset>
-            <label class="switch-row"><span>Underline each word as it's spoken<span class="sub">Voices that report word timings: Kokoro, Piper, System.</span></span><input type="checkbox" role="switch" data-words></label>
+            <label class="switch-row"><span>Underline each word as it's spoken<span class="sub">Only with voices that report word timings; which engines can is still to be checked.</span></span><input type="checkbox" role="switch" data-words></label>
             <label class="switch-row"><span>Fade the rest of the page<span class="sub">Keeps the eye on the sentence being read.</span></span><input type="checkbox" role="switch" data-dim></label>
             <label class="switch-row">Scroll to follow the reading <input type="checkbox" role="switch" checked></label>
             <label class="field"><span>Player size</span>
@@ -951,7 +951,7 @@ table.keys td.act { text-align: right; white-space: nowrap; }
   const ENGINES = [
     { id: 'openai', name: 'OpenAI', kind: 'Cloud · needs an API key', icon: 'cloud', price: '$0.024 a minute ($1.44 an hour)', later: 'gpt-realtime-2.1-mini; gpt-realtime-2.1 is $0.0768', offline: false, download: 'Nothing', tags: ['cloud'] },
     { id: 'gemini', name: 'Google Gemini', kind: 'Cloud · needs an API key', icon: 'cloud', price: 'From $0.009 a minute', later: 'Doubles to $0.018 on 1 Jan 2027 (Flash-Lite)', offline: false, download: 'Nothing', tags: ['cloud'] },
-    { id: 'elevenlabs', name: 'ElevenLabs', kind: 'Cloud · needs an API key', icon: 'cloud', price: 'Depends on your plan', later: 'Billed by ElevenLabs in characters', offline: false, download: 'Nothing', tags: ['cloud'] },
+    { id: 'elevenlabs', name: 'ElevenLabs', kind: 'Cloud · needs an API key', icon: 'cloud', price: 'Depends on your plan', later: 'Billed under your ElevenLabs plan', offline: false, download: 'Nothing', tags: ['cloud'] },
     { id: 'openrouter', name: 'OpenRouter', kind: 'Cloud · one key, many providers', icon: 'cloud', price: 'Priced per model', later: 'Shown when you pick a model', offline: false, download: 'Nothing', tags: ['cloud'] },
     { id: 'kokoro', name: 'Kokoro', kind: 'In your browser', icon: 'chip', price: 'Free', offline: true, download: '92 MB once', downloadLater: '326 MB with WebGPU', tags: ['free', 'offline'] },
     { id: 'piper', name: 'Piper', kind: 'In your browser · 17 voices', icon: 'chip', price: 'Free', offline: true, download: '63–121 MB per voice', tags: ['free', 'offline'] },

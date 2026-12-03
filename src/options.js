@@ -92,6 +92,11 @@ function addRevealButtons() {
       input.type = input.type === 'password' ? 'text' : 'password';
       render();
     });
+    // Hidden again on request: a passphrase once cleared, or a key as the keys lock.
+    input.addEventListener('conceal', () => {
+      input.type = 'password';
+      render();
+    });
     render();
     input.after(button);
   }
@@ -548,7 +553,7 @@ async function followKeyStatus(status, reason, previous) {
   for (const input of keyInputs()) {
     input.dataset.placeholder ??= input.placeholder;
     const reveal = input.nextElementSibling?.classList.contains('reveal') ? input.nextElementSibling : null;
-    if (status.locked && input.type === 'text') reveal?.click(); // hide a key that was shown
+    if (status.locked) input.dispatchEvent(new Event('conceal')); // hide a key that was shown
     input.disabled = status.locked;
     if (reveal) reveal.disabled = status.locked;
     input.placeholder = status.locked ? 'Locked. Unlock your keys below.' : input.dataset.placeholder;

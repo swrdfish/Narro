@@ -68,6 +68,12 @@ export function setUpKeyStorage(root, vault, {
   }
 
   const announce = (text) => { $('key-status').textContent = text; };
+  // Empties a passphrase field and asks its show/hide button (options.js) to hide it again, so the
+  // next passphrase typed there isn't shown.
+  const clearSecret = (input) => {
+    input.value = '';
+    input.dispatchEvent(new root.ownerDocument.defaultView.Event('conceal'));
+  };
   const showError = (id, text, input) => {
     $(id).textContent = text;
     input?.setAttribute('aria-invalid', String(!!text));
@@ -174,7 +180,7 @@ export function setUpKeyStorage(root, vault, {
   function closePending() {
     pending = null;
     for (const id of ['key-new', 'key-confirm']) {
-      $(id).value = '';
+      clearSecret($(id));
       $(id).removeAttribute('aria-invalid');
     }
     showError('key-setup-error', '');
@@ -260,7 +266,7 @@ export function setUpKeyStorage(root, vault, {
       input.select();
       return;
     }
-    input.value = '';
+    clearSecret(input);
     showError('key-unlock-error', '', input);
     announce('Keys unlocked.');
     // The unlock form has gone; keep the keyboard somewhere sensible.

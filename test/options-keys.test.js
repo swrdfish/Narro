@@ -106,6 +106,36 @@ test('while locked, the key fields are empty and disabled; unlocking fills them 
   assert.equal(key.type, 'password');
 });
 
+test('a passphrase shown while typing is hidden again once used, so the next one isn\'t shown', async () => {
+  const { $, window } = fixture({ vault: vault(true) });
+  await wait();
+  const input = $('#key-passphrase');
+  const reveal = input.nextElementSibling;
+  reveal.click();
+  assert.equal(input.type, 'text');
+  input.value = 'correct horse';
+  $('#key-unlock').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+  await wait();
+  assert.equal(input.value, '');
+  assert.equal(input.type, 'password');
+  assert.equal(reveal.getAttribute('aria-label'), 'Show passphrase');
+
+  // The same for a new passphrase left on show when its panel is cancelled.
+  $('#key-lock-now').click();
+  await wait();
+  const fresh = fixture({ vault: { ...vault(false), state: { mode: 'remember', locked: false, hasKeys: true, idleLockMinutes: 5 } } });
+  await wait();
+  const radio = fresh.$('input[name="key-mode"][value="passphrase"]');
+  radio.checked = true;
+  radio.dispatchEvent(new fresh.window.Event('change', { bubbles: true }));
+  await wait();
+  fresh.$('#key-new').nextElementSibling.click();
+  assert.equal(fresh.$('#key-new').type, 'text');
+  fresh.$('#key-setup-cancel').click();
+  await wait();
+  assert.equal(fresh.$('#key-new').type, 'password');
+});
+
 test('in the popup, a cloud voice won\'t start while locked: the unlock form is offered instead', async () => {
   const { $, messages, window } = fixture({ vault: vault(true), popup: true });
   await wait();
