@@ -1,15 +1,17 @@
 // The API key vault in a real browser: Chrome for Testing, the built extension, and one temporary
-// profile used across three starts of the browser. Only synthetic keys, a synthetic passphrase and
+// profile used across five starts of the browser. Only synthetic keys, a synthetic passphrase and
 // the loopback mock speech server are used; nothing leaves this computer.
 //
 //   npm run build
 //   CHROME_FOR_TESTING=<path to Chrome for Testing> node scripts/smoke-key-vault.mjs [dist]
 //
-// Covers: Remember across a restart; Passphrase set, locked by a restart, unlocked from the popup;
-// a local server without a key reading while other keys are locked, and one with a key refused;
-// the idle lock (looking doesn't start it again, speaking and editing do, and it locks once due);
-// Lock now; reset with its box; and that no key or passphrase reaches a log, storage in the clear,
-// a locked page, or a server it wasn't meant for.
+// Covers: Remember across a reload and a restart; Passphrase set, locked by a restart, unlocked from
+// the popup; a local server without a key reading while other keys are locked, and one with a key
+// refused; the idle lock (looking doesn't start it again, speaking and editing do, once due the keys
+// are refused, and with nothing open the alarm locks them: a real minute's wait); Lock now; reset with
+// its box; Until the browser closes, forgotten by a restart; and that no key or passphrase reaches
+// storage in the clear, a locked page, any console heard (each is checked to be heard), or a server
+// it wasn't meant for.
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -272,6 +274,25 @@ try {
   await page.type('#key-passphrase', PASS);
   await page.$eval('#key-unlock', (form) => form.requestSubmit());
   await page.waitForFunction((key) => document.querySelector('#openai-key').value === key, { timeout: 20000 }, KEYS.edited);
+
+  // The minute waited for, this time, with no Narro page open and nothing in use: only the alarm
+  // can lock the keys. Looked at from the service worker's storage, not through the key store, as a
+  // read of the key store would find the time up and lock them itself.
+  const due = (await deadline(page)).at;
+  await page.close();
+  const worker = await watch(await current.browser.waitForTarget((target) => target.type() === 'service_worker' && target.url().endsWith('/background.js')));
+  const unlockedKeyKept = () => worker.evaluate(async () => !!(await chrome.storage.session.get('secretSession')).secretSession);
+  assert.equal(await unlockedKeyKept(), true);
+  while (Date.now() < due + 45_000 && await unlockedKeyKept()) await sleep(2000);
+  assert.equal(await unlockedKeyKept(), false, 'the alarm locked the keys');
+  assert.ok(Date.now() >= due, 'not before they were due');
+  page = await open(current);
+  assert.equal(await locked(page), true);
+  step('Idle lock: with nothing open, the alarm locks the keys once the minute is up');
+
+  await page.type('#key-passphrase', PASS);
+  await page.$eval('#key-unlock', (form) => form.requestSubmit());
+  await page.waitForFunction((key) => document.querySelector('#openai-key').value === key, { timeout: 20000 }, KEYS.edited);
   await click(page, '#key-lock-now');
   await page.waitForFunction(() => document.querySelector('#key-lock').dataset.locked === 'true');
   assert.equal((await storage(page, 'session')).secretSession, undefined);
@@ -290,14 +311,43 @@ try {
   step('Reset (box ticked): every key and the passphrase deleted; back to Remember');
   await current.browser.close();
 
-  // --- Third start: still reset ---
+  // --- Third start: still reset; a key saved again ---
   current = await start();
   page = await open(current);
   assert.equal(await mode(page), 'remember');
   assert.deepEqual(await field(page, '#openai-key'), { value: '', disabled: false });
   assert.deepEqual(await field(page, '#local-key'), { value: '', disabled: false });
   await assertNoSecretsLeaked(page, { pageHtml: true });
-  step('Restart after reset: no keys, Remember');
+  await typeKey(page, '#openai-key', KEYS.openai);
+  await sleep(500);
+  assert.ok((await storage(page, 'local')).secretStore.box, 'saved encrypted');
+  await assertNoSecretsLeaked(page);
+  step('Restart after reset: no keys, Remember; a key saved again');
+  await current.browser.close();
+
+  // --- Fourth start: Remember kept it; then Until the browser closes ---
+  current = await start();
+  page = await open(current);
+  assert.equal(await mode(page), 'remember');
+  await page.waitForFunction((key) => document.querySelector('#openai-key').value === key, {}, KEYS.openai);
+  step('Restart in Remember: the key is still there (its device key outlives the browser)');
+
+  await page.$eval('input[name="key-mode"][value="session"]', (el) => el.click());
+  await page.waitForFunction(() => document.querySelector('#key-storage').dataset.mode === 'session');
+  assert.equal((await field(page, '#openai-key')).value, KEYS.openai, 'still shown while the browser is open');
+  const kept = (await storage(page, 'local')).secretStore;
+  assert.deepEqual([kept.mode, kept.box], ['session', undefined], 'nothing about the key left on disk');
+  await assertNoSecretsLeaked(page);
+  step('Until the browser closes: the key moves out of the profile on disk');
+  await current.browser.close();
+
+  // --- Fifth start: forgotten ---
+  current = await start();
+  page = await open(current);
+  assert.equal(await mode(page), 'session');
+  assert.deepEqual(await field(page, '#openai-key'), { value: '', disabled: false });
+  await assertNoSecretsLeaked(page, { pageHtml: true });
+  step('Restart in Until the browser closes: the key is gone, and can be entered again');
 
   assert.ok(!server.requests.some((request) => request.auth && request.auth !== `Bearer ${KEYS.server}`), 'the server only ever got its own key');
   console.log(`PASS: key vault in Chrome for Testing (${logs.length} console lines checked).`);
