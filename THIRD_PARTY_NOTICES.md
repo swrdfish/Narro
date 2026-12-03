@@ -39,7 +39,9 @@ distributed under the GNU General Public License, version 3 or later. It reaches
 extension once, as Echogarden's build, shipped as separate files in `dist/espeak/` and loaded by the
 worker when a voice needs eSpeak, in English or another language. (Up to Narro 1.7 English went
 through the `phonemizer` package, whose own eSpeak NG was bundled into `dist/local-worker.js`;
-`build.mjs` now leaves it out and fails if any other copy of eSpeak NG reaches `dist/`.)
+`build.mjs` now leaves it out and fails if any other copy of eSpeak NG reaches `dist/`. The package
+stays installed, as kokoro-js's dependency and for `test/espeak-phonemizer.test.js`, which compares
+the two, but isn't shipped.)
 `src/phonemizer-port.js` is a port of
 parts of the Python phonemizer (Copyright 2015-2021 Mathieu Bernard), which is under the GPL,
 version 3 or later, so that file is under the same licence; it is bundled into

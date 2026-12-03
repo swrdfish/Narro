@@ -8,8 +8,8 @@
 // trace while speaking `text`, in IPA, one string per clause, for an English voice only. On the same
 // text the two give the same phonemes in British English, and in American English too except where
 // eSpeak NG has since merged the vowels of "hoarse" and "horse" (upstream commit 5b01dd86,
-// 2024-04-30: "four" was fˈoːɹ, now fˈɔːɹ, as in eSpeak NG 1.52.0); test/espeak-phonemizer.test.js
-// compares them.
+// 2024-04-30, which the pinned source in scripts/espeak-ng/ includes: "four" was fˈoːɹ, now fˈɔːɹ);
+// test/espeak-phonemizer.test.js compares them.
 
 import { loadEspeak } from './espeak-engine.js';
 

@@ -8,18 +8,20 @@
 // <work>/profile. The extension's ID comes from its path, so its cached model files stay usable
 // between runs, and between builds tested in the same <work>. With --prime, Chrome first runs
 // online to download and cache the model files the checks use (Narro verifies each against its pin).
-// Then, with every host name unresolvable (so nothing can be downloaded), each in a new browser:
-// - Kitten TTS 2 Mini in Japanese (two texts) and German, Nano in English, Piper in French; the
-//   Nano asked for Japanese must refuse;
+// Then, with every host name unresolvable (so nothing can be downloaded):
+// - in one browser, Kitten TTS 2 Mini in Japanese (two texts) and German, Nano in English, Piper in
+//   French; and the Nano asked for Japanese must refuse (asked of the worker directly: through the
+//   speak path, saved settings with a language the model lacks are read as English, kitten2.js);
 // - the Japanese dictionary damaged three ways in the copy (a flipped byte, a truncated file,
-//   altered content gzipped again): Japanese must refuse, naming the file, and German must still
-//   speak;
+//   altered content gzipped again), each in a new browser: Japanese must refuse, naming the file,
+//   and German must still speak;
 // - with --english, instead: each English voice (Kokoro US and British, Piper US and British, Kitten
 //   TTS Nano 0.8, Kitten TTS 2 Nano and Mini) reads ENGLISH, each voice in a new browser, so its
-//   first sentence is a cold start (model from the cache, eSpeak NG loaded). Every clip's SHA-256,
-//   length and time to start playing go to <work>/clips/english-<build>.json, for comparing builds.
-// Each clip is the WAV the offscreen player plays, taken as it's made, and written to <work>/clips;
-// with --asr, Whisper (small, through Transformers.js) transcribes them.
+//   first sentence is a cold start (model from the cache, eSpeak NG loaded).
+// Every clip's SHA-256, length and time to start playing go to <work>/clips/<english|languages>-
+// <build>.json, for comparing builds.
+// Each clip is the WAV the offscreen player plays, taken as it's made, and written to <work>/clips
+// under its build's name; with --asr, Whisper (small, through Transformers.js) transcribes them.
 // Each session first checks that the Cache API can be written. On Windows, Chrome (116 and 155 alike)
 // can't write it when the profile's path is long: its cache files sit 133 characters below the
 // profile directory, and past Windows' 259-character limit writes fail ("Entry already exists", or
@@ -72,7 +74,7 @@ const REQUESTS = {
   de: mini('de', 'lena', 'Guten Tag! Das Wetter ist heute schön.'),
   en: say('kitten', { model: 'kitten-2-nano', language: 'en', weights: 'int4', voice: 'eleanor' }, 'Hello there, this is a short test.'),
   'piper-fr': say('piper', { voice: 'fr_FR-siwis-medium' }, "Bonjour ! Aujourd'hui il fait très beau."),
-  'nano-ja': say('kitten', { model: 'kitten-2-nano', language: 'ja', weights: 'int4', voice: 'x' }, 'こんにちは'),
+  'nano-ja': { ...say('kitten', { model: 'kitten-2-nano', language: 'ja', weights: 'int4', voice: 'x' }, 'こんにちは'), direct: true },
 };
 const LANGUAGE = { ja: 'ja', 'ja-short': 'ja', de: 'de', en: 'en', 'piper-fr': 'fr' };
 
@@ -157,7 +159,22 @@ async function session(label, names, { offline = true } = {}) {
       return null;
     }
     for (const [i, name] of names.entries()) {
-      const { engine, options, text } = REQUESTS[name];
+      const { engine, options, text, direct } = REQUESTS[name];
+      if (direct) {
+        const result = await page.evaluate(async ({ engine, options, text }) => {
+          const worker = new Worker(chrome.runtime.getURL('local-worker.js'), { type: 'module' });
+          const data = await new Promise((done) => {
+            worker.onerror = (e) => done({ error: `worker error: ${e.message}` });
+            worker.onmessage = ({ data }) => { if (data.type !== 'status') done(data); };
+            worker.postMessage({ id: 1, engine, text, options, wasmPaths: chrome.runtime.getURL('ort/') });
+          });
+          worker.terminate();
+          return data.error ? { error: data.error } : { seconds: data.samples.length / data.sampleRate };
+        }, { engine, options, text });
+        results[name] = result;
+        console.log(`  ${name} (worker directly): ${result.error ? `refused: ${result.error}` : `${result.seconds.toFixed(2)} s of audio`}`);
+        continue;
+      }
       const before = player ? await (await player).evaluate(() => globalThis.narroClips.length) : 0;
       const event = await page.evaluate(async ({ engine, options, text, seq }) => {
         await chrome.storage.local.set({ settings: { engine, [engine]: options, fallbacks: [] } });
@@ -208,7 +225,7 @@ async function session(label, names, { offline = true } = {}) {
       const result = { ms: event.ms, seconds: pcm.length / rate, rms: Math.sqrt(sum / pcm.length), sha256: createHash('sha256').update(bytes).digest('hex') };
       results[name] = result;
       console.log(`  ${name}: ${result.seconds.toFixed(2)} s of audio, RMS ${result.rms.toFixed(3)}, playing after ${result.ms} ms`);
-      const file = join(clips, `${label.replace(/[^\w.-]+/g, '_')}-${name}.wav`);
+      const file = join(clips, `${build}-${label.replace(/[^\w.-]+/g, '_')}-${name}.wav`);
       writeFileSync(file, bytes);
       heard.push({ file, name, pcm, rate });
       record.push({ session: label, name, engine, options, text, cold: i === 0, ...result, file: basename(file) });
@@ -256,8 +273,6 @@ if (english) {
     const results = await offlineSession(`english ${voice}`, names(voice));
     for (const name of names(voice)) spoke('english', results, name);
   }
-  writeFileSync(join(clips, `english-${build}.json`), JSON.stringify({ build, chrome: basename(resolve(chrome, '..', '..')), clips: record }, null, 1));
-  console.log(`record: ${join(clips, `english-${build}.json`)}`);
 } else {
   if (args.includes('--prime')) {
     const primed = await session('prime (online)', ['ja', 'de', 'en', 'piper-fr'], { offline: false });
@@ -289,6 +304,11 @@ if (english) {
   }
 }
 
+const recordFile = join(clips, `${english ? 'english' : 'languages'}-${build}.json`);
+const writeRecord = () => writeFileSync(recordFile, JSON.stringify({ build, chrome: basename(resolve(chrome, '..', '..')), clips: record }, null, 1));
+writeRecord();
+console.log(`record: ${recordFile}`);
+
 if (args.includes('--asr')) {
   const { pipeline } = await import('@huggingface/transformers');
   const whisper = await pipeline('automatic-speech-recognition', 'onnx-community/whisper-small', { dtype: 'q8' });
@@ -305,7 +325,7 @@ if (args.includes('--asr')) {
     const entry = record.find((r) => r.file === basename(clip.file));
     if (entry) entry.heard = text;
   }
-  if (english) writeFileSync(join(clips, `english-${build}.json`), JSON.stringify({ build, chrome: basename(resolve(chrome, '..', '..')), clips: record }, null, 1));
+  writeRecord();
 }
 
 console.log(failed ? 'Some checks failed.' : 'All checks passed.');
