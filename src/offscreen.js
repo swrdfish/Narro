@@ -2,6 +2,7 @@
 import { synthesize, cacheKey, cancelLocalSpeech, hideKey } from './engines.js';
 import { recognizeKindle, cancelKindle } from './kindle-ocr.js';
 import { LEVEL_BANDS, bandLevels, quietestTime } from './levels.js';
+import { errorCode, httpStatus } from './diagnostics.js';
 
 // Clips kept so going back (or reading on after a jump) replays them instead of synthesizing
 // again: a few pages' worth, and at most CACHE_BYTES of audio (in-browser voices make WAV, about
@@ -222,7 +223,7 @@ async function speak({ tabId, seq, text, prefetch = [], settings, startAt = 0, t
     clipLevels(blob).then((levels) => current === token && emit(tabId, seq, 'levels', { levels }), () => {});
     audio.playbackRate = rate;
     audio.onended = () => current === token && emit(tabId, seq, 'ended');
-    audio.onerror = () => current === token && emit(tabId, seq, 'error', { message: 'Audio playback failed.' });
+    audio.onerror = () => current === token && emit(tabId, seq, 'error', { message: 'Audio playback failed.', code: 'playback' });
     audio.ontimeupdate = () => {
       if (current !== token || !Number.isFinite(audio.duration)) return;
       // Lets the reader move the highlight through a clip that holds several sentences.
@@ -252,7 +253,9 @@ async function speak({ tabId, seq, text, prefetch = [], settings, startAt = 0, t
     showPosition();
     emit(tabId, seq, 'started');
   } catch (e) {
-    if (current === token) emit(tabId, seq, 'error', { message: hideKey(e.message, settings), detail: hideKey(e.detail, settings) });
+    // Only Narro's own facts about the error go with its message: its code, an HTTP status, a
+    // time-out (see diagnostics.js). The player shows the message; a report never includes it.
+    if (current === token) emit(tabId, seq, 'error', { message: hideKey(e.message, settings), detail: hideKey(e.detail, settings), code: errorCode(e), status: httpStatus(e.status), timedOut: e.timedOut === true });
   }
 }
 

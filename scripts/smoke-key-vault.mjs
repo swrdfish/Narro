@@ -5,14 +5,15 @@
 //   npm run build
 //   CHROME_FOR_TESTING=<path to Chrome for Testing> node scripts/smoke-key-vault.mjs [dist]
 //
-// Covers: Remember across a reload and a restart; Passphrase set, locked by a restart, unlocked from
-// the popup; a local server without a key reading while other keys are locked, and one with a key
+// Covers: Remember across a reload and a restart; Passphrase set, locked by a restart, reading refused
+// and the keys unlocked from the toolbar popup; a local server without a key reading while other keys are locked, and one with a key
 // refused; the idle lock (looking doesn't start it again, speaking and editing do, once due the keys
 // are refused, and with nothing open the alarm locks them: a real minute's wait); Lock now; reset with
 // its box; Until the browser closes, forgotten by a restart; and that no key or passphrase reaches
 // storage in the clear, a locked page, any console heard (each is checked to be heard), or a server
 // it wasn't meant for.
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -34,6 +35,12 @@ const SECRETS = [...Object.values(KEYS), PASS];
 
 const profileDir = mkdtempSync(join(tmpdir(), 'narro-key-vault-'));
 const server = await startMockServer();
+// An ordinary page for the toolbar popup to open over.
+const article = http.createServer((req, res) => {
+  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+  res.end('<!doctype html><html lang="en"><head><title>A synthetic page</title></head><body><p>A short synthetic page to read.</p></body></html>');
+}).listen(0, '127.0.0.1');
+await new Promise((done) => article.once('listening', done));
 const logs = [];
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const step = (text) => console.log(`- ${text}`);
@@ -43,7 +50,7 @@ const step = (text) => console.log(`- ${text}`);
 // The offscreen document has no URL yet when it's created, so a change of target is looked at too.
 const watched = new Map();
 function watch(target) {
-  const offscreen = target.url().includes('offscreen.html');
+  const offscreen = target.url().includes('offscreen.html') || target.url().endsWith('/popup.html');
   if (!['service_worker', 'page'].includes(target.type()) && !offscreen) return Promise.resolve(null);
   if (!watched.has(target)) {
     watched.set(target, (async () => {
@@ -53,7 +60,8 @@ function watch(target) {
           worker?.on('console', (message) => logs.push(`[worker] ${message.text()}`));
           return worker;
         }
-        const page = target.type() === 'page' ? await target.page() : await target.asPage();
+        // The toolbar popup is a page Puppeteer doesn't list as one: it's reached with asPage().
+        const page = (target.type() === 'page' ? await target.page() : null) ?? await target.asPage();
         page?.on('console', (message) => logs.push(`[${target.url()}] ${message.text()}`));
         page?.on('pageerror', (error) => logs.push(`[${target.url()}] ${error.message}`));
         return page;
@@ -85,12 +93,26 @@ async function start() {
   return { browser, id: new URL(worker.url()).host };
 }
 
-async function open({ browser, id }, popup = false) {
+// The settings page at API keys, once the key vault has answered and the engine in use is shown.
+async function open({ browser, id }) {
   const page = await browser.newPage();
-  await page.goto(`chrome-extension://${id}/options.html${popup ? '?popup' : ''}`);
-  await page.waitForFunction(() => !!document.querySelector('#key-storage').dataset.mode && !!document.querySelector('#engine').value);
-  await heard(page, popup ? 'popup' : 'settings page');
+  await page.goto(`chrome-extension://${id}/options.html#keys`);
+  await page.waitForFunction(() => !!document.querySelector('#key-storage').dataset.mode && !!document.querySelector('.card[aria-checked="true"]'));
+  await heard(page, 'settings page');
   return page;
+}
+
+// The toolbar popup (popup.html), opened from Narro's button over an ordinary page, as a person opens it.
+async function openPopup({ browser, id }) {
+  const tab = await browser.newPage();
+  await tab.goto(`http://127.0.0.1:${article.address().port}/`);
+  const extension = (await browser.extensions()).get(id);
+  const target = browser.waitForTarget((t) => t.url() === `chrome-extension://${id}/popup.html`, { timeout: 10000 });
+  await tab.triggerExtensionAction(extension);
+  const popup = await watch(await target);
+  await popup.waitForFunction(() => document.querySelector('#rate-out').textContent !== '');
+  await heard(popup, 'popup');
+  return { popup, tab };
 }
 
 const mode = (page) => page.$eval('#key-storage', (el) => el.dataset.mode);
@@ -213,27 +235,35 @@ try {
 
   await setSettings(page, { activeLocalProfile: keyed });
   before = speechRequests().length;
-  assert.deepEqual(await speak(page), { error: KEYS_LOCKED_MESSAGE });
+  assert.deepEqual(await speak(page), { error: KEYS_LOCKED_MESSAGE, code: 'locked' });
   await setSettings(page, { engine: 'openai' });
-  assert.deepEqual(await speak(page), { error: KEYS_LOCKED_MESSAGE });
+  assert.deepEqual(await speak(page), { error: KEYS_LOCKED_MESSAGE, code: 'locked' });
   await sleep(300);
   assert.equal(speechRequests().length, before, 'nothing sent');
   step('Locked: a server with a key, and a cloud voice, say the keys are locked');
 
-  const popup = await open(current, true);
-  await popup.waitForFunction(() => !document.querySelector('#key-storage').hidden);
+  const { popup, tab } = await openPopup(current);
+  const passphrase = '#unlock input[type=password]';
+  await popup.waitForFunction(() => !document.querySelector('#unlock').hidden && !document.querySelector('#unlock form').hidden);
   await assertNoSecretsLeaked(popup, { pageHtml: true });
-  await popup.type('#key-passphrase', 'not the passphrase');
-  await popup.$eval('#key-unlock', (form) => form.requestSubmit());
-  await popup.waitForFunction(() => document.querySelector('#key-unlock-error').textContent !== '', { timeout: 20000 });
-  assert.equal(await popup.$eval('#key-unlock-error', (el) => el.textContent), "That passphrase isn't right.");
-  await popup.$eval('#key-passphrase', (el) => { el.value = ''; });
-  await popup.type('#key-passphrase', PASS);
-  await popup.$eval('#key-unlock', (form) => form.requestSubmit());
-  await popup.waitForFunction(() => document.querySelector('#key-storage').hidden, { timeout: 20000 });
+  await popup.click('#read');
+  await popup.waitForFunction(() => document.querySelector('#status').textContent === 'Unlock your API keys to read with this voice.');
+  assert.equal(await popup.$eval(passphrase, (el) => el === document.activeElement), true, 'Read leads to the passphrase');
+  assert.equal(await popup.evaluate(async () => (await chrome.storage.session.get('readerState')).readerState ?? null), null, 'and nothing reads');
+  await popup.type(passphrase, 'not the passphrase');
+  await popup.$eval('#unlock form', (form) => form.requestSubmit());
+  await popup.waitForFunction(() => document.querySelector('#unlock .key-error').textContent !== '', { timeout: 20000 });
+  assert.equal(await popup.$eval('#unlock .key-error', (el) => el.textContent), "That passphrase isn't right.");
+  await popup.$eval(passphrase, (el) => { el.value = ''; });
+  await popup.type(passphrase, PASS);
+  await popup.$eval('#unlock form', (form) => form.requestSubmit());
+  await popup.waitForFunction(() => document.querySelector('#unlock form').hidden && document.querySelector('#status').textContent === 'Keys unlocked.', { timeout: 20000 });
+  assert.equal(await popup.evaluate(() => document.activeElement?.id), 'read', 'then back to Read');
+  await assertNoSecretsLeaked(popup, { pageHtml: true });
   await page.waitForFunction((key) => document.querySelector('#openai-key').value === key && !document.querySelector('#openai-key').disabled, {}, KEYS.openai);
-  await popup.close();
-  step('Popup: a wrong passphrase is refused; the right one unlocks, and the settings tab follows');
+  await popup.close().catch(() => {});
+  await tab.close();
+  step('Popup: Read asks for the passphrase; a wrong one is refused; the right one unlocks, and the settings tab follows');
 
   await setSettings(page, { engine: 'localServer' });
   await page.select('#key-idle', '1');
@@ -266,7 +296,7 @@ try {
     await chrome.storage.session.set({ secretDeadline: { ...secretDeadline, at: Date.now() + 1500 } });
   });
   await sleep(2500);
-  assert.deepEqual(await speak(page), { error: KEYS_LOCKED_MESSAGE }, 'locked from the deadline on');
+  assert.deepEqual(await speak(page), { error: KEYS_LOCKED_MESSAGE, code: 'locked' }, 'locked from the deadline on');
   await page.waitForFunction(() => document.querySelector('#key-lock').dataset.locked === 'true' && document.querySelector('#openai-key').disabled, { timeout: 10000 });
   assert.equal((await storage(page, 'session')).secretSession, undefined, 'and the unlocked key is gone');
   step('Idle lock: once due, keys are refused and the settings tab shows them locked');
@@ -360,6 +390,7 @@ try {
     await current?.browser.close();
   } finally {
     await server.close();
+    article.close();
     rmSync(profileDir, { recursive: true, force: true });
   }
 }

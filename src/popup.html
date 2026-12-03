@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Narro</title>
+  <link rel="stylesheet" href="ui.css">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <!-- The toolbar popup: a remote control for reading. Engines, keys, models of local servers and
+       everything set once live on the settings page (options.html). -->
+  <main class="popup">
+    <header class="popup-top">
+      <h1 class="wordmark"><img class="logo" src="icons/narro.svg" width="26" height="26" alt=""> Narro</h1>
+      <button type="button" class="icon-btn" id="settings" aria-label="All settings" title="All settings"></button>
+    </header>
+
+    <!-- Keys locked while the voice in use needs one (key-unlock.js). -->
+    <div id="unlock" hidden></div>
+
+    <!-- What went wrong, and the way out: access to ask for, a key to add, a page Chrome won't let Narro read. -->
+    <div class="banner error" id="notice" role="alert" hidden>
+      <span class="banner-icon" id="notice-icon"></span>
+      <div class="b-body">
+        <p id="notice-text"></p>
+        <div class="b-actions" id="notice-actions"></div>
+      </div>
+    </div>
+
+    <!-- The tab that's reading, from any tab (now-reading.js). -->
+    <div id="now" hidden></div>
+
+    <div class="read-actions" id="read-actions">
+      <button type="button" class="btn primary big" id="read"></button>
+      <p class="sel-note" id="selection-note" hidden></p>
+      <div class="row" id="read-row">
+        <button type="button" class="btn" id="read-page" hidden>Read whole page</button>
+        <button type="button" class="btn" id="pick" title="Click any sentence on the page to start there">Start from…</button>
+      </div>
+    </div>
+
+    <label class="field" id="server-field" hidden><span>Saved server</span><select id="server"></select></label>
+
+    <div class="setting-row">
+      <span class="label" id="voice-label">Voice</span>
+      <button type="button" class="voice-button" id="voice" aria-haspopup="dialog" aria-labelledby="voice-label voice-name" aria-describedby="voice-detail">
+        <span class="avatar" id="voice-icon"></span>
+        <span class="vb-text"><span class="vb-name" id="voice-name"></span><span class="vb-sub" id="voice-detail"></span></span>
+        <span class="vb-chevron" id="voice-chevron"></span>
+      </button>
+    </div>
+
+    <div class="setting-row">
+      <label class="label" for="rate">Speed</label>
+      <div class="speed">
+        <button type="button" class="icon-btn" id="slower" aria-label="Slower" title="Slower">−</button>
+        <input id="rate" type="range" min="0.5" max="3" step="0.1">
+        <button type="button" class="icon-btn" id="faster" aria-label="Faster" title="Faster">+</button>
+      </div>
+      <div class="chips" role="group" aria-label="Speed presets" id="presets">
+        <button type="button" class="chip" aria-pressed="false" data-preset="1">1×</button>
+        <button type="button" class="chip" aria-pressed="false" data-preset="1.2">1.2×</button>
+        <button type="button" class="chip" aria-pressed="false" data-preset="1.5">1.5×</button>
+        <button type="button" class="chip" aria-pressed="false" data-preset="2">2×</button>
+        <output class="rate-out" for="rate" id="rate-out"></output>
+      </div>
+    </div>
+
+    <p class="hint" id="reading-hint" hidden>Changes to voice or speed apply while it reads.</p>
+    <p class="hint status" id="status" role="status" aria-live="polite"></p>
+
+    <footer class="popup-foot">
+      <span class="hint" id="foot-hint"></span>
+      <button type="button" class="link" id="settings-link">All settings</button>
+    </footer>
+  </main>
+
+  <!-- The voice chooser (voice-picker.js). -->
+  <dialog id="voice-dialog" aria-labelledby="voice-dialog-title"></dialog>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

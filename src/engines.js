@@ -54,7 +54,7 @@ async function requestOnce(url, init, label, as, timeouts, signal) {
   };
   const timeoutError = () => Object.assign(
     new Error(`${label}: no response for ${Math.round(timeouts[phase] / 1000)} seconds. Press Play to try again.`),
-    { retryable: true, timedOut: true },
+    { retryable: true, timedOut: true, code: 'timeout' },
   );
   startTimer();
 
@@ -65,7 +65,7 @@ async function requestOnce(url, init, label, as, timeouts, signal) {
     } catch (e) {
       if (signal?.aborted) throw cancelled();
       if (timedOut) throw timeoutError();
-      throw Object.assign(new Error(`${label}: network error (${e.message}). Is the server reachable?`), { retryable: true });
+      throw Object.assign(new Error(`${label}: network error (${e.message}). Is the server reachable?`), { retryable: true, code: 'network' });
     }
 
     // Read the body in chunks, giving up if it stops arriving.
@@ -85,7 +85,7 @@ async function requestOnce(url, init, label, as, timeouts, signal) {
       } catch (e) {
         if (signal?.aborted) throw cancelled();
         if (timedOut) throw timeoutError();
-        throw Object.assign(new Error(`${label}: the connection dropped (${e.message}).`), { retryable: true });
+        throw Object.assign(new Error(`${label}: the connection dropped (${e.message}).`), { retryable: true, code: 'network' });
       }
       return new Blob(chunks, { type: res.headers.get('content-type') || '' });
     };
@@ -108,7 +108,11 @@ async function requestOnce(url, init, label, as, timeouts, signal) {
       const error = new Error(`${label} ${res.status}: ${(message || res.statusText).slice(0, 1000)}`);
       if (raw && raw.trim() !== message.trim()) error.detail = raw.slice(0, 4000);
       error.status = res.status;
-      error.retryable = [408, 429, 500, 502, 503, 504].includes(res.status) && !/quota/i.test(message);
+      // Out of credit: OpenAI answers 429 "insufficient_quota", ElevenLabs 401 "quota_exceeded". Only
+      // Narro's own code goes on to the player, never the server's words (see diagnostics.js).
+      const quota = /quota/i.test(message) || /quota/i.test(raw);
+      if (quota && [401, 402, 403, 429].includes(res.status)) error.code = 'quota';
+      error.retryable = [408, 429, 500, 502, 503, 504].includes(res.status) && !quota;
       const seconds = Number(res.headers.get('retry-after'));
       if (seconds > 0) error.retryAfter = RETRY_AFTER_WAITS.find((ms) => ms >= seconds * 1000) ?? RETRY_AFTER_WAITS.at(-1);
       throw error;
@@ -119,7 +123,7 @@ async function requestOnce(url, init, label, as, timeouts, signal) {
       try {
         return JSON.parse(await blob.text());
       } catch {
-        throw new Error(`${label}: the response wasn't valid JSON.`);
+        throw Object.assign(new Error(`${label}: the response wasn't valid JSON.`), { code: 'bad-response' });
       }
     }
     return blob;
@@ -144,7 +148,7 @@ export function serverMessage(json) {
 }
 
 function requireKey(key, label) {
-  if (!key) throw new Error(`${label}: add an API key in the extension settings.`);
+  if (!key) throw Object.assign(new Error(`${label}: add an API key in the extension settings.`), { code: 'missing-key' });
 }
 
 // The URL and request for an OpenAI-compatible /audio/speech endpoint.
@@ -194,7 +198,7 @@ export async function testSpeech(fields, { signal, onStage, timeouts = LOCAL_SER
   } catch (error) {
     if (signal?.aborted) throw Object.assign(new Error(`${label}: cancelled.`), { cancelled: true });
     const why = reach.aborted ? `no answer within ${REACH_TIMEOUT / 1000} seconds` : error.message;
-    throw new Error(`${label}: couldn't reach ${url.host} (${why}). Check the address, and that the server is running and can be reached from this computer.`);
+    throw Object.assign(new Error(`${label}: couldn't reach ${url.host} (${why}). Check the address, and that the server is running and can be reached from this computer.`), { code: 'network' });
   }
 
   onStage?.('speaking');
@@ -223,7 +227,7 @@ async function clientSecret(model, apiKey, label, onStatus) {
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
     body: JSON.stringify({ session: { type: 'realtime', model } }),
   }, label, { as: 'json', onStatus });
-  if (!json?.value) throw new Error(`${label}: the response had no temporary key.`);
+  if (!json?.value) throw Object.assign(new Error(`${label}: the response had no temporary key.`), { code: 'bad-response' });
   return json.value;
 }
 
@@ -247,7 +251,7 @@ function readAloud(token, { model, voice, instructions }, text, label) {
     try {
       socket = new WebSocket(`${OPENAI_API}/realtime?model=${encodeURIComponent(model)}`, ['realtime', `openai-insecure-api-key.${token}`]);
     } catch (e) {
-      reject(Object.assign(new Error(`${label}: couldn't open a Realtime connection (${e.message}).`), { retryable: true }));
+      reject(Object.assign(new Error(`${label}: couldn't open a Realtime connection (${e.message}).`), { retryable: true, code: 'network' }));
       return;
     }
     const chunks = [];
@@ -267,7 +271,7 @@ function readAloud(token, { model, voice, instructions }, text, label) {
       clearTimeout(timer);
       timer = setTimeout(() => finish(Object.assign(
         new Error(`${label}: no response for ${Math.round(CLOUD_TIMEOUTS[phase] / 1000)} seconds. Press Play to try again.`),
-        { retryable: true, timedOut: true },
+        { retryable: true, timedOut: true, code: 'timeout' },
       )), CLOUD_TIMEOUTS[phase]);
     };
     const send = (event) => socket.send(JSON.stringify(event));
@@ -305,17 +309,18 @@ function readAloud(token, { model, voice, instructions }, text, label) {
           bytes += chunk.length;
           phase = 'idle';
           startTimer();
-          if (bytes > MAX_REALTIME_BYTES) finish(new Error(`${label}: the model kept speaking far past the end of the text.`));
+          if (bytes > MAX_REALTIME_BYTES) finish(Object.assign(new Error(`${label}: the model kept speaking far past the end of the text.`), { code: 'bad-response' }));
           break;
         }
         case 'response.done':
           if (event.response?.status !== 'completed') finish(interrupted(event.response, label));
-          else if (!bytes) finish(new Error(`${label}: the model returned no audio.`));
+          else if (!bytes) finish(Object.assign(new Error(`${label}: the model returned no audio.`), { code: 'bad-response' }));
           else finish(null, concat(chunks, bytes));
           break;
         case 'error': {
           const error = new Error(`${label}: ${event.error?.message || 'the Realtime session failed.'}`);
           error.detail = JSON.stringify(event, null, 2).slice(0, 4000);
+          error.code = realtimeCode(event.error);
           // A refused temporary key is replaced on the retry, as is a rate limit waited out.
           if (event.error?.type === 'rate_limit_error' || /^ephemeral_token/.test(event.error?.code || '')) error.retryable = true;
           finish(error);
@@ -324,7 +329,7 @@ function readAloud(token, { model, voice, instructions }, text, label) {
       }
     });
     // A connection that fails to open reports an error and then closes; whichever arrives first ends this try.
-    const lost = (message) => Object.assign(new Error(message), { retryable: true });
+    const lost = (message) => Object.assign(new Error(message), { retryable: true, code: 'network' });
     socket.addEventListener('error', () => finish(lost(`${label}: couldn't connect to the Realtime API. Check the network and the API key.`)));
     socket.addEventListener('close', ({ code, reason }) => {
       if (!settled) finish(lost(`${label}: the connection dropped before the audio finished (code ${code}${reason ? `, ${reason}` : ''}).`));
@@ -337,7 +342,20 @@ function interrupted(response, label) {
   const reason = details.error?.message || details.reason || 'no reason given';
   const error = new Error(`${label}: the model stopped before it finished reading (${status || 'incomplete'}: ${reason}).`);
   error.detail = JSON.stringify(response, null, 2).slice(0, 4000);
+  error.code = 'bad-response';
   return error;
+}
+
+// Narro's code for a Realtime session's error event (see diagnostics.js), from the event's own
+// type and code: the player never sees the server's words, only what they mean.
+function realtimeCode(error) {
+  const { type = '', code = '' } = error || {};
+  if (/quota/.test(code)) return 'quota';
+  if (type === 'rate_limit_error') return 'rate-limit';
+  if (/api_key|auth/.test(code) || type === 'authentication_error') return 'key-rejected';
+  if (/^ephemeral_token/.test(code)) return 'key-rejected';
+  if (type === 'invalid_request_error') return 'bad-request';
+  return 'bad-response';
 }
 
 function base64ToBytes(base64) {
@@ -393,7 +411,7 @@ async function localSpeech(engine, options, text, { onStatus, signal, idleMinute
     { engine, text, options, wasmPaths: chrome.runtime.getURL('ort/') },
     { onStatus, signal, idleMinutes },
   );
-  if (data.error) throw new Error(data.error);
+  if (data.error) throw Object.assign(new Error(data.error), { code: 'local-voice' });
   return toWav(data.samples, data.sampleRate);
 }
 
@@ -483,7 +501,7 @@ export async function synthesize(settings, text, { onStatus, signal } = {}) {
         { as: 'json', onStatus },
       );
       const part = json.candidates?.[0]?.content?.parts?.find((p) => p.inlineData);
-      if (!part) throw new Error('Gemini returned no audio.');
+      if (!part) throw Object.assign(new Error('Gemini returned no audio.'), { code: 'bad-response' });
       const bytes = Uint8Array.from(atob(part.inlineData.data), (c) => c.charCodeAt(0));
       // The 3.8 models send a complete WAV file; the earlier ones sent bare PCM samples.
       if (String.fromCharCode(...bytes.subarray(0, 4)) === 'RIFF') return new Blob([bytes], { type: 'audio/wav' });
@@ -494,7 +512,12 @@ export async function synthesize(settings, text, { onStatus, signal } = {}) {
     case 'supertonic':
     case 'piper':
     case 'kitten':
-      return localSpeech(settings.engine, settings[settings.engine], text, { onStatus, signal, idleMinutes: settings.modelIdleMinutes });
+      return localSpeech(settings.engine, settings[settings.engine], text, { onStatus, signal, idleMinutes: settings.modelIdleMinutes })
+        .catch((error) => {
+          // The worker failing to load or run the model, whatever its words: the in-browser voice is at fault.
+          if (error instanceof Error && !error.cancelled && !error.code) error.code = 'local-voice';
+          throw error;
+        });
     default:
       throw new Error(`Unknown engine: ${settings.engine}`);
   }

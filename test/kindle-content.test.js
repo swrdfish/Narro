@@ -49,7 +49,12 @@ function fixture({ store = { settings: { engine: 'system' } } } = {}) {
     hidden = value;
     window.document.dispatchEvent(new window.Event('visibilitychange'));
   };
-  return { dom, window, page, messages, message, complete, store, setHidden };
+  return { dom, window, page, messages, message, complete, store, setHidden, listeners, finish: (result) => completeExtraction(result) };
+}
+
+// Finishes the page's recognition with these paragraphs of words.
+function completeWith(context, paragraphs) {
+  context.finish({ pages: [{ source: 'ocr', width: 800, height: 1000, paragraphs: paragraphs.map((words) => ({ words })) }] });
 }
 
 test('Kindle playback uses extracted text, overlay highlights and the existing speech engine', async () => {
@@ -448,6 +453,33 @@ test('on Kindle, reading resumes at the saved sentence on the reopened page', as
     context.complete(line('Boats', 'left.', 'Gulls', 'stayed.', 'Wind', 'rose.'));
     await flush();
     assert.equal(speaks(context).at(-1).text, 'Gulls stayed.');
+  } finally {
+    context.message({ type: 'control', action: 'stop' });
+    context.dom.window.close();
+  }
+});
+
+test("the position bar follows a Kindle page's paragraphs, and the popup can jump to one", async () => {
+  const context = fixture();
+  try {
+    context.message({ type: 'control', action: 'toggle' });
+    await flush();
+    // Kindle's paragraphs come from the layout: here a line that ends short closes the first one.
+    const word = (text, x, line) => ({ text, box: { x0: x, y0: 40 + line * 60, x1: x + 90, y1: 80 + line * 60 }, line });
+    const line = (texts, n) => texts.map((text, k) => word(text, 20 + k * 100, n));
+    completeWith(context, [
+      [...line(['Hello', 'there', 'my', 'friend.'], 0), ...line(['Goodbye.'], 1)],
+      [...line(['Second', 'part', 'of', 'it.'], 2)],
+    ]);
+    await flush();
+    const root = context.window.document.getElementById('ai-reader-host').shadowRoot;
+    assert.deepEqual([...root.querySelectorAll('.pseg')].map((p) => p.getAttribute('aria-label')), ['Paragraph 1 of 2', 'Paragraph 2 of 2']);
+    let reply;
+    for (const listener of context.listeners) listener({ type: 'control', action: 'seek-paragraph', paragraphIndex: 1 }, {}, (r) => { reply = r; });
+    await flush();
+    assert.equal(reply.ok, true);
+    assert.equal(context.messages.filter((m) => m.type === 'speak').at(-1).text, 'Second part of it.');
+    assert.equal(root.querySelector('.para').textContent, '¶ 2 / 2');
   } finally {
     context.message({ type: 'control', action: 'stop' });
     context.dom.window.close();

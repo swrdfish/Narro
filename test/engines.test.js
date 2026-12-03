@@ -440,3 +440,57 @@ test('an error that echoes the API key shows it blanked out', () => {
   assert.equal(hideKey('short a', { engine: 'openai', openai: { apiKey: 'a' } }), 'short a', 'too short to be a key');
   assert.equal(hideKey('no key', { engine: 'kokoro' }), 'no key');
 });
+// --- Error codes: Narro's own facts about a failure, for the player (see diagnostics.js) ----------
+
+test("errors carry Narro's code, the HTTP status and a time-out flag; never a code copied from the server", async (t) => {
+  fakeFetch(() => { throw new Error('should not be called'); });
+  await assert.rejects(synthesize(openrouter({ apiKey: '' }), 'Hello.'), (error) => error.code === 'missing-key');
+
+  fakeFetch(() => new Response(JSON.stringify({ error: { message: 'Incorrect API key provided', code: 'invalid_api_key' } }), { status: 401 }));
+  await assert.rejects(synthesize(openai, 'Hello.'), (error) => {
+    assert.equal(error.status, 401);
+    assert.equal(error.code, undefined, "the server's own code stays with its words");
+    return true;
+  });
+
+  // OpenAI's out-of-credit answer: a 429 that mustn't be retried like a rate limit.
+  fakeFetch(() => new Response(JSON.stringify({ error: { message: 'You exceeded your current quota.', code: 'insufficient_quota' } }), { status: 429 }));
+  await assert.rejects(withClock(t, () => synthesize(openai, 'Hello.')), (error) => {
+    assert.equal(error.status, 429);
+    assert.equal(error.code, 'quota');
+    return true;
+  });
+
+  // A rate limit that lasts: retried, then reported by its status.
+  fakeFetch(() => new Response(JSON.stringify({ error: { message: 'Rate limit reached' } }), { status: 429 }));
+  await assert.rejects(withClock(t, () => synthesize(openai, 'Hello.')), (error) => error.status === 429 && error.code === undefined);
+
+  fakeFetch(stall);
+  await assert.rejects(withClock(t, () => synthesize(openai, 'Hello.')), (error) => error.code === 'timeout' && error.timedOut === true);
+
+  fakeFetch(() => { throw new TypeError('Failed to fetch'); });
+  await assert.rejects(withClock(t, () => synthesize(openai, 'Hello.')), (error) => error.code === 'network');
+
+  fakeFetch(() => new Response(JSON.stringify({ detail: "Voice 'af_nobody' not found" }), { status: 400 }));
+  await assert.rejects(synthesize(localServer(), 'Hello.'), (error) => error.status === 400 && error.code === undefined);
+});
+
+test('OpenAI Realtime: the error event becomes one of Narro’s codes', async () => {
+  for (const [error, code] of [
+    [{ type: 'invalid_request_error', message: 'Unknown voice.' }, 'bad-request'],
+    [{ type: 'insufficient_quota', code: 'insufficient_quota', message: 'Out of credit.' }, 'quota'],
+    [{ type: 'invalid_request_error', code: 'invalid_api_key', message: 'Bad key.' }, 'key-rejected'],
+    [{ type: 'server_error', message: 'Oops.' }, 'bad-response'],
+  ]) {
+    keyFetch();
+    const ws = fakeWebSocket((socket) => socket.receive({ type: 'error', error }));
+    try {
+      await assert.rejects(synthesize(realtime(), 'Hello.'), (e) => {
+        assert.equal(e.code, code, JSON.stringify(error));
+        return true;
+      });
+    } finally {
+      ws.restore();
+    }
+  }
+});

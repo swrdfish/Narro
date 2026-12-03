@@ -1,67 +1,47 @@
+// The settings page, in a tab: a sidebar of sections (Voices, Reading, API keys, Shortcuts & help,
+// and any a feature adds in settings-sections.js). Voices shows the engines as cards saying what each
+// costs, whether it works offline and what it downloads, then the chosen engine's own settings.
+// The toolbar popup (popup.html) is the remote control; it changes the voice and speed too.
+//
+// The page keeps a copy of the settings, saves it a moment after each edit, and follows changes made
+// anywhere else (the popup, the player, another settings tab). API keys are kept by secrets.js.
+
 import {
-  getSettings, saveSettings, originsFor, PENDING_ENGINE_KEY, DEFAULT_SETTINGS, openaiVoicesFor, isRealtimeModel, isShutDown, bringUpToDate, GEMINI_VOICES, KITTEN_VOICES, KOKORO_VOICES, SUPERTONIC_VOICES, SUPERTONIC_LANGUAGES,
+  getSettings, getSettingsForOptions, originsFor, isRealtimeModel, bringUpToDate, SUPERTONIC_LANGUAGES, updateSettings,
 } from './settings.js';
 import { PAGE_SHORTCUTS, shortcutKeys } from './shortcuts.js';
 import { enhanceSelects } from './select.js';
-import { costText } from './cost.js';
-import { watchForNewDay } from './new-day.js';
-import { parseVoiceList, voiceChoices, voiceNamesFrom, modelIdsFrom } from './local-server.js';
 import { testSpeech, hideKey } from './engines.js';
+import { watchForNewDay } from './new-day.js';
+import { parseVoiceList } from './local-server.js';
 import {
-  syncProfiles, updateActiveProfile, switchProfile, addProfile, deleteProfile, renameProfile, profileLabel, activeProfile,
+  updateActiveProfile, switchProfile, addProfile, deleteProfile, renameProfile, profileLabel, activeProfile,
 } from './local-profiles.js';
 import { setUpKeyStorage } from './key-storage.js';
 import { keyVaultAdapter } from './key-vault-adapter.js';
 import { secrets, secretIdFor, profileSecretId, withoutSecrets, ENGINE_SECRET_IDS } from './secrets.js';
 import { modelIdleMinutes, modelIdleOptions } from './model-idle.js';
+import { setUpNowReading } from './now-reading.js';
+import {
+  ENGINE_ORDER, ENGINE_FILTERS, ENGINE_NAMES, CLOUD_ENGINES, IN_BROWSER_ENGINES, engineFacts, deviceFor,
+} from './engine-info.js';
+import {
+  voiceChoices, modelChoices, chooseModel, savedVoice, savedModel,
+  loadElevenLabsVoices, loadOpenRouterModels, loadSystemVoices, loadLocalServerLists,
+} from './voice-lists.js';
+import { requestEngineAccess, chooseEngine as chooseWithAccess, serviceName } from './engine-access.js';
+import { orderSections, sectionFromHash, OPEN_SECTION_KEY } from './settings-sections.js';
+import { icon, addRevealButtons, fillChoices, updateRangeFill, rateText } from './ui.js';
 
-const $ = (sel) => document.querySelector(sel);
+const $ = (selector) => document.querySelector(selector);
+const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 let settings;
-let keyStorage = null; // the "Keep API keys" controls (key-storage.js)
-// The toolbar popup shows the everyday choices; the full settings page also sets up servers.
-const isPopup = location.search.includes('popup');
-
-const ENGINE_SERVICES = {
-  openai: 'OpenAI',
-  elevenlabs: 'ElevenLabs',
-  gemini: 'Google Gemini',
-  openrouter: 'OpenRouter',
-  localServer: 'your local server',
-};
-const CLOUD_ENGINES = new Set(['openai', 'elevenlabs', 'gemini', 'openrouter']);
-// The voices that run in the browser and keep a model in memory (see model-idle.js).
-const IN_BROWSER_ENGINES = new Set(['kokoro', 'supertonic', 'piper', 'kitten']);
-
-// What Chrome's access prompt is for, in words: a local server is named by its address.
-function serviceName(engine) {
-  if (engine !== 'localServer') return ENGINE_SERVICES[engine];
-  try {
-    return new URL(settings.localServer.baseUrl).host;
-  } catch {
-    return ENGINE_SERVICES.localServer;
-  }
-}
-
-async function ensureEngineAccess(engine) {
-  const origins = originsFor(settings, engine);
-  if (!origins) return true; // nothing to ask for; an unusable server address fails when it's used
-  if (await chrome.permissions.contains({ origins }).catch(() => false)) return true;
-  // Chrome closes the popup while it asks, so this page may not see the answer: save what's been
-  // edited, and leave the choice for the background to apply once access is granted.
-  persistNow();
-  chrome.storage.session.set({ [PENDING_ENGINE_KEY]: engine });
-  let granted = false;
-  try {
-    granted = await chrome.permissions.request({ origins });
-  } catch (error) {
-    setStatus(`Chrome couldn't ask for access to ${serviceName(engine)} (${error.message}).`, true);
-    return false;
-  } finally {
-    chrome.storage.session.remove(PENDING_ENGINE_KEY);
-  }
-  if (!granted) setStatus(`Narro needs access to ${serviceName(engine)} to use this voice.`, true);
-  return granted;
-}
+// What the voice lists are made from: models.json, and the lists a provider or the browser gives.
+const sources = { models: {}, live: {} };
+let webGpu = false;
+// The day the page shows prices and models for; it follows the date while the page is open.
+let today = new Date();
+let newDay = null; // watchForNewDay's check and stop
 
 const getPath = (obj, path) => path.split('.').reduce((o, k) => o?.[k], obj);
 function setPath(obj, path, value) {
@@ -70,41 +50,459 @@ function setPath(obj, path, value) {
   keys.reduce((o, k) => o[k], obj)[last] = value;
 }
 
-function fillSelect(select, options, current) {
-  select.replaceChildren(...Object.entries(options).map(([value, label]) => new Option(label, value)));
-  if (current && !(current in options)) select.add(new Option(current, current), 0);
-  select.value = current;
+function setStatus(text, isError = false) {
+  $('#status').textContent = text;
+  $('#status').classList.toggle('error', isError);
 }
 
-const EYE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
-const EYE_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.1M6.6 6.6A17.4 17.4 0 0 0 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
+// --- Sections: a tab each, shown one at a time. options.html#keys opens API keys. ---
 
-// Adds a show/hide button inside each API key and passphrase field.
-function addRevealButtons() {
-  for (const input of document.querySelectorAll('.secret input')) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'reveal';
-    const secret = input.dataset.secretName || 'API key';
-    const render = () => {
-      const shown = input.type === 'text';
-      button.innerHTML = shown ? EYE_OFF : EYE;
-      button.setAttribute('aria-label', shown ? `Hide ${secret}` : `Show ${secret}`);
-      button.setAttribute('aria-pressed', String(shown));
-      button.title = button.getAttribute('aria-label');
-    };
-    button.addEventListener('click', () => {
-      input.type = input.type === 'password' ? 'text' : 'password';
-      render();
-    });
-    // Hidden again on request: a passphrase once cleared, or a key as the keys lock.
-    input.addEventListener('conceal', () => {
-      input.type = 'password';
-      render();
-    });
-    render();
-    input.after(button);
+const sections = orderSections();
+const mounted = new Set();
+
+function buildTabs() {
+  const list = $('#tabs');
+  for (const section of sections) {
+    let panel = document.getElementById(`section-${section.id}`);
+    if (!panel) {
+      // A section a feature adds (settings-sections.js): its panel is drawn the first time it's shown.
+      panel = document.createElement('section');
+      panel.className = 'panel';
+      panel.id = `section-${section.id}`;
+      panel.setAttribute('role', 'tabpanel');
+      panel.setAttribute('aria-labelledby', `tab-${section.id}`);
+      panel.hidden = true;
+      $('#status').before(panel);
+    }
+    const tab = document.createElement('button');
+    tab.type = 'button';
+    tab.id = `tab-${section.id}`;
+    tab.setAttribute('role', 'tab');
+    tab.setAttribute('aria-controls', panel.id);
+    tab.dataset.section = section.id;
+    let picture = '';
+    try {
+      picture = icon(section.icon);
+    } catch {} // an unknown icon name: the tab has just its name
+    tab.innerHTML = `${picture}<span class="tab-label"></span><span class="badge" hidden></span>`;
+    tab.querySelector('.tab-label').textContent = section.label;
+    tab.addEventListener('click', () => showSection(section.id));
+    list.append(tab);
   }
+  // One tab stop; the arrow keys (either direction, as the tabs run across a narrow window), Home and
+  // End move between the tabs and show each.
+  list.addEventListener('keydown', (event) => {
+    const tabs = $$('[role=tab]', list);
+    const k = tabs.indexOf(document.activeElement);
+    if (k < 0) return;
+    const to = {
+      ArrowDown: k + 1, ArrowRight: k + 1, ArrowUp: k - 1, ArrowLeft: k - 1, Home: 0, End: tabs.length - 1,
+    }[event.key];
+    if (to === undefined) return;
+    event.preventDefault();
+    const tab = tabs[(to + tabs.length) % tabs.length];
+    showSection(tab.dataset.section);
+    tab.focus();
+  });
+}
+
+function showSection(id, { updateHash = true } = {}) {
+  const section = sections.find((s) => s.id === id) ?? sections[0];
+  for (const other of sections) {
+    const selected = other === section;
+    const tab = document.getElementById(`tab-${other.id}`);
+    tab.setAttribute('aria-selected', String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+    document.getElementById(`section-${other.id}`).hidden = !selected;
+  }
+  if (section.mount && !mounted.has(section.id)) {
+    mounted.add(section.id);
+    try {
+      section.mount(document.getElementById(`section-${section.id}`), { getSettings, updateSettings, setStatus });
+    } catch (error) {
+      setStatus(`Couldn't show ${section.label}: ${error.message}`, true);
+    }
+  }
+  if (updateHash && location.hash !== `#${section.id}`) history.replaceState(null, '', `#${section.id}`);
+}
+
+// The popup asks for a section (OPEN_SECTION_KEY) before it opens this page, which may be open already.
+async function followSectionRequests() {
+  const take = (id) => {
+    if (typeof id !== 'string' || !sections.some((s) => s.id === id)) return;
+    showSection(id);
+    document.getElementById(`tab-${id}`).focus();
+    chrome.storage.session.remove(OPEN_SECTION_KEY).catch(() => {});
+  };
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'session' && changes[OPEN_SECTION_KEY]?.newValue) take(changes[OPEN_SECTION_KEY].newValue);
+  });
+  const items = await chrome.storage.session.get(OPEN_SECTION_KEY).catch(() => ({}));
+  take(items?.[OPEN_SECTION_KEY]);
+}
+
+// --- Engine cards: a radio group. The arrow keys only move between the cards; Space, Enter or a
+// click chooses one, which may need Chrome to ask for access, so it's never done by just looking. ---
+
+const cards = new Map(); // engine → its card
+let engineFilter = 'all';
+let latestChoice = 0; // each card choice is numbered: only the latest one's answer is shown
+let waitingCard = null; // the card whose access Chrome hasn't answered for yet
+
+function setEngineStatus(text, isError = false) {
+  $('#engine-status').textContent = text;
+  $('#engine-status').classList.toggle('error', isError);
+}
+
+function buildCards() {
+  const group = $('#engine-cards');
+  for (const engine of ENGINE_ORDER) {
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.dataset.engine = engine;
+    card.setAttribute('role', 'radio');
+    card.setAttribute('aria-checked', 'false');
+    card.setAttribute('aria-labelledby', `card-${engine}-name`);
+    card.setAttribute('aria-describedby', `card-${engine}-kind card-${engine}-facts`);
+    card.tabIndex = -1;
+    card.innerHTML = `
+      <span class="card-head">
+        <span class="avatar"></span>
+        <span class="card-title"><span class="card-name" id="card-${engine}-name"></span><span class="card-kind" id="card-${engine}-kind"></span></span>
+        <span class="tick">${icon('check')}</span>
+      </span>
+      <dl class="facts" id="card-${engine}-facts">
+        <div><dt>${icon('coin')}<span class="sr-only">Cost</span></dt><dd class="f-price"></dd></div>
+        <div><dt>${icon('offline')}<span class="sr-only">Offline</span></dt><dd class="f-offline"></dd></div>
+        <div><dt>${icon('download')}<span class="sr-only">Download</span></dt><dd class="f-download"></dd></div>
+      </dl>`;
+    card.addEventListener('click', () => chooseEngine(engine));
+    group.append(card);
+    cards.set(engine, card);
+  }
+  group.addEventListener('keydown', (event) => {
+    const shown = [...cards.values()].filter((card) => !card.hidden);
+    const k = shown.indexOf(document.activeElement);
+    if (k < 0) return;
+    if (event.key === ' ' || event.key === 'Enter') {
+      event.preventDefault();
+      chooseEngine(shown[k].dataset.engine);
+      return;
+    }
+    const to = {
+      ArrowDown: k + 1, ArrowRight: k + 1, ArrowUp: k - 1, ArrowLeft: k - 1, Home: 0, End: shown.length - 1,
+    }[event.key];
+    if (to === undefined) return;
+    event.preventDefault();
+    const card = shown[(to + shown.length) % shown.length];
+    for (const other of cards.values()) other.tabIndex = other === card ? 0 : -1;
+    card.focus();
+  });
+
+  const filters = $('#engine-filter');
+  for (const [id, label] of ENGINE_FILTERS) {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'chip';
+    chip.textContent = label;
+    chip.dataset.filter = id;
+    chip.setAttribute('aria-pressed', String(id === engineFilter));
+    chip.addEventListener('click', () => {
+      engineFilter = id;
+      for (const other of $$('.chip', filters)) other.setAttribute('aria-pressed', String(other === chip));
+      renderCards();
+      const shown = [...cards.values()].filter((card) => !card.hidden).length;
+      const hidden = cards.get(settings.engine).hidden ? ` ${ENGINE_NAMES[settings.engine]}, in use now, isn't one of them.` : '';
+      setEngineStatus(`${shown} engine${shown === 1 ? '' : 's'} shown.${hidden}`);
+    });
+    filters.append(chip);
+  }
+}
+
+// A fact with the lines that explain it underneath.
+function fact(dd, text, notes = []) {
+  const lines = notes.map((note) => {
+    const line = document.createElement('span');
+    line.className = 'later';
+    line.textContent = note;
+    return line;
+  });
+  dd.replaceChildren(text, ...lines);
+}
+
+function renderCards() {
+  const test = ENGINE_FILTERS.find(([id]) => id === engineFilter)?.[2] ?? (() => true);
+  for (const [engine, card] of cards) {
+    const facts = engineFacts(engine, { models: sources.models, settings, webGpu, today });
+    card.querySelector('.avatar').innerHTML = icon(facts.icon);
+    card.querySelector('.card-name').textContent = facts.name;
+    card.querySelector('.card-kind').textContent = facts.kind;
+    const price = card.querySelector('.f-price');
+    fact(price, facts.price, facts.priceNotes);
+    price.dataset.cost = facts.cost;
+    fact(card.querySelector('.f-offline'), facts.offline);
+    fact(card.querySelector('.f-download'), facts.download, facts.downloadNotes);
+    card.setAttribute('aria-checked', String(engine === settings.engine));
+    card.hidden = !test(facts);
+  }
+  // The tab stop: the card with the focus, else the engine in use, else the first card shown.
+  const shown = [...cards.values()].filter((card) => !card.hidden);
+  const stop = shown.find((card) => card === document.activeElement) ?? shown.find((card) => card.dataset.engine === settings.engine) ?? shown[0];
+  for (const card of cards.values()) card.tabIndex = card === stop ? 0 : -1;
+}
+
+// Choosing a card (the one in use too) goes through engine-choice.js, which saves the engine itself,
+// now or once Chrome grants access. The page then shows the engine as saved, never saving it: a
+// choice made meanwhile elsewhere (or on another card here) is the one shown.
+async function chooseEngine(next) {
+  if (!cards.has(next)) return;
+  const ticket = ++latestChoice;
+  // A card still waiting for Chrome's answer stops looking busy: this choice replaces it, and
+  // engine-choice.js won't apply the older one if access is granted later.
+  waitingCard?.removeAttribute('aria-busy');
+  const card = cards.get(next);
+  card.setAttribute('aria-busy', 'true');
+  waitingCard = card;
+  const inUse = next === settings.engine;
+  let answer;
+  try {
+    answer = await chooseWithAccess(settings, next, {
+      beforeAsk: () => {
+        if (ticket === latestChoice) setEngineStatus(`Chrome is asking for access to ${serviceName(settings, next)}.`);
+        return persistNow();
+      },
+    });
+  } catch (error) {
+    answer = { status: 'failed', message: `Couldn't choose ${ENGINE_NAMES[next]} (${error.message}).` };
+  } finally {
+    if (ticket === latestChoice) {
+      card.removeAttribute('aria-busy');
+      waitingCard = null;
+    }
+  }
+  await showSavedEngine();
+  if (ticket !== latestChoice) return; // another card was chosen meanwhile, and says so
+  const name = ENGINE_NAMES[next];
+  if (answer.status === 'superseded') {
+    setEngineStatus(`${ENGINE_NAMES[settings.engine] ?? settings.engine} is the voice engine in use.`);
+  } else if (answer.status !== 'chosen') {
+    setEngineStatus(answer.message, true); // the engine in use stays chosen
+  } else if (inUse) {
+    setEngineStatus(`${name} is the voice engine in use.`);
+  } else {
+    setEngineStatus(`${name} chosen.${keyHint(next)}`);
+  }
+}
+
+// What a cloud engine just chosen still needs before it can read: its key entered, or the keys
+// unlocked (a locked key reads as empty, so whether one is saved comes from the key vault).
+function keyHint(engine) {
+  if (!CLOUD_ENGINES.has(engine) || settings[engine].apiKey) return '';
+  const name = ENGINE_NAMES[engine];
+  if (!keyStatus?.locked && keysBlocked !== 'locked') return ` Enter your ${name} API key below to read with it.`;
+  return keyStatus?.savedIds && !keyStatus.savedIds.includes(engine)
+    ? ` Unlock your keys under API keys, then enter your ${name} API key below.`
+    : ' Unlock your keys under API keys to read with it.';
+}
+
+// The engine as saved, shown (and its settings) if the page shows another.
+async function showSavedEngine() {
+  const { engine } = await getSettings();
+  if (engine === settings.engine) return renderCards();
+  settings.engine = engine;
+  showEngine();
+}
+
+// The settings of the engine in use, under the cards.
+function showEngine() {
+  const engine = settings.engine;
+  for (const el of $$('.engine')) el.classList.toggle('active', el.dataset.engine === engine);
+  $('#engine-settings-title').textContent = ENGINE_NAMES[engine] ?? engine;
+  $('#cloud-disclosure').hidden = !CLOUD_ENGINES.has(engine);
+  $('#model-idle').hidden = !IN_BROWSER_ENGINES.has(engine);
+  renderCards();
+  loadLiveLists();
+}
+
+// --- Voice and model lists (voice-lists.js, shared with the popup's voice chooser) ---
+
+const VOICE_SELECTS = {
+  openai: '#openai-voices', elevenlabs: '#elevenlabs-voices', gemini: '#gemini-voices', openrouter: '#openrouter-voices',
+  kokoro: '#kokoro-voices', supertonic: '#supertonic-voices', piper: '#piper-voices', kitten: '#kitten-voices',
+  localServer: '#local-voices', system: '#system-voices',
+};
+const MODEL_SELECTS = { openai: '#openai-models', elevenlabs: '#elevenlabs-models', gemini: '#gemini-models', openrouter: '#openrouter-models' };
+
+function fillVoices(engine) {
+  const choices = voiceChoices(engine, settings, sources);
+  // A local server with no voice chosen yet takes the first it offers.
+  if (engine === 'localServer' && !settings.localServer.voice && choices.length) {
+    settings.localServer.voice = choices[0].value;
+    scheduleSave();
+  }
+  if (engine === 'localServer' && !choices.length) $(VOICE_SELECTS.localServer).replaceChildren();
+  else fillChoices($(VOICE_SELECTS[engine]), choices, savedVoice(settings, engine));
+  if (engine === 'localServer') {
+    const listed = parseVoiceList(settings.localServer.voices).length > 0 || (sources.live.localServer?.length ?? 0) > 0;
+    $('#local-voices-hint').hidden = listed;
+    $('#local-voices-hint').textContent = "Type your server's voice names in the Voices field above, or test the server to list the voices it reports.";
+  }
+}
+
+function fillModels(engine) {
+  fillChoices($(MODEL_SELECTS[engine]), modelChoices(engine, settings, { ...sources, today }) ?? [], savedModel(settings, engine));
+}
+
+function fillAllChoices() {
+  for (const engine of Object.keys(MODEL_SELECTS)) fillModels(engine);
+  for (const engine of Object.keys(VOICE_SELECTS)) fillVoices(engine);
+  fillChoices($('#supertonic-languages'), Object.entries(SUPERTONIC_LANGUAGES).map(([value, label]) => ({ value, label })), settings.supertonic.language);
+}
+
+// What depends on the date (the models still offered, the prices in force), for `day`: when the page
+// opens, and again each time the date changes while it's open. A saved model that has shut down by
+// then moves on first, as it does in getSettings, so it's never offered or saved again, and the
+// change is handled as if chosen here. Other settings, and edits not yet saved, are kept.
+function followDate(day) {
+  today = day;
+  const before = canonical(settings);
+  bringUpToDate(settings, today);
+  const moved = canonical(settings) !== before;
+  for (const engine of Object.keys(MODEL_SELECTS)) fillModels(engine);
+  renderCards();
+  if (moved) {
+    fillVoices('openai'); // the voice follows a model that moved
+    updateStyleField();
+    scheduleSave();
+  }
+}
+
+// Style instructions apply to the gpt-realtime models and to gpt-4o-mini-tts.
+function updateStyleField() {
+  const { model } = settings.openai;
+  $('#openai-style').hidden = !(isRealtimeModel(model) || /gpt-4o/.test(model));
+}
+
+let liveErrorShown = false; // only clear the status line if a list set it
+let localLookup = null; // the AbortController of the local server lookup in progress
+
+// The lists that come from a provider or the browser, for the engine in use.
+async function loadLiveLists() {
+  const engine = settings.engine;
+  try {
+    if (engine === 'elevenlabs' && settings.elevenlabs.apiKey) {
+      sources.live.elevenlabs = await loadElevenLabsVoices(settings.elevenlabs.apiKey);
+      fillVoices('elevenlabs');
+    } else if (engine === 'openrouter') {
+      sources.live.openrouter = await loadOpenRouterModels();
+      fillModels('openrouter');
+      // Keep the voice if the model has it; otherwise use the model's first voice.
+      const voice = settings.openrouter.voice;
+      chooseModel(settings, 'openrouter', settings.openrouter.model, sources);
+      fillVoices('openrouter');
+      if (settings.openrouter.voice !== voice) scheduleSave();
+    } else if (engine === 'system') {
+      sources.live.system = await loadSystemVoices();
+      fillVoices('system');
+    } else if (engine === 'localServer') {
+      await lookUpLocalServer();
+    }
+    if (liveErrorShown) setStatus('');
+    liveErrorShown = false;
+  } catch (error) {
+    setStatus(`Couldn't load voices: ${error.message}`, true);
+    liveErrorShown = true;
+  }
+}
+
+// Asks the local server for its voices and models. Servers that don't list them leave the lists empty.
+async function lookUpLocalServer() {
+  localLookup?.abort();
+  const lookup = new AbortController();
+  localLookup = lookup;
+  const { voices, models } = await loadLocalServerLists(settings.localServer, { signal: lookup.signal });
+  if (localLookup !== lookup) return; // a later lookup (another address or key) replaced this one
+  localLookup = null;
+  sources.live.localServer = voices;
+  fillVoices('localServer');
+  $('#local-models').replaceChildren(...models.map((id) => new Option(id, id)));
+}
+
+// --- Download size and memory of the in-browser models (models.json "local") ---
+
+function fillSpecs(list, rows) {
+  list.replaceChildren(...rows.map(([term, value]) => {
+    const row = document.createElement('div');
+    const dt = document.createElement('dt');
+    const dd = document.createElement('dd');
+    dt.textContent = term;
+    dd.textContent = value;
+    row.append(dt, dd);
+    return row;
+  }));
+}
+
+const PEAK = 'at its peak while reading, for all of Narro';
+const capitalised = (text) => `${text[0].toUpperCase()}${text.slice(1)}`;
+
+function renderLocalSpecs() {
+  const local = sources.models.local || {};
+  for (const engine of ['kokoro', 'supertonic']) {
+    const device = deviceFor(settings, engine, webGpu);
+    const size = local[engine]?.[device];
+    if (!size) continue;
+    const where = device === 'webgpu' ? 'WebGPU' : 'CPU';
+    const auto = settings[engine].device === 'auto' ? ` (Auto uses ${where} on this computer)` : '';
+    fillSpecs($(`#${engine}-specs`), [
+      ['Download', `${size.downloadMB} MB, the ${where} model${auto}`],
+      ['Memory', `About ${size.memoryMB} MB ${PEAK}`],
+      ['Model', `${capitalised(local[engine].parameters)} parameters`],
+    ]);
+  }
+  const kitten = local.kitten;
+  if (kitten?.downloadMB) {
+    fillSpecs($('#kitten-specs'), [
+      ['Download', `${kitten.downloadMB} MB, all 8 voices`],
+      ['Memory', `About ${kitten.memoryMB} MB ${PEAK}`],
+      ['Model', `${capitalised(kitten.parameters)} parameters`],
+    ]);
+  }
+  const voice = local.piper?.[settings.piper.voice];
+  fillSpecs($('#piper-specs'), voice ? [
+    ['Download', `${voice.downloadMB} MB for this voice`],
+    ['Memory', `About ${voice.memoryMB} MB ${PEAK}`],
+  ] : []);
+}
+
+// Auto runs Kokoro and Supertonic on WebGPU when the browser offers an adapter, as the voice worker
+// decides (local-worker.js useWebGpu), so the sizes shown are the ones that will download.
+async function detectWebGpu() {
+  const timeout = new Promise((resolve) => setTimeout(resolve, 1000, null));
+  webGpu = 'gpu' in navigator && !!(await Promise.race([navigator.gpu.requestAdapter().catch(() => null), timeout]));
+}
+
+async function loadModels() {
+  try {
+    const res = await fetch(chrome.runtime.getURL('models.json'));
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } catch (error) {
+    setStatus(`Couldn't load models.json: ${error.message}`, true);
+    return {};
+  }
+}
+
+// --- When an in-browser voice unloads its model ---
+
+// A saved wait that isn't one of the choices stays shown, so it's never changed unasked.
+function fillModelIdle() {
+  const select = $('#model-idle-minutes');
+  const minutes = modelIdleMinutes(settings.modelIdleMinutes);
+  const choices = modelIdleOptions(minutes);
+  if (select.options.length !== choices.length || choices.some(([value], i) => select.options[i].value !== String(value))) {
+    select.replaceChildren(...choices.map(([value, text]) => new Option(text, String(value))));
+  }
+  select.value = String(minutes);
 }
 
 // --- API keys: kept by secrets.js, not in the saved settings ---
@@ -122,11 +520,13 @@ const keyIdFor = (path) => (path === 'localServer.apiKey' ? secretIdFor(settings
 let keyStatus = null; // what the key vault last reported (key-storage.js), or null
 let keysBlocked = ''; // 'locked', or why the keys can't be read, or '' when they were read
 let keyReads = 0; // the latest read of the keys
-const keyEdits = new Map(); // secret id -> { value, timer }: typed here, not yet sent
-const keyWrites = new Map(); // secret id -> the save on its way
+let keyProblemShown = false; // whether the status line says why the keys couldn't be read
+const keyEdits = new Map(); // secret id → { value, timer }: typed here, not yet sent
+const keyWrites = new Map(); // secret id → the save on its way
 
 // Whether the key under `id` is being edited here, so a read mustn't replace what the field shows.
 const editing = (id) => keyEdits.has(id) || keyWrites.has(id);
+const keyInputs = () => $$('.secret input[data-key]');
 
 async function loadKeys() {
   const read = ++keyReads;
@@ -148,7 +548,12 @@ async function loadKeys() {
   }
   refreshKeyInputs();
   showKeyState();
-  if (blocked && blocked !== 'locked') setStatus(blocked, true);
+  // Locked keys are explained under API keys and in each key field; any other reason goes here, and
+  // is cleared once the keys can be read again.
+  const problem = blocked === 'locked' ? '' : blocked;
+  if (problem) setStatus(problem, true);
+  else if (keyProblemShown) setStatus('');
+  keyProblemShown = !!problem;
 }
 
 // The key fields, from the page's settings, except one being edited.
@@ -170,7 +575,7 @@ function showKeyState() {
     if (locked) input.dispatchEvent(new Event('conceal')); // hide a key that was shown
     input.disabled = locked || !!problem;
     if (reveal) reveal.disabled = input.disabled;
-    input.placeholder = locked ? 'Locked. Unlock your keys below.' : input.dataset.placeholder;
+    input.placeholder = locked ? 'Locked. Unlock your keys under API keys.' : input.dataset.placeholder;
     input.title = problem;
   }
 }
@@ -222,295 +627,83 @@ function keepKeys(from, to) {
   to.localServer.apiKey = sameServer ? from.localServer?.apiKey ?? '' : '';
 }
 
-// --- Now reading: pause/resume or stop whichever tab is reading ---
-
-const PLAY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
-const PAUSE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
-const STATUS_LABELS = { playing: 'Reading', loading: 'Starting…', paused: 'Paused' };
-
-function renderNowReading(state) {
-  $('#now-reading').hidden = !state;
-  if (!state) return;
-  $('#now-status').textContent = STATUS_LABELS[state.status] || '';
-  $('#now-status').dataset.status = state.status;
-  $('#now-page').textContent = state.title || 'Untitled page';
-  const paused = state.status === 'paused';
-  $('#now-toggle').innerHTML = paused ? PLAY_ICON : PAUSE_ICON;
-  $('#now-toggle').setAttribute('aria-label', paused ? 'Resume reading' : 'Pause reading');
-  $('#now-toggle').title = $('#now-toggle').getAttribute('aria-label');
-}
-
-async function setUpNowReading() {
-  const key = 'readerState';
-  renderNowReading((await chrome.storage.session.get(key))[key]);
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'session' && key in changes) renderNowReading(changes[key].newValue);
-  });
-  const control = (action) => chrome.runtime.sendMessage({ type: 'remote-control', action });
-  $('#now-toggle').onclick = () => control('toggle');
-  $('#now-stop').onclick = () => control('stop');
-  $('#now-title').onclick = async () => {
-    const { [key]: state } = await chrome.storage.session.get(key);
-    if (!state) return;
-    const tab = await chrome.tabs.update(state.tabId, { active: true }).catch(() => null);
-    if (tab) await chrome.windows.update(tab.windowId, { focused: true });
-  };
-}
-
-// --- Keyboard shortcuts, in the platform's notation ---
-// The player's keys work on the page while it shows; Chrome's own shortcuts (any page) are optional.
-
-const CHROME_SHORTCUTS = [
-  ['play-pause', 'Play / pause on any page'],
-  ['pick-start', 'Choose where to start'],
-];
-function keyCaps(keys) {
-  return keys.map(({ label, name }) => {
-    const kbd = document.createElement('kbd');
-    kbd.textContent = label;
-    if (name !== label) kbd.title = name;
-    return kbd;
-  });
-}
-
-async function renderShortcuts() {
-  const mac = (await chrome.runtime.getPlatformInfo()).os === 'mac';
-  const assigned = Object.fromEntries((await chrome.commands.getAll()).map((command) => [command.name, command.shortcut]));
-  const list = $('#shortcuts');
-  list.replaceChildren();
-  const row = (label, content) => {
-    const dt = document.createElement('dt');
-    dt.textContent = label;
-    const dd = document.createElement('dd');
-    dd.append(...content);
-    list.append(dt, dd);
-  };
-  for (const { label, keys } of PAGE_SHORTCUTS) row(label, keyCaps(shortcutKeys(keys, mac)));
-  row('Jump to a sentence', keyCaps([...shortcutKeys('Alt', mac), { label: 'Click', name: 'Mouse click' }]));
-  // Chrome's shortcuts work everywhere, so they're only listed once someone has set one.
-  for (const [name, label] of CHROME_SHORTCUTS) {
-    const keys = shortcutKeys(assigned[name], mac);
-    if (keys.length) row(label, keyCaps(keys));
+// The vault's status, from the key controls: the fields follow it. A lock empties them (the page
+// holds no key while locked); an unlock, a reset or another mode reads them again.
+async function followKeyStatus(status, reason, previous) {
+  keyStatus = status;
+  showKeyState();
+  renderSavedKeys();
+  const changed = !previous || previous.locked !== status.locked || previous.mode !== status.mode || reason === 'reset';
+  if (changed) {
+    await loadKeys();
+    if (!status.locked) loadLiveLists();
   }
 }
 
-function updateRangeFill(range) {
-  const { min, max, value } = range;
-  range.style.setProperty('--fill', `${((value - min) / (max - min)) * 100}%`);
-}
-
-// Style instructions apply to the gpt-realtime models and to gpt-4o-mini-tts.
-function updateStyleField() {
-  const { model } = settings.openai;
-  $('#openai-style').hidden = !(isRealtimeModel(model) || /gpt-4o/.test(model));
-}
-
-// The OpenAI models don't share one voice set: keep the chosen voice if the model has it, and
-// otherwise switch to the default voice.
-function fillOpenAIVoices() {
-  const voices = openaiVoicesFor(settings.openai.model);
-  if (!voices.includes(settings.openai.voice)) {
-    settings.openai.voice = DEFAULT_SETTINGS.openai.voice;
-    scheduleSave();
-  }
-  fillSelect($('#openai-voices'), Object.fromEntries(voices.map((v) => [v, v])), settings.openai.voice);
-}
-
-// --- OpenRouter: speech models and their voices, listed live (public, no key needed) ---
-
-let openrouterModels = null; // id -> { name, voices }
-
-async function loadOpenRouterModels() {
-  if (openrouterModels) return openrouterModels;
-  const res = await fetch('https://openrouter.ai/api/v1/models?output_modalities=speech');
-  if (!res.ok) throw new Error(`OpenRouter ${res.status}`);
-  const { data = [] } = await res.json();
-  // Models without named voices only work by cloning a reference recording, which doesn't fit here.
-  openrouterModels = Object.fromEntries(data
-    .filter((model) => Array.isArray(model.supported_voices) && model.supported_voices.length)
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .map((model) => [model.id, { name: model.name, voices: model.supported_voices.map(String) }]));
-  return openrouterModels;
-}
-
-function fillOpenRouterVoices() {
-  const voices = openrouterModels?.[settings.openrouter.model]?.voices;
-  if (!voices) {
-    fillSelect($('#openrouter-voices'), { [settings.openrouter.voice]: settings.openrouter.voice }, settings.openrouter.voice);
-    return;
-  }
-  // Keep the current voice if the model has it; otherwise switch to the model's first voice.
-  if (!voices.includes(settings.openrouter.voice)) {
-    settings.openrouter.voice = voices[0];
-    scheduleSave();
-  }
-  fillSelect($('#openrouter-voices'), Object.fromEntries(voices.map((voice) => [voice, voice])), settings.openrouter.voice);
-}
-
-async function showOpenRouterModels() {
-  const models = await loadOpenRouterModels();
-  fillSelect($('#openrouter-models'), Object.fromEntries(Object.entries(models).map(([id, model]) => [id, model.name])), settings.openrouter.model);
-  fillOpenRouterVoices();
-}
-
-// Model lists per engine ({ id: label }), from models.json. A saved model missing from a list stays selectable.
-// The "cost" section holds what each cloud model costs a minute; it shows under the model.
-async function loadModels() {
+// Every saved key, by service, never shown: Saved or Not set, with Delete.
+async function renderSavedKeys() {
+  let state;
   try {
-    const res = await fetch(chrome.runtime.getURL('models.json'));
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return await res.json();
-  } catch (e) {
-    setStatus(`Couldn't load models.json: ${e.message}`, true);
-    return {};
+    state = await secrets.state();
+  } catch {
+    state = { unreadable: true, ids: null };
   }
-}
-
-function labelCosts(cost, today = new Date()) {
-  for (const engine of ['openai', 'gemini', 'elevenlabs']) {
-    for (const option of $(`#${engine}-models`).options) {
-      const text = costText(cost?.[engine]?.[option.value], today);
-      if (text) option.dataset.detail = text;
+  const badge = $('#tab-keys .badge');
+  if (badge) {
+    badge.hidden = !state.locked;
+    badge.textContent = 'Locked';
+  }
+  const rows = [
+    ...ENGINE_SECRET_IDS.map((id) => ({ id, name: ENGINE_NAMES[id], kind: '' })),
+    ...(settings.localServerProfiles || []).map((profile) => ({ id: profileSecretId(profile.id), name: profileLabel(profile), kind: 'Your server' })),
+  ];
+  $('#saved-keys').replaceChildren(...rows.map(({ id, name, kind }) => {
+    const row = document.createElement('tr');
+    const service = document.createElement('td');
+    service.textContent = name;
+    if (kind) {
+      const sub = document.createElement('span');
+      sub.className = 'sub';
+      sub.textContent = kind;
+      service.append(sub);
     }
-  }
-}
-
-// The models still working today. One that has shut down is left out; the saved choice has moved on
-// to the default already (see getSettings).
-const offered = (list, engine, today = new Date()) => Object.fromEntries(Object.entries(list || {}).filter(([id]) => !isShutDown(engine, id, today)));
-
-// The cloud models offered on `today`, each with its cost then: when the page opens, and again each
-// time the date changes while it's open. A saved model that has shut down by then moves on first, as
-// it does in getSettings, so the list never offers it again and it's never saved again; and a model
-// changed this way is handled as if chosen here. Other settings, and edits not yet saved, are kept.
-function showModels(models, today) {
-  const before = canonical(settings);
-  bringUpToDate(settings, today);
-  const moved = canonical(settings) !== before;
-  for (const engine of ['openai', 'elevenlabs', 'gemini']) {
-    fillSelect($(`#${engine}-models`), offered(models[engine], engine, today), settings[engine].model);
-  }
-  labelCosts(models.cost, today);
-  if (moved) {
-    updateStyleField();
-    fillOpenAIVoices();
-    scheduleSave();
-  }
-}
-
-// --- Download size and memory of the in-browser models (models.json "local") ---
-
-// Auto runs Kokoro and Supertonic on WebGPU when the browser offers an adapter, as the voice worker
-// decides (local-worker.js useWebGpu), so the sizes shown are the ones that will download.
-let webGpuAvailable = false;
-async function detectWebGpu() {
-  // Don't hold up the popup if the GPU is slow to answer.
-  const timeout = new Promise((resolve) => setTimeout(resolve, 1000, null));
-  webGpuAvailable = 'gpu' in navigator && !!(await Promise.race([navigator.gpu.requestAdapter().catch(() => null), timeout]));
-}
-const deviceFor = (engine) => {
-  const device = settings[engine].device;
-  return device === 'auto' ? (webGpuAvailable ? 'webgpu' : 'wasm') : device;
-};
-
-// The model the current settings use: the device's build for Kokoro and Supertonic, the chosen Piper
-// voice, or Kitten's one model.
-function localSize(local, engine) {
-  const spec = local?.[engine];
-  if (engine === 'piper') return spec?.[settings.piper.voice];
-  return engine === 'kitten' ? spec : spec?.[deviceFor(engine)];
-}
-
-function fillSpecs(list, rows) {
-  list.replaceChildren(...rows.map(([term, value]) => {
-    const row = document.createElement('div');
-    const dt = document.createElement('dt');
-    const dd = document.createElement('dd');
-    dt.textContent = term;
-    dd.textContent = value;
-    row.append(dt, dd);
+    const saved = !!state.ids?.includes(id);
+    const value = document.createElement('td');
+    const dot = document.createElement('span');
+    dot.className = `status-dot${saved ? '' : ' none'}`;
+    dot.textContent = state.locked ? 'Locked' : state.unreadable ? "Can't be read" : saved ? 'Saved' : 'Not set';
+    value.append(dot);
+    const actions = document.createElement('td');
+    actions.className = 'act';
+    if (saved) {
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'btn small';
+      remove.textContent = 'Delete';
+      remove.setAttribute('aria-label', `Delete the ${name} API key`);
+      remove.addEventListener('click', () => deleteKey(id, name));
+      actions.append(remove);
+    }
+    row.append(service, value, actions);
     return row;
   }));
 }
 
-const PEAK = 'at its peak while reading, for all of Narro';
-
-function renderLocalSpecs(local) {
-  for (const engine of ['kokoro', 'supertonic']) {
-    const size = localSize(local, engine);
-    if (!size) continue;
-    const device = deviceFor(engine) === 'webgpu' ? 'WebGPU' : 'CPU';
-    const auto = settings[engine].device === 'auto' ? ` (Auto uses ${device} on this computer)` : '';
-    const parameters = local[engine].parameters;
-    fillSpecs($(`#${engine}-specs`), [
-      ['Download', `${size.downloadMB} MB, the ${device} model${auto}`],
-      ['Memory', `About ${size.memoryMB} MB ${PEAK}`],
-      ['Model', `${parameters[0].toUpperCase()}${parameters.slice(1)} parameters`],
-    ]);
+async function deleteKey(id, name) {
+  if (!confirm(`Delete your ${name} API key? Narro can't use it until you enter it again.`)) return;
+  // A key typed for it and not yet sent would be saved again after the delete: drop it, and let a
+  // save already on its way land first.
+  clearTimeout(keyEdits.get(id)?.timer);
+  keyEdits.delete(id);
+  await keyWrites.get(id);
+  try {
+    await secrets.delete(id);
+    $('#saved-keys-status').textContent = `${name} API key deleted.`;
+  } catch (error) {
+    $('#saved-keys-status').textContent = `Couldn't delete the ${name} API key: ${error.message}`;
   }
-  const kitten = localSize(local, 'kitten');
-  if (kitten) {
-    fillSpecs($('#kitten-specs'), [
-      ['Download', `${kitten.downloadMB} MB, all 8 voices`],
-      ['Memory', `About ${kitten.memoryMB} MB ${PEAK}`],
-      ['Model', `${kitten.parameters[0].toUpperCase()}${kitten.parameters.slice(1)} parameters`],
-    ]);
-  }
-  const voice = localSize(local, 'piper');
-  fillSpecs($('#piper-specs'), voice ? [
-    ['Download', `${voice.downloadMB} MB for this voice`],
-    ['Memory', `About ${voice.memoryMB} MB ${PEAK}`],
-  ] : []);
-}
-
-// The engine list and the Piper voice list show sizes as a second line under each choice.
-function labelLocalSizes(local) {
-  for (const engine of ['kokoro', 'supertonic', 'piper', 'kitten']) {
-    const size = localSize(local, engine);
-    const option = $(`#engine option[value="${engine}"]`);
-    if (size && option) option.dataset.detail = `Download ${size.downloadMB} MB · Memory about ${size.memoryMB} MB`;
-  }
-  for (const option of $('#piper-voices').options) {
-    const size = local?.piper?.[option.value];
-    if (size) option.dataset.detail = `${size.downloadMB} MB download`;
-  }
-}
-
-// --- When an in-browser voice unloads its model (full page only) ---
-
-// A saved wait that isn't one of the choices stays shown, so it's never changed unasked.
-function fillModelIdle() {
-  const select = $('#model-idle-minutes');
-  const minutes = modelIdleMinutes(settings.modelIdleMinutes);
-  const choices = modelIdleOptions(minutes);
-  if (select.options.length !== choices.length || choices.some(([value], i) => select.options[i].value !== String(value))) {
-    select.replaceChildren(...choices.map(([value, text]) => new Option(text, String(value))));
-  }
-  select.value = String(minutes);
-}
-
-// --- Local server: the voices typed in its Voices field and those it reports, and its models ---
-
-let serverVoices = []; // names from the server's /audio/voices, when it has that endpoint
-let localLookup = null; // the AbortController of the lookup in progress
-const LOOKUP_TIMEOUT = 5000;
-
-// The saved voice stays in the list even when neither list has it, so it's never changed unasked.
-function fillLocalVoices() {
-  const { voice, voices } = settings.localServer;
-  const mine = parseVoiceList(voices);
-  const choices = voiceChoices(voice, mine, serverVoices);
-  if (!voice && choices.length) {
-    settings.localServer.voice = choices[0];
-    scheduleSave();
-  }
-  const select = $('#local-voices');
-  select.replaceChildren(...choices.map((name) => new Option(name, name)));
-  select.value = settings.localServer.voice;
-  $('#local-voices-hint').hidden = mine.length > 0 || serverVoices.length > 0;
-  $('#local-voices-hint').textContent = isPopup
-    ? 'Add voice names for this server on the settings page (Manage servers).'
-    : "Add the names of your server's voices under Voices.";
+  await loadKeys();
+  renderSavedKeys();
 }
 
 // --- Saved servers (profiles) ---
@@ -521,8 +714,6 @@ function fillProfiles({ typingName = false } = {}) {
   const select = $('#local-profile');
   select.replaceChildren(...profiles.map((profile) => new Option(profileLabel(profile), profile.id)));
   select.value = settings.activeLocalProfile;
-  // In the popup the list only matters once there's a choice.
-  $('#local-profile-field').hidden = isPopup && profiles.length < 2;
   if (!typingName) $('#local-profile-name').value = activeProfile(settings)?.name ?? '';
   $('#local-delete').disabled = profiles.length < 2;
 }
@@ -530,14 +721,15 @@ function fillProfiles({ typingName = false } = {}) {
 // After the server in use changes as a whole (switched, added, deleted, or changed elsewhere):
 // its fields, its voice and model lists, and the profile list.
 function showLocalServer() {
-  serverVoices = [];
+  sources.live.localServer = [];
   $('#local-models').replaceChildren();
   refreshInputs();
-  fillLocalVoices();
+  fillVoices('localServer');
   fillProfiles();
   setTestStatus('');
   $('#local-test-play').hidden = true;
-  if (settings.engine === 'localServer') loadLocalServerLists();
+  renderSavedKeys();
+  if (settings.engine === 'localServer') lookUpLocalServer();
 }
 
 async function useProfile(id) {
@@ -546,9 +738,10 @@ async function useProfile(id) {
   settings.localServer.apiKey = '';
   await loadKeys();
   showLocalServer();
-  // Saved before asking for access: Chrome closes the popup while it asks.
   await persistNow();
-  if (settings.engine === 'localServer') await ensureEngineAccess('localServer');
+  if (settings.engine !== 'localServer') return;
+  const { granted, message } = await requestEngineAccess(settings, 'localServer');
+  if (!granted) setStatus(message, true);
 }
 
 async function addServer() {
@@ -582,48 +775,7 @@ function deleteServer() {
   });
 }
 
-// Asks the server for its voices and models. Servers that don't list them leave the lists empty.
-async function loadLocalServerLists() {
-  localLookup?.abort();
-  const lookup = new AbortController();
-  localLookup = lookup;
-  const { baseUrl, apiKey } = settings.localServer;
-  const base = baseUrl.replace(/\/+$/, '');
-  // The key goes only to servers that need one: the header makes Chrome check with the server first.
-  const headers = apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
-  const signal = AbortSignal.any([lookup.signal, AbortSignal.timeout(LOOKUP_TIMEOUT)]);
-  const get = async (path, read) => {
-    if (!base) return [];
-    try {
-      const res = await fetch(`${base}${path}`, { headers, signal });
-      return res.ok ? read(await res.json()) : [];
-    } catch {
-      return [];
-    }
-  };
-  const [voices, models] = await Promise.all([get('/audio/voices', voiceNamesFrom), get('/models', modelIdsFrom)]);
-  // A later lookup (another address or key) has replaced this one.
-  if (localLookup !== lookup) return;
-  localLookup = null;
-  serverVoices = voices;
-  fillLocalVoices();
-  $('#local-models').replaceChildren(...models.map((id) => new Option(id, id)));
-}
-
-// Whether text is selected in the active tab. Opening the popup lets Narro look at that tab; pages
-// Chrome keeps extensions out of answer no.
-async function pageHasSelection() {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (tab?.id == null) return false;
-  try {
-    const [frame] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => !!getSelection()?.toString().trim() });
-    return frame?.result === true;
-  } catch {
-    return false;
-  }
-}
-
-// --- Testing the local server (full page only) ---
+// --- Testing the local server ---
 
 let testRun = null; // the AbortController of the test in progress
 let sampleUrl = null;
@@ -647,8 +799,9 @@ async function testLocalServer() {
     return;
   }
   // Ask for access first, while the click still counts as the user's: the checks below take time.
-  if (!(await ensureEngineAccess('localServer'))) {
-    setTestStatus(`Narro needs access to ${serviceName('localServer')} to test it.`, true);
+  const { granted } = await requestEngineAccess(settings, 'localServer', { beforeAsk: persistNow });
+  if (!granted) {
+    setTestStatus(`Narro needs access to ${serviceName(settings, 'localServer')} to test it.`, true);
     return;
   }
   await persistNow();
@@ -680,7 +833,7 @@ async function testLocalServer() {
   if (sampleUrl) URL.revokeObjectURL(sampleUrl);
   sampleUrl = URL.createObjectURL(audio);
   setTestStatus('The server works. Playing the sample.');
-  loadLocalServerLists(); // with access granted, its voices and models can be listed
+  lookUpLocalServer(); // with access granted, its voices and models can be listed
   // After a long wait the browser may no longer let the page play sound by itself.
   new Audio(sampleUrl).play().catch(() => {
     setTestStatus('The server works.');
@@ -688,79 +841,50 @@ async function testLocalServer() {
   });
 }
 
-function setStatus(text, isError = false) {
-  $('#status').textContent = text;
-  $('#status').classList.toggle('error', isError);
+// --- Keyboard shortcuts, in the platform's notation ---
+// The player's keys work on the page while it shows; Chrome's own shortcuts (any page) are optional.
+
+const CHROME_SHORTCUTS = [
+  ['play-pause', 'Play / pause on any page'],
+  ['pick-start', 'Choose where to start'],
+];
+function keyCaps(keys) {
+  return keys.map(({ label, name }) => {
+    const kbd = document.createElement('kbd');
+    kbd.textContent = label;
+    if (name !== label) kbd.title = name;
+    return kbd;
+  });
 }
 
-// --- API keys while locked (Passphrase mode; see key-storage.js) ---
-
-const keyInputs = () => [...document.querySelectorAll('.secret input[data-key]')];
-// Whether unlocking would help the engine in use, so the popup offers it. Cloud voices always need a
-// key; a local server only if one is saved for it (or might be: the vault can't always tell).
-function unlockHelps(status) {
-  if (CLOUD_ENGINES.has(settings.engine)) return true;
-  if (settings.engine !== 'localServer') return false;
-  const id = secretIdFor(settings, 'localServer');
-  return status?.savedIds ? status.savedIds.includes(id) : !!status?.hasKeys;
-}
-
-// The vault's status, from the key controls: the fields follow it. A lock empties them (the page
-// holds no key while locked); an unlock, a reset or another mode reads them again.
-async function followKeyStatus(status, reason, previous) {
-  keyStatus = status;
-  showKeyState();
-  // In the popup the unlock form goes once it has worked, so say so and offer the read button.
-  if (isPopup && reason === 'unlock') {
-    setStatus('Keys unlocked.');
-    $('#read').focus();
-  }
-  const changed = !previous || previous.locked !== status.locked || previous.mode !== status.mode || reason === 'reset';
-  if (changed) {
-    await loadKeys();
-    if (!status.locked) loadDynamicVoices();
-  }
-}
-
-function showEngine() {
-  for (const el of document.querySelectorAll('.engine')) el.classList.toggle('active', el.dataset.engine === settings.engine);
-  $('#cloud-disclosure').hidden = !CLOUD_ENGINES.has(settings.engine);
-  $('#model-idle').hidden = !IN_BROWSER_ENGINES.has(settings.engine);
-  keyStorage?.render(); // the popup's unlock form depends on the engine
-  loadDynamicVoices();
-}
-
-let voiceErrorShown = false; // only clear the status line if this loader set it
-
-async function loadDynamicVoices() {
-  try {
-    if (settings.engine === 'elevenlabs' && settings.elevenlabs.apiKey) {
-      const res = await fetch('https://api.elevenlabs.io/v1/voices', { headers: { 'xi-api-key': settings.elevenlabs.apiKey } });
-      if (!res.ok) throw new Error(`ElevenLabs ${res.status}`);
-      const { voices } = await res.json();
-      fillSelect($('#elevenlabs-voices'), Object.fromEntries(voices.map((v) => [v.voice_id, v.name])), settings.elevenlabs.voiceId);
-    } else if (settings.engine === 'localServer') {
-      await loadLocalServerLists();
-    } else if (settings.engine === 'openrouter') {
-      await showOpenRouterModels();
-    } else if (settings.engine === 'system') {
-      const voices = await chrome.tts.getVoices();
-      fillSelect($('#system-voices'), { '': 'Default', ...Object.fromEntries(voices.map((v) => [v.voiceName, `${v.voiceName}${v.lang ? ` (${v.lang})` : ''}`])) }, settings.system.voiceName);
-    }
-    if (voiceErrorShown) setStatus('');
-    voiceErrorShown = false;
-  } catch (e) {
-    if (settings.engine !== 'localServer') {
-      setStatus(`Couldn't load voices: ${e.message}`, true);
-      voiceErrorShown = true;
-    }
+async function renderShortcuts() {
+  const mac = (await chrome.runtime.getPlatformInfo()).os === 'mac';
+  const assigned = Object.fromEntries((await chrome.commands.getAll()).map((command) => [command.name, command.shortcut]));
+  const list = $('#shortcuts');
+  list.replaceChildren();
+  const row = (label, content) => {
+    const item = document.createElement('div');
+    const dt = document.createElement('dt');
+    dt.textContent = label;
+    const dd = document.createElement('dd');
+    dd.append(...content);
+    item.append(dt, dd);
+    list.append(item);
+  };
+  for (const { label, keys } of PAGE_SHORTCUTS) row(label, keyCaps(shortcutKeys(keys, mac)));
+  row('Jump to a sentence', keyCaps([...shortcutKeys('Alt', mac), { label: 'Click', name: 'Mouse click' }]));
+  // Chrome's shortcuts work everywhere, so they're only listed once someone has set one.
+  for (const [name, label] of CHROME_SHORTCUTS) {
+    const keys = shortcutKeys(assigned[name], mac);
+    if (keys.length) row(label, keyCaps(keys));
   }
 }
+
+// --- Saving, and following changes made elsewhere ---
 
 // Every save goes through here, so the active saved server always follows the server in use.
 let saveTimer = null;
 let lastSaved = '';
-let newDay = null; // follows the date while the page is open (see showModels)
 // Settings as text, with keys in a fixed order, to tell this page's own saves from others'.
 const canonical = (value) => JSON.stringify(value, (_key, v) => (v && typeof v === 'object' && !Array.isArray(v)
   ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : v));
@@ -772,8 +896,14 @@ function persistNow() {
   clearTimeout(saveTimer);
   saveTimer = null;
   updateActiveProfile(settings);
-  lastSaved = canonical(withoutSecrets(settings)); // as stored: without keys
-  return saveSettings(settings);
+  const edited = withoutSecrets(settings); // as stored: without keys
+  lastSaved = canonical(edited);
+  // Everything but the engine, which only choosing one saves (engine-choice.js): a save from here
+  // never puts back an engine changed elsewhere meanwhile. Saved under the settings lock, so the
+  // engine kept is the one saved at that moment.
+  return updateSettings((stored) => {
+    Object.assign(stored, structuredClone(edited), { engine: stored.engine });
+  });
 }
 
 function scheduleSave() {
@@ -785,7 +915,7 @@ function scheduleSave() {
 // being edited).
 function refreshInputs() {
   fillModelIdle(); // its choices first, in case the saved wait isn't one of them
-  for (const el of document.querySelectorAll('[data-key]')) {
+  for (const el of $$('[data-key]')) {
     if (el.dataset.key.endsWith('.apiKey')) continue;
     const value = getPath(settings, el.dataset.key);
     if (el.type === 'checkbox') {
@@ -795,67 +925,127 @@ function refreshInputs() {
     }
   }
   refreshKeyInputs();
-  $('#engine').value = settings.engine;
+  $('#rate-out').textContent = rateText(settings.rate);
+  updateRangeFill($('input[type=range][data-key=rate]'));
 }
 
-// Settings changed elsewhere (the popup switching servers, the player's speed, another settings
-// tab): take them, so this page doesn't later save over them with what it loaded. An edit made
-// here and not yet saved wins; it's saved a moment later anyway.
+// Everything drawn from the settings.
+function renderAll() {
+  fillAllChoices();
+  refreshInputs();
+  fillProfiles();
+  updateStyleField();
+  renderLocalSpecs();
+  renderCards();
+}
+
+// Settings changed elsewhere (the popup's voice or speed, the player, another settings tab, an engine
+// chosen and saved): take them, so this page doesn't later save over them with what it loaded. An
+// edit made here and not yet saved wins; it's saved a moment later anyway, without the engine, and
+// an engine chosen meanwhile is shown at once.
 function followOtherChanges() {
   chrome.storage.onChanged.addListener(async (changes, area) => {
     if (area !== 'local' || !changes.settings?.newValue) return;
-    if (saveTimer !== null || canonical(changes.settings.newValue) === lastSaved) return;
+    const { newValue } = changes.settings;
+    if (canonical(newValue) === lastSaved) return;
+    if (saveTimer !== null) {
+      if (typeof newValue.engine === 'string' && newValue.engine !== settings.engine) {
+        settings.engine = newValue.engine;
+        showEngine();
+      }
+      return;
+    }
     const engine = settings.engine;
+    const server = settings.activeLocalProfile;
     const shown = settings;
-    const next = await getSettings();
+    const next = await getSettingsForOptions();
     keepKeys(shown, next);
     settings = next;
-    if (syncProfiles(settings)) scheduleSave();
     await loadKeys();
-    $('#rate-out').textContent = `${settings.rate.toFixed(1)}×`;
+    renderAll();
+    renderSavedKeys();
     if (settings.engine !== engine) showEngine();
-    showLocalServer();
-    updateStyleField();
+    else if (settings.activeLocalProfile !== server) showLocalServer();
   });
 }
 
+// Each field marked data-key edits the setting at that path.
+function bindFields() {
+  for (const el of $$('[data-key]')) {
+    const key = el.dataset.key;
+    el.addEventListener('input', () => {
+      // A field marked data-type="number" (a dropdown of minutes) saves a number, as the range does.
+      const v = el.type === 'checkbox' ? el.checked
+        : el.type === 'range' || el.dataset.type === 'number' ? Number(el.value) : el.value.trim();
+      setPath(settings, key, v);
+      if (key.endsWith('.apiKey')) {
+        saveKey(key, v);
+        return;
+      }
+      if (key === 'rate') {
+        $('#rate-out').textContent = rateText(v);
+        updateRangeFill(el);
+      }
+      if (key === 'openai.model' || key === 'openrouter.model') {
+        const engine = key.split('.')[0];
+        chooseModel(settings, engine, v, sources); // keeps the voice if the new model has it
+        fillVoices(engine);
+        updateStyleField();
+      }
+      if (key === 'supertonic.language') fillVoices('supertonic');
+      if (key === 'localServer.voices') fillVoices('localServer');
+      if (key.startsWith('localServer.')) {
+        updateActiveProfile(settings);
+        fillProfiles();
+      }
+      if (/\.(model|device)$|^piper\.voice$/.test(key)) {
+        renderLocalSpecs();
+        renderCards(); // the price, or the download, may change with it
+      }
+      scheduleSave();
+    });
+    // Leaving a key field sends what was typed at once.
+    if (key.endsWith('.apiKey')) el.addEventListener('change', () => sendKey(keyIdFor(key)));
+    // Refresh the lists once a key or server address is entered.
+    if (/apiKey|baseUrl/.test(key)) el.addEventListener('change', loadLiveLists);
+  }
+}
+
 async function init() {
-  document.body.classList.toggle('popup', isPopup);
+  buildTabs();
+  showSection(sectionFromHash(location.hash, sections), { updateHash: false });
+  // Only a link to a section changes it: the skip link (#content) and others leave it as it is.
+  window.addEventListener('hashchange', () => {
+    const id = location.hash.replace(/^#/, '');
+    if (sections.some((section) => section.id === id)) showSection(id, { updateHash: false });
+  });
+  followSectionRequests();
+
   // Styled dropdowns over the native selects; they follow the options and values set below.
   enhanceSelects(document);
-  settings = await getSettings();
-  if (syncProfiles(settings)) scheduleSave();
+  settings = await getSettingsForOptions();
   await loadKeys();
-  // Keys changed elsewhere (another tab, a lock, a reset): show them, except one being typed here.
+  // Keys changed elsewhere (another tab, the popup unlocking them, a lock, a reset): show them,
+  // except one being typed here.
   try {
-    secrets.onChange(() => loadKeys());
+    secrets.onChange(() => {
+      loadKeys();
+      renderSavedKeys();
+    });
   } catch {} // not one of Narro's pages: there are no keys to follow
 
-  fillOpenAIVoices();
-  fillSelect($('#gemini-voices'), Object.fromEntries(GEMINI_VOICES.map((v) => [v, v])), settings.gemini.voice);
-  fillSelect($('#kokoro-voices'), KOKORO_VOICES, settings.kokoro.voice);
-  fillSelect($('#supertonic-voices'), SUPERTONIC_VOICES, settings.supertonic.voice);
-  fillSelect($('#kitten-voices'), KITTEN_VOICES, settings.kitten.voice);
-  fillSelect($('#supertonic-languages'), SUPERTONIC_LANGUAGES, settings.supertonic.language);
-  fillSelect($('#elevenlabs-voices'), { [settings.elevenlabs.voiceId]: 'George (default) — add API key to list voices' }, settings.elevenlabs.voiceId);
-  const models = await loadModels();
+  sources.models = await loadModels();
   const shownFor = new Date();
-  showModels(models, shownFor);
-  // Until OpenRouter's list loads, show the saved choices.
-  fillSelect($('#openrouter-models'), { [settings.openrouter.model]: settings.openrouter.model }, settings.openrouter.model);
-  fillOpenRouterVoices();
-  fillSelect($('#piper-voices'), models.piper || {}, settings.piper.voice);
-  await detectWebGpu();
-  labelLocalSizes(models.local);
-  renderLocalSpecs(models.local);
-  // The local server's own voices and models are suggested once it's reachable (see loadLocalServerLists).
-  fillLocalVoices();
-  fillProfiles();
-  fillModelIdle();
-  addRevealButtons();
+  today = shownFor;
+  buildCards();
+  renderAll();
+  addRevealButtons(document);
   showKeyState();
+  bindFields();
+
+  // How keys are kept (key-storage.js), over the key store (key-vault-adapter.js).
   const vault = await keyVaultAdapter().catch(() => null);
-  keyStorage = setUpKeyStorage($('#key-storage'), vault && {
+  setUpKeyStorage($('#key-storage'), vault && {
     ...vault,
     // Keys typed a moment ago are saved before the keys lock or move, and dropped by a reset.
     lock: async () => {
@@ -870,121 +1060,35 @@ async function init() {
       await dropKeyEdits();
       return vault.reset();
     },
-  }, {
-    popup: isPopup,
-    needsKey: unlockHelps,
-    onStatus: followKeyStatus,
-    openSettings: () => chrome.runtime.openOptionsPage(),
-  });
+  }, { onStatus: followKeyStatus });
+  renderSavedKeys();
 
-  $('#engine').value = settings.engine;
-  $('#engine').onchange = async () => {
-    const previous = settings.engine;
-    const next = $('#engine').value;
-    if (!await ensureEngineAccess(next)) {
-      $('#engine').value = previous;
-      return;
-    }
-    settings.engine = next;
-    showEngine();
-    scheduleSave();
-  };
-
-  for (const el of document.querySelectorAll('[data-key]')) {
-    const key = el.dataset.key;
-    const value = getPath(settings, key);
-    if (el.type === 'checkbox') el.checked = value;
-    else el.value = value;
-    el.addEventListener('input', () => {
-      // A field marked data-type="number" (a dropdown of minutes) saves a number, as the range does.
-      const v = el.type === 'checkbox' ? el.checked
-        : el.type === 'range' || el.dataset.type === 'number' ? Number(el.value) : el.value.trim();
-      setPath(settings, key, v);
-      if (key.endsWith('.apiKey')) {
-        saveKey(key, v);
-        return;
-      }
-      if (key === 'rate') {
-        $('#rate-out').textContent = `${v.toFixed(1)}×`;
-        updateRangeFill(el);
-      }
-      if (key === 'openai.model') {
-        updateStyleField();
-        fillOpenAIVoices();
-      }
-      if (key === 'openrouter.model') fillOpenRouterVoices();
-      if (key === 'localServer.voices') fillLocalVoices();
-      if (key.startsWith('localServer.')) {
-        updateActiveProfile(settings);
-        fillProfiles();
-      }
-      if (/^(kokoro|supertonic)\.device$|^piper\.voice$/.test(key)) {
-        labelLocalSizes(models.local);
-        renderLocalSpecs(models.local);
-      }
-      scheduleSave();
-    });
-    // Leaving a key field sends what was typed at once.
-    if (key.endsWith('.apiKey')) el.addEventListener('change', () => sendKey(keyIdFor(key)));
-    // Refresh voice lists once a key or server URL is entered.
-    if (/apiKey|baseUrl/.test(key)) el.addEventListener('change', loadDynamicVoices);
-  }
-  $('#rate-out').textContent = `${settings.rate.toFixed(1)}×`;
-  updateRangeFill($('input[type=range]'));
-  updateStyleField();
-
-  // The read buttons only make sense in the toolbar popup, where the active tab is the page.
-  $('.actions').hidden = !isPopup;
   $('#local-test').onclick = testLocalServer;
+  $('#local-test-play').onclick = () => sampleUrl && new Audio(sampleUrl).play().catch(() => {});
   $('#local-profile').onchange = () => useProfile($('#local-profile').value);
   $('#local-add').onclick = addServer;
   $('#local-delete').onclick = deleteServer;
   $('#local-profile-name').addEventListener('input', () => {
     renameProfile(settings, settings.activeLocalProfile, $('#local-profile-name').value);
     fillProfiles({ typingName: true });
+    renderSavedKeys();
     scheduleSave();
   });
   followOtherChanges();
-  newDay = watchForNewDay((today) => showModels(models, today), { shownFor });
-  $('#local-test-play').onclick = () => sampleUrl && new Audio(sampleUrl).play().catch(() => {});
-  $('#local-open-settings').onclick = () => chrome.runtime.openOptionsPage();
-  $('#read').onclick = () => startOnPage('toggle');
-  $('#pick').onclick = () => startOnPage('pick');
-  // With text selected on the page, the main button reads just that.
-  if (isPopup) {
-    pageHasSelection().then((selected) => {
-      if (!selected) return;
-      $('#read').textContent = 'Read selection';
-      $('#read').title = 'Read the text selected on the page. Clear the selection to read the whole page.';
-      $('#read').onclick = () => startOnPage('selection');
-    });
-  }
+  newDay = watchForNewDay(followDate, { shownFor });
 
-  async function startOnPage(mode) {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (!tab || /^(chrome|edge|about|chrome-extension):/.test(tab.url || '')) {
-      setStatus("Chrome doesn't allow reading this page.", true);
-      return;
-    }
-    // A voice that needs a locked key can't read. (A local server without a key reads as usual.)
-    if (keyStorage?.isLocked() && unlockHelps(keyStorage.status())) {
-      setStatus('Unlock your API keys to read with this voice.', true);
-      keyStorage.focusUnlock();
-      return;
-    }
-    if (!await ensureEngineAccess(settings.engine)) return;
-    await persistNow();
-    await saveKeysNow(); // a key typed a moment ago is the one used
-    const res = await chrome.runtime.sendMessage({ type: 'start-reading', tabId: tab.id, mode });
-    if (res?.error) setStatus(res.error, true);
-    else window.close();
-  }
-
+  setUpNowReading($('#now'), { compact: true, onError: (text) => setStatus(text, true) });
   renderShortcuts();
-  setUpNowReading();
   $('#change-shortcuts').onclick = () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' });
 
   showEngine();
+  // The download sizes shown depend on whether this browser offers WebGPU; check without holding up the page.
+  detectWebGpu().then(() => {
+    renderLocalSpecs();
+    renderCards();
+  });
 }
 
-init();
+// The toolbar popup used to be this page with ?popup; it has its own page now.
+if (new URLSearchParams(location.search).has('popup')) location.replace('popup.html');
+else init();

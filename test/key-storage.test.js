@@ -72,6 +72,8 @@ async function setup(vault, options = {}) {
   const { document } = dom.window;
   if (options.popup) document.body.classList.add('popup');
   const root = document.getElementById('key-storage');
+  // The settings page shows its API keys section (options.js draws the tabs; not loaded here).
+  root.closest('[role=tabpanel]').hidden = false;
   const statuses = [];
   const storage = setUpKeyStorage(root, vault, { ...options, onStatus: (status, reason, previous) => statuses.push({ status, reason, previous }) });
   await storage.ready;
@@ -142,8 +144,7 @@ test('no field in the key section is saved with the settings', () => {
   const section = document.getElementById('key-storage');
   assert.equal(section.querySelectorAll('[data-key]').length, 0, 'a data-key field would be saved to chrome.storage.local');
   assert.ok(section.hidden, 'hidden until the vault answers');
-  assert.ok(document.getElementById('key-modes').classList.contains('full-only'), 'the popup never offers a mode change');
-  assert.ok(document.getElementById('key-reset').classList.contains('full-only'));
+  assert.equal(section.closest('[role=tabpanel]').id, 'section-keys', 'in the API keys section of the settings page, never in the popup');
   // The idle select is named by its label's span, as the styled dropdowns expect.
   assert.equal(document.getElementById('key-idle').closest('label').querySelector(':scope > span').textContent, 'Lock again');
 });

@@ -1,9 +1,12 @@
 // Service worker: routes messages between the page (content script), the offscreen audio
 // player, and chrome.tts. Kept stateless apart from chrome.storage.session so it survives restarts.
-import { getSettings, updateSettings, originsFor, PENDING_ENGINE_KEY } from './settings.js';
+import { getSettings, updateSettings } from './settings.js';
+import { createEngineAccess } from './engine-choice.js';
 import { secrets, withEngineKey, SecretsLockedError, KEY_LOCK_ALARM } from './secrets.js';
 import { KEYS_LOCKED_MESSAGE } from './key-modes.js';
-import { READER_STATE_KEY, nextReaderState, badgeFor } from './reader-state.js';
+import { READER_STATE_KEY, REMOTE_ACTIONS, nextReaderState, badgeFor, seekTarget } from './reader-state.js';
+import { errorCode, freeVoiceFor } from './diagnostics.js';
+import { createPlacementStore, siteKey } from './player-placement.js';
 import { captureKindle } from './kindle-capture.js';
 import { isKindleUrl } from './kindle-data.js';
 
@@ -40,7 +43,7 @@ async function speechSettings(settings) {
     try {
       speech = await withEngineKey(settings);
     } catch (error) {
-      if (error instanceof SecretsLockedError) throw new Error(KEYS_LOCKED_MESSAGE);
+      if (error instanceof SecretsLockedError) throw new SecretsLockedError(KEYS_LOCKED_MESSAGE);
       throw error;
     }
     if (changes === keyChanges || tries >= 2) return speech;
@@ -91,14 +94,50 @@ async function setReaderState(state) {
   await chrome.action.setBadgeText({ text: badge.text });
 }
 
-async function reportState(tab, status) {
-  const current = (await chrome.storage.session.get(READER_STATE_KEY))[READER_STATE_KEY] ?? null;
-  await setReaderState(nextReaderState(current, { tabId: tab.id, status, title: tab.title }));
+// Each change reads the state and writes it back, and a reading tab reports every sentence: one at
+// a time, so a late position report can't bring back a reading that has just stopped.
+let stateChanges = Promise.resolve();
+function changeReaderState(change) {
+  const run = stateChanges.then(async () => {
+    const current = (await chrome.storage.session.get(READER_STATE_KEY))[READER_STATE_KEY] ?? null;
+    const next = change(current);
+    if (next !== current) await setReaderState(next);
+  });
+  stateChanges = run.catch(() => {});
+  return run;
 }
 
-async function clearReaderState(tabId) {
-  const current = (await chrome.storage.session.get(READER_STATE_KEY))[READER_STATE_KEY];
-  if (current?.tabId === tabId) await setReaderState(null);
+const STATUSES = ['playing', 'loading', 'paused', 'idle'];
+
+function reportState(tab, { status, sentenceIndex, sentenceCount, paragraphIndex, paragraphCount }) {
+  if (!STATUSES.includes(status)) return Promise.reject(new Error('Unknown reading status.'));
+  return changeReaderState((current) => nextReaderState(current, {
+    tabId: tab.id, status, title: tab.title, sentenceIndex, sentenceCount, paragraphIndex, paragraphCount,
+  }));
+}
+
+function clearReaderState(tabId) {
+  return changeReaderState((current) => (current?.tabId === tabId ? null : current));
+}
+
+// From Narro's popup or settings page, or the offscreen player's media keys: a control for
+// whichever tab is reading. Only known actions are passed on; a jump to a paragraph only to one the
+// reading tab reported having (the tab checks it again against what it's reading now).
+async function remoteControl(msg) {
+  if (!REMOTE_ACTIONS.includes(msg.action)) return { error: 'Unknown control.' };
+  const { [READER_STATE_KEY]: state } = await chrome.storage.session.get(READER_STATE_KEY);
+  if (!state) return { error: 'Nothing is being read.' };
+  const control = { type: 'control', action: msg.action };
+  if (msg.action === 'seek-paragraph') {
+    const paragraphIndex = seekTarget(state, msg.paragraphIndex);
+    if (paragraphIndex === null) return { error: 'There is no such paragraph.' };
+    control.paragraphIndex = paragraphIndex;
+  }
+  const reply = await chrome.tabs.sendMessage(state.tabId, control).catch(() => {
+    clearReaderState(state.tabId);
+    return null;
+  });
+  return reply?.error ? { error: String(reply.error) } : { ok: true };
 }
 
 chrome.tabs.onRemoved.addListener((tabId) => clearReaderState(tabId));
@@ -127,7 +166,7 @@ function systemSpeak(tabId, seq, text, settings) {
     onEvent: (e) => {
       if (e.type === 'start') toTab(tabId, { type: 'tts-event', seq, event: 'started' });
       else if (e.type === 'end') toTab(tabId, { type: 'tts-event', seq, event: 'ended' });
-      else if (e.type === 'error') toTab(tabId, { type: 'tts-event', seq, event: 'error', message: e.errorMessage });
+      else if (e.type === 'error') toTab(tabId, { type: 'tts-event', seq, event: 'error', message: e.errorMessage, code: 'local-voice' });
     },
   });
 }
@@ -196,9 +235,21 @@ async function handleFromTab(msg, tabId, title) {
     case 'open-options':
       chrome.runtime.openOptionsPage();
       return { ok: true };
+    case 'use-free-voice': {
+      // The player's "Switch to … (free)" after a voice failed. The page doesn't choose the voice:
+      // it's the one diagnostics.js offers for the engine in use, which runs on this computer.
+      const engine = freeVoiceFor(settings.engine);
+      if (!engine) return { error: 'There is no free voice to switch to.' };
+      await engineAccess.choose(engine, settings);
+      return { ok: true, engine };
+    }
   }
   return null;
 }
+
+// Where the on-page player sits on each site. Every page's moves are saved here, one change at a
+// time, so none is lost to a reload straight after it or to another site saving at the same moment.
+const placements = createPlacementStore(chrome.storage.local);
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.target === 'offscreen') return; // not for us
@@ -208,17 +259,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return;
   }
   if (msg.type === 'reader-state' && sender.tab) {
-    reportState(sender.tab, msg.status).then(() => sendResponse({ ok: true }), (e) => sendResponse({ error: e.message }));
+    reportState(sender.tab, msg).then(() => sendResponse({ ok: true }), (e) => sendResponse({ error: e.message }));
     return true;
   }
-  // From Narro's popup or settings page (which can also be open in a tab): play/pause or stop
-  // whichever tab is reading.
+  // From Narro's popup or settings page (which can also be open in a tab), or the offscreen player.
   if (msg.type === 'remote-control' && sender.url?.startsWith(chrome.runtime.getURL(''))) {
-    chrome.storage.session.get(READER_STATE_KEY).then(async ({ [READER_STATE_KEY]: state }) => {
-      if (!state) return { error: 'Nothing is being read.' };
-      await chrome.tabs.sendMessage(state.tabId, { type: 'control', action: msg.action }).catch(() => clearReaderState(state.tabId));
-      return { ok: true };
-    }).then(sendResponse, (e) => sendResponse({ error: e.message }));
+    remoteControl(msg).then(sendResponse, (e) => sendResponse({ error: e.message }));
     return true;
   }
   if (msg.type === 'start-reading') {
@@ -250,8 +296,20 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       .then(sendResponse, (error) => sendResponse({ error: error.message }));
     return true;
   }
+  // The player's position for the page's site: the site is the sending page's host name, never one
+  // the page names, and nothing else of its address is kept.
+  if (msg.type === 'player-placement' || msg.type === 'save-player-placement') {
+    if (!sender.tab || sender.frameId !== 0) return;
+    const site = siteKey(sender.url);
+    const work = msg.type === 'player-placement'
+      ? placements.load(site)
+      : placements.save(site, msg.placement).then(() => ({ ok: true }));
+    work.then(sendResponse, (e) => sendResponse({ error: e.message }));
+    return true;
+  }
   if (sender.tab) {
-    handleFromTab(msg, sender.tab.id, sender.tab.title).then(sendResponse, (e) => sendResponse({ error: e.message }));
+    // With the message, only Narro's own code for the error (see diagnostics.js), such as 'locked'.
+    handleFromTab(msg, sender.tab.id, sender.tab.title).then(sendResponse, (e) => sendResponse({ error: e.message, code: errorCode(e) }));
     return true;
   }
 });
@@ -289,15 +347,16 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (mode) startReading(tab.id, mode).catch(() => {});
 });
 
-// Choosing a cloud engine or a local server in the popup asks for access to it, and Chrome closes
-// the popup while it asks. Once access is granted, switch to the engine that was chosen. The popup
-// saved the settings before asking, so a local server's address is the one access was asked for.
-chrome.permissions.onAdded.addListener(async () => {
-  const { [PENDING_ENGINE_KEY]: engine } = await chrome.storage.session.get(PENDING_ENGINE_KEY);
-  if (!engine) return;
-  const settings = await getSettings();
-  const origins = originsFor(settings, engine);
-  if (!origins || !(await chrome.permissions.contains({ origins }).catch(() => false))) return;
-  await chrome.storage.session.remove(PENDING_ENGINE_KEY);
-  if (settings.engine !== engine) await updateSettings((s) => { s.engine = engine; });
+// Choosing a cloud engine or a local server asks for access to it, and Chrome closes the popup
+// while it asks. Once access is granted, switch to the engine chosen, if it's still the latest
+// choice and still fits the settings (see engine-choice.js). Also on every start of this worker: a
+// grant may have come while it was stopped part-way.
+const engineAccess = createEngineAccess({
+  permissions: chrome.permissions,
+  session: chrome.storage.session,
+  getSettings,
+  updateSettings,
 });
+const settleEngineChoice = () => engineAccess.settle().catch((error) => console.error('Narro: the engine chosen could not be applied.', error));
+chrome.permissions.onAdded.addListener(settleEngineChoice);
+settleEngineChoice();

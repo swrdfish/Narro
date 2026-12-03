@@ -1,24 +1,16 @@
 // The date, west of UTC: a price changes, a model shuts down and a date is shown on the local day
 // models.json and settings.js name; and a settings page left open, or asleep, follows the date.
-import { test, after } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { build } from 'esbuild';
-import { JSDOM } from 'jsdom';
 import { costText } from '../src/cost.js';
 import { isShutDown } from '../src/settings.js';
 import { watchForNewDay } from '../src/new-day.js';
+import { openPage, until, wait, MODELS } from './page-fixture.js';
 
 // Eight hours behind UTC in winter: 1 January starts at 08:00 UTC, so midnight UTC is still 31 December.
 process.env.TZ = 'America/Los_Angeles';
 const westOfUtc = () => assert.ok(new Date(2027, 0, 1).getTimezoneOffset() > 0, 'runs west of UTC');
 
-// Built before any test runs, as one of them mocks the timers.
-const script = (await build({
-  entryPoints: ['src/options.js'], bundle: true, write: false, format: 'iife', platform: 'browser', target: 'chrome116',
-})).outputFiles[0].text;
-const OPTIONS_HTML = readFileSync(new URL('../src/options.html', import.meta.url), 'utf8');
-const MODELS = JSON.parse(readFileSync(new URL('../src/models.json', import.meta.url), 'utf8'));
 // Gemini's price doubles on 1 January 2027.
 const GEMINI_DEC = 'About $0.0135 a minute ($0.81 an hour), then $0.027 from 1 Jan 2027';
 const GEMINI_JAN = 'About $0.027 a minute ($1.62 an hour)';
@@ -69,71 +61,38 @@ test('the watch notices midnight with the page left open, and a day missed aslee
   assert.equal(days.length, 5, 'stopped');
 });
 
-// --- The settings page, with its clock set by the test ---
+// --- The pages, with their clock set by the test ---
 
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const SAVE_DELAY = 300; // the page saves 250 ms after the last change
-// Closed at the end, which stops their timers so the run ends.
-const pages = [];
-after(() => { for (const window of pages) window.close(); });
+const SAVE_DELAY = 300; // the settings page saves 250 ms after the last change
 
-// The page as built, with these saved settings, at clock.now (it stays there until the test moves it).
+// A model's row is its name, then what models.json says of it and its cost: the cost alone.
+const costOf = (detail, label) => {
+  const about = String(label ?? '').split(' · ').slice(1).join(' · ');
+  return about && detail?.startsWith(`${about} · `) ? detail.slice(about.length + 3) : detail;
+};
+
+// The settings page as built, with these saved settings, at clock.now (it stays there until the test
+// moves it). `saves` is each settings object saved.
 async function settingsPage(clock, saved) {
-  const dom = new JSDOM(OPTIONS_HTML, { url: 'chrome-extension://narro-test/options.html', runScripts: 'outside-only', pretendToBeVisual: true });
-  const { window } = dom;
-  pages.push(window);
-  // new Date() and Date.now() give the test's time; a date made from parts is made as usual.
-  const PageDate = window.Date;
-  window.Date = class extends PageDate {
-    constructor(...args) { super(...(args.length ? args : [clock.now])); }
-    static now() { return clock.now; }
-  };
-  const stored = { settings: structuredClone(saved) };
-  const saves = []; // each settings object the page saved
-  const area = (data, record) => ({
-    get: async (keys) => {
-      if (keys == null) return structuredClone(data);
-      const names = typeof keys === 'string' ? [keys] : Array.isArray(keys) ? keys : Object.keys(keys);
-      return Object.fromEntries(names.filter((name) => name in data).map((name) => [name, structuredClone(data[name])]));
-    },
-    set: async (items) => {
-      if (record && items.settings) saves.push(structuredClone(items.settings));
-      Object.assign(data, structuredClone(items));
-    },
-    remove: async () => {},
-  });
-  window.structuredClone = structuredClone;
-  window.fetch = async (url) => {
-    if (url === 'models.json') return { ok: true, json: async () => structuredClone(MODELS) };
-    return { ok: false, status: 404, json: async () => ({}) };
-  };
-  window.chrome = {
-    storage: { local: area(stored, true), session: area({}), onChanged: { addListener() {} } },
-    runtime: { getURL: (path) => path, getPlatformInfo: async () => ({ os: 'win' }), openOptionsPage() {}, sendMessage: async () => ({}) },
-    commands: { getAll: async () => [] },
-    permissions: { contains: async () => true, request: async () => true },
-    tabs: { query: async () => [{ id: 1, url: 'https://example.com/story' }], create() {}, update: async () => null },
-    scripting: { executeScript: async () => [{ result: false }] },
-    tts: { getVoices: async () => [] },
-    windows: { update: async () => {} },
-  };
-  window.eval(script);
-  const $ = (selector) => window.document.querySelector(selector);
-  // Set up once the read button is, just after the page starts following the date.
-  for (let i = 0; i < 100 && !$('#read').onclick; i++) await wait(20);
-  assert.ok($('#read').onclick, 'the page finished setting up');
+  const page = await openPage('options.html', { clock, settings: saved });
+  const { window, $ } = page;
+  // Set up once the server test button is, just before the page starts following the date.
+  await until(() => !!$('#local-test').onclick, 'the page to finish setting up');
   await wait(SAVE_DELAY); // and saved anything it brought up to date
   const ids = (engine) => [...$(`#${engine}-models`).options].map((option) => option.value);
-  const detail = (engine, id) => [...$(`#${engine}-models`).options].find((option) => option.value === id)?.dataset.detail;
+  const detail = (engine, id) => costOf([...$(`#${engine}-models`).options].find((option) => option.value === id)?.dataset.detail, MODELS[engine]?.[id]);
   // The styled dropdown over a list: whether it's open, and what it draws.
   const dropdown = (engine) => {
-    const wrapper = $(`#${engine}-models`).closest('.custom-select');
+    const select = $(`#${engine}-models`);
+    const wrapper = select.closest('.custom-select');
     const button = wrapper.querySelector('.cs-button');
     return {
       button,
       open: () => button.getAttribute('aria-expanded') === 'true' && !wrapper.querySelector('.cs-list').hidden,
-      drawn: () => [...wrapper.querySelectorAll('.cs-option')].map((el) => ({
-        text: el.firstChild.textContent, detail: el.querySelector('.cs-detail')?.textContent, selected: el.getAttribute('aria-selected') === 'true',
+      drawn: () => [...wrapper.querySelectorAll('.cs-option')].map((el, i) => ({
+        text: el.firstChild.textContent,
+        detail: costOf(el.querySelector('.cs-detail')?.textContent, MODELS[engine]?.[select.options[i]?.value]),
+        selected: el.getAttribute('aria-selected') === 'true',
       })),
     };
   };
@@ -141,7 +100,7 @@ async function settingsPage(clock, saved) {
     el.value = text;
     el.dispatchEvent(new window.Event('input', { bubbles: true }));
   };
-  return { window, $, saves, ids, detail, dropdown, type };
+  return { window, $, saves: page.profile.saves, ids, detail, dropdown, type };
 }
 
 const WITH_4O = { engine: 'openai', openai: { model: 'gpt-4o-mini-tts', voice: 'fable' } };
@@ -183,7 +142,7 @@ test('an open page follows the date: new prices at midnight, then a shut-down mo
   assert.equal($('#openai-voices').value, 'marin', 'with one of its voices: it has no fable');
   assert.ok(models.open(), 'the list stays open, redrawn');
   assert.deepEqual(models.drawn().map(({ text, selected }) => [text, selected]), [
-    [MODELS.openai['gpt-realtime-2.1-mini'], true], [MODELS.openai['gpt-realtime-2.1'], false],
+    ['gpt-realtime-2.1-mini', true], ['gpt-realtime-2.1', false],
   ]);
   assert.equal(style.value, 'Read slowly, please. ', 'the edit is untouched');
   await wait(SAVE_DELAY);
@@ -206,4 +165,45 @@ test('a save due just after a model shuts down saves its replacement, before the
   assert.deepEqual([saves.at(-1).openai.model, saves.at(-1).openai.voice, saves.at(-1).openai.instructions], ['gpt-realtime-2.1-mini', 'marin', 'Quietly.']);
   assert.deepEqual(ids('openai'), ['gpt-realtime-2.1-mini', 'gpt-realtime-2.1'], 'and the list follows');
   assert.equal($('#openai-models').value, 'gpt-realtime-2.1-mini');
+});
+
+// The popup as built, at clock.now, with its voice chooser open.
+async function popupChooser(clock, saved, keys) {
+  const page = await openPage('popup.html', { clock, settings: saved, keys });
+  page.$('#voice').click();
+  const dialog = page.$('#voice-dialog');
+  await until(() => dialog.hasAttribute('open') && !dialog.querySelector('.dialog-model').hidden, 'the chooser to open');
+  const select = dialog.querySelector('.dialog-model select');
+  const ids = () => [...select.options].map((option) => option.value);
+  const detail = (engine, id) => costOf([...select.options].find((option) => option.value === id)?.dataset.detail, MODELS[engine]?.[id]);
+  return { ...page, dialog, select, ids, detail };
+}
+
+test("the popup's open voice chooser follows the date: the new price at midnight, then a shut-down model leaves it", async () => {
+  westOfUtc();
+  let clock = { now: at(2026, 11, 31, 23, 58).getTime() };
+  const gemini = await popupChooser(clock, { engine: 'gemini', gemini: { model: 'gemini-3.8-flash-tts' } }, { gemini: 'g-1' });
+  assert.equal(gemini.detail('gemini', 'gemini-3.8-flash-tts'), GEMINI_DEC);
+  clock.now = at(2027, 0, 1, 0, 0, 5).getTime();
+  gemini.window.dispatchEvent(new gemini.window.Event('focus'));
+  await until(() => gemini.detail('gemini', 'gemini-3.8-flash-tts') === GEMINI_JAN, "January's price in the open chooser");
+  assert.ok(gemini.dialog.hasAttribute('open'), 'still open');
+
+  clock = { now: at(2027, 0, 5, 12).getTime() };
+  const openai = await popupChooser(clock, WITH_4O, { openai: 'sk-1' });
+  assert.deepEqual(openai.ids(), ['gpt-realtime-2.1-mini', 'gpt-realtime-2.1', 'gpt-4o-mini-tts']);
+  assert.equal(openai.select.value, 'gpt-4o-mini-tts');
+  clock.now = at(2027, 0, 6, 8).getTime();
+  openai.document.dispatchEvent(new openai.window.Event('visibilitychange'));
+  await until(() => !openai.ids().includes('gpt-4o-mini-tts'), 'the shut-down model to leave the open chooser');
+  assert.deepEqual(openai.ids(), ['gpt-realtime-2.1-mini', 'gpt-realtime-2.1']);
+  assert.equal(openai.select.value, 'gpt-realtime-2.1-mini', 'the default model instead');
+  assert.ok(openai.dialog.hasAttribute('open'), 'still open');
+  assert.match(openai.$('#voice-name').textContent, /marin/i, 'with one of its voices: it has no fable');
+
+  // A voice chosen now is saved with the model still offered.
+  const voice = [...openai.dialog.querySelectorAll('.voice input')].find((input) => !input.checked);
+  voice.click();
+  await until(() => openai.profile.saves.length > 0, 'the choice to be saved', 3000);
+  for (const saved of openai.profile.saves) assert.equal(saved.openai.model, 'gpt-realtime-2.1-mini', 'never the shut-down model');
 });
