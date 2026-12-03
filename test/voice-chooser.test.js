@@ -123,7 +123,6 @@ test('keys locked: the chooser offers the saved ElevenLabs voice, asks ElevenLab
   const radios = [...dialog.querySelectorAll('.vp-list input[type=radio]')];
   assert.deepEqual(radios.map((r) => JSON.parse(r.value).options.voiceId), ['v-saved'], 'the saved voice, no list without the key');
   assert.equal(radios[0].checked, true);
-  assert.equal(page.record.fetched.some((url) => url.includes('elevenlabs.io')), false, 'nothing asked of ElevenLabs');
 
   const button = dialog.querySelector('.vp-preview');
   button.click();
@@ -134,6 +133,9 @@ test('keys locked: the chooser offers the saved ElevenLabs voice, asks ElevenLab
   assert.deepEqual(asked.map((m) => [m.target.engine, m.target.options.voiceId, m.trigger]), [['elevenlabs', 'v-saved', 'explicit']]);
   assert.equal(JSON.stringify(asked).includes('sk-el'), false, 'the page sends no key');
 
+  const catalogUrl = page.window.chrome.runtime.getURL('models.json');
+  assert.deepEqual(new Set(page.record.fetched), new Set([catalogUrl]), 'a locked chooser fetches only the bundled catalog');
+
   // Unlocked, the same chooser lists the account's voices.
   const open = await openPage('popup.html', {
     profile: await browserProfile({ settings: { engine: 'elevenlabs', elevenlabs: { voiceId: 'v-saved', model: 'eleven_flash_v2_5' } }, keys: { elevenlabs: 'sk-el' } }), reply, fetch,
@@ -141,7 +143,7 @@ test('keys locked: the chooser offers the saved ElevenLabs voice, asks ElevenLab
   await wait(60);
   open.$('#voice').click();
   await until(() => open.$$('#voice-dialog .vp-list input[type=radio]').some((r) => JSON.parse(r.value).options.voiceId === 'v-other'), 'the account\'s voices');
-  assert.ok(open.record.fetched.some((url) => url.includes('api.elevenlabs.io/v1/voices')));
   open.$('#voice-dialog .dialog-done').click();
   await wait(100); // the popup's own load of the same list, started with the page, settles
+  assert.deepEqual(new Set(open.record.fetched), new Set([catalogUrl, 'https://api.elevenlabs.io/v1/voices']));
 });
