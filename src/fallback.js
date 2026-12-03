@@ -61,11 +61,25 @@ export function normaliseFallbacks(list) {
  * `timedOut`, and `cancelled` for a stop. Never a server's wording. `engine`: the voice that failed;
  * `online`: navigator.onLine. Reasons: 'offline', 'unreachable', 'no-key', 'auth', 'credit',
  * 'rate-limit', 'server', 'unavailable'. Locked keys: null here; the background decides.
+ *
+ * The spending limit (spending.js): a paid voice held back at the limit ('budget'), or because the
+ * limit couldn't be checked ('budget-unchecked'), goes to a backup only when the reader chose that
+ * for the limit (`whenReached` 'fallback'), and then only to a free one (planFallback).
  */
-export function failureReason({ code, status, timedOut, cancelled } = {}, { engine, online = true } = {}) {
+export function failureReason({ code, status, timedOut, cancelled } = {}, { engine, online = true, whenReached } = {}) {
   if (cancelled) return null; // stopped or moved on: never a backup
+  if (code === 'budget-reached' || code === 'budget-unavailable') {
+    if (whenReached !== 'fallback') return null;
+    return code === 'budget-reached' ? 'budget' : 'budget-unchecked';
+  }
   return REASONS[classifyError({ code, status, timedOut, engine, online })] || null;
 }
+
+// The reasons a backup reads because of the spending limit: only a free voice may (costTier), and one
+// that may cost money is skipped ('budget'), never asked about.
+const BUDGET_REASONS = new Set(['budget', 'budget-unchecked']);
+const freeOnly = (canUse) => (voice) => (costTier(voice) === 'free' ? canUse(voice) : { ok: false, code: 'budget' });
+const usableFor = (reason, canUse) => (BUDGET_REASONS.has(reason) ? freeOnly(canUse) : canUse);
 
 // The problem categories (diagnostics.js) a backup voice can get past. Not a request the voice
 // turned down, audio that won't play, keys locked or unreadable, or what isn't known.
@@ -110,6 +124,8 @@ const WHY = {
   server: (name) => `${name} is having problems`,
   unavailable: (name) => `${name} couldn't start`,
   locked: () => 'keys are locked',
+  budget: () => "this month's spending limit is reached",
+  'budget-unchecked': () => "Narro couldn't check the spending limit",
 };
 
 /** The player's line when a backup takes over, such as "Using backup: Kokoro (OpenAI is out of credit)". */
@@ -132,6 +148,19 @@ const UNTIL = {
 export function fallbackCard({ from, to, main, reason, goBack }) {
   const why = WHY[reason]?.(from);
   const title = why ? `${capital(why)}, so Narro switched to ${to}` : `Narro switched to ${to}`;
+  if (reason === 'budget') {
+    // The limit holds the main voice back until next month (or a higher limit): the backup reads to
+    // the end of this reading, never handing back at a paragraph only to be held back again.
+    return {
+      title,
+      body: `Reading carries on with ${to} to the end of this reading. ${main || 'Your voice'} makes no new speech until next month, unless you raise the limit.`,
+      actions: [
+        { action: 'ok', label: 'OK' },
+        { action: 'usage-settings', label: 'Open Usage & spend' },
+        { action: 'fallback-settings', label: 'Fallback settings' },
+      ],
+    };
+  }
   const body = `Reading carries on with ${to}, and ${(UNTIL[goBack] || UNTIL.page)(main || 'your voice')}.`;
   const actions = [
     { action: 'ok', label: 'OK' },
@@ -195,6 +224,17 @@ export async function nextFallback({ settings, after = -1, tried = [], canUse })
     return { next: { index, target, settings: voice }, skipped };
   }
   return { next: null, skipped };
+}
+
+/**
+ * Whether one of the reader's backups is free (costTier), so it can read on at the spending limit
+ * when the limit is set to switch to one (spending.js 'fallback').
+ */
+export function hasFreeFallback(settings) {
+  return normaliseFallbacks(settings?.fallbacks).some((target) => {
+    const voice = targetSettings(settings, target);
+    return !!voice && costTier(voice) === 'free';
+  });
 }
 
 /** What the reader needs to chunk text for a voice: its engine and speech settings, never a key. */
@@ -359,7 +399,7 @@ export async function planFallback({
     state.primaryError ||= { message, detail, reason, code, status, timedOut };
   }
   for (const id of [primary, voiceIdentity(failed)]) if (!state.tried.includes(id)) state.tried.push(id);
-  const planned = await takeNext({ state, settings, event, failed, canUse, consent, newId });
+  const planned = await takeNext({ state, settings, event, failed, canUse: usableFor(event.reason, canUse), consent, newId });
   if (!(await stillSpeaking())) return { send: null, state: undefined }; // stopped meanwhile
   return planned;
 }
@@ -387,6 +427,7 @@ export async function decideFallback({
   delete state.pending;
   const failed = (state.target && targetSettings(settings, state.target)) || settings;
   const event = { ...state.primaryError, seq: pending.seq, reason: pending.reason };
+  canUse = usableFor(pending.reason, canUse);
   if (choice === 'use') {
     const voice = targetSettings(settings, listed);
     const usable = await Promise.resolve().then(() => canUse(voice)).catch(() => ({ ok: false, code: 'unknown' }));

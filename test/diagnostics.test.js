@@ -51,13 +51,25 @@ test('the free voice offered: Kokoro for cloud voices and servers, the system vo
   assert.equal(freeVoiceFor('nonsense'), null);
 });
 
-test('every category has advice, and actions only from retry, settings and free-voice', () => {
+test('the spending limit: its own codes and cards, a free voice and Usage & spend offered, never "something went wrong"', () => {
+  assert.equal(classifyError({ code: 'budget-reached', engine: 'openai' }), 'budget-reached');
+  assert.equal(classifyError({ code: 'budget-unavailable', engine: 'openai' }), 'budget-unavailable');
+  const reached = recoveryFor('budget-reached', { engine: 'openai', name: 'OpenAI' });
+  assert.equal(reached.title, "This month's spending limit is reached");
+  assert.deepEqual(reached.actions.map((a) => a.action), ['free-voice', 'usage-settings']);
+  const unchecked = recoveryFor('budget-unavailable', { engine: 'gemini', name: 'Gemini' });
+  assert.equal(unchecked.title, "Narro couldn't check your spending limit");
+  assert.match(unchecked.body, /nothing was sent to Gemini/);
+  assert.deepEqual(unchecked.actions.map((a) => a.action), ['retry', 'free-voice', 'usage-settings']);
+});
+
+test('every category has advice, and actions only from retry, settings, usage-settings and free-voice', () => {
   for (const category of ERROR_CATEGORIES) {
     const advice = recoveryFor(category, { engine: 'openai', name: 'OpenAI' });
     assert.ok(['error', 'lock', 'info'].includes(advice.tone), category);
     assert.ok(advice.title, category);
     for (const { action, label } of advice.actions) {
-      assert.ok(['retry', 'settings', 'free-voice'].includes(action), `${category}: ${action}`);
+      assert.ok(['retry', 'settings', 'usage-settings', 'free-voice'].includes(action), `${category}: ${action}`);
       assert.ok(label);
     }
   }

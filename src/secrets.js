@@ -31,9 +31,26 @@
 // The key API for Narro's pages is `secrets` (below): state, get, getMany, use, set, delete, copy,
 // setMode, unlock, lock, changePassphrase, reset, setIdleLock, expire and onChange. Settings are
 // saved through writeSettings, which first moves any keys still in them (from Narro 1.5 and earlier)
-// into this store, in the same write that removes them from the settings.
+// into this store, in the same write that removes them from the settings. A change to the settings
+// that a key must follow (a saved server deleted, moved to another address, or copied) is made with
+// writeSettingsAndKeys: the settings and the keys change together, under the lock. Keys read with the
+// addresses they belong to (a keys file) come from readSettingsAndKeys, in one hold.
+//
+// While passphrase-protected keys are locked, a key can still be forgotten: the record lists its
+// name under `drop` (names only, like `ids`), it's never given out again, and the next unlock or
+// change of the keys removes it for good.
+//
+// The passphrase box also holds, with the keys, the endpoint each saved server's key is for (see
+// bindingsFor). Every write of the box while unlocked binds them to the settings as stored then, and
+// a settings write that moves a saved server while unlocked rebinds its key (the key follows an
+// address edited on the settings page). An unlock, or a passphrase change while locked, gives out no
+// key whose server the stored settings now put at another endpoint: so a key never follows a server
+// moved while locked, whether or not the drop list (outside the encryption) survived, and an address
+// edited while locked loses its key. Keys from a box written before this, and keys found in old
+// settings while locked, are bound at the next unlock.
 
 import { DEFAULT_IDLE_LOCK_MINUTES, isIdleLockMinutes } from './key-modes.js';
+import { serverEndpoint } from './local-profiles.js';
 
 export const SECRET_MODES = Object.freeze(['remember', 'session', 'passphrase']);
 export const STORE_KEY = 'secretStore'; // chrome.storage.local
@@ -50,7 +67,8 @@ export const KDF_MIN_ITERATIONS = 600_000;
 export const KDF_MAX_ITERATIONS = 10_000_000;
 export const PASSPHRASE_MIN_LENGTH = 8;
 const PASSPHRASE_MAX_LENGTH = 1024;
-const MAX_SECRET_LENGTH = 8192;
+/** The longest key the store keeps. */
+export const MAX_SECRET_LENGTH = 8192;
 
 // The engines with an API key of their own; a local server's key belongs to its saved profile.
 export const ENGINE_SECRET_IDS = Object.freeze(['openai', 'elevenlabs', 'gemini', 'openrouter']);
@@ -90,6 +108,74 @@ function serverExists(id, settings) {
   const profiles = Array.isArray(settings?.localServerProfiles) ? settings.localServerProfiles : [];
   return id === secretIdFor(settings, 'localServer') || profiles.some((p) => p?.id === id.slice(PROFILE_PREFIX.length));
 }
+
+/**
+ * Each saved server's key name, with the endpoint it's at (local-profiles.js serverEndpoint, null for
+ * an address that isn't http(s)): the server in use wins over its saved copy, as in syncProfiles.
+ * The one place that says which server a key belongs to (key moves, the keys file).
+ */
+export function serverEndpoints(settings) {
+  const endpoints = new Map();
+  const profiles = Array.isArray(settings?.localServerProfiles) ? settings.localServerProfiles : [];
+  for (const profile of profiles) {
+    if (profile && typeof profile.id === 'string' && PROFILE_ID.test(profile.id)) endpoints.set(profileSecretId(profile.id), serverEndpoint(profile.baseUrl));
+  }
+  const inUse = secretIdFor(settings, 'localServer');
+  if (inUse) endpoints.set(inUse, serverEndpoint(settings?.localServer?.baseUrl));
+  return endpoints;
+}
+
+/**
+ * The keys to forget when the settings go from `before` to `after`, so a server's key is only ever
+ * sent where it was entered for: the key of each saved server that `after` moves to another endpoint,
+ * adds (a key left under its id is stale) or removes.
+ */
+export function serverKeysToForget(before, after) {
+  const was = serverEndpoints(before);
+  const now = serverEndpoints(after);
+  return [...new Set([...was.keys(), ...now.keys()])].filter((id) => !was.has(id) || !now.has(id) || was.get(id) !== now.get(id)).sort();
+}
+
+// --- Inside the passphrase box: the endpoint each server key is for -----------------------------
+
+// Not a key name, so cleanValues (and a Narro from before this) leaves it out of the keys.
+const BINDINGS = '@at';
+
+/**
+ * The endpoint each saved server's key in `values` is for, by `settings` (serverEndpoints: null for an
+ * address that isn't http(s), '' for a key whose server isn't in the settings).
+ */
+function bindingsFor(values, settings) {
+  const endpoints = serverEndpoints(settings ?? {});
+  const at = {};
+  for (const id of Object.keys(values).sort()) {
+    if (!ENGINE_SECRET_IDS.includes(id)) at[id] = endpoints.has(id) ? endpoints.get(id) : '';
+  }
+  return at;
+}
+
+// The bindings in an opened box, or null for a box written before there were any.
+function bindingsIn(plain) {
+  const at = plain?.[BINDINGS];
+  if (!at || typeof at !== 'object' || Array.isArray(at)) return null;
+  return Object.fromEntries(Object.entries(at).filter(([id, endpoint]) => isSecretId(id) && (typeof endpoint === 'string' || endpoint === null)));
+}
+
+/**
+ * `values` without the server keys the box binds to another endpoint than `settings` now give them.
+ * A key the box doesn't bind (a box from before bindings, a key found in old settings while locked)
+ * is kept, and bound when the box is next written.
+ */
+function heldToBindings(values, at, settings) {
+  if (!at || !settings) return values;
+  const now = bindingsFor(values, settings);
+  return Object.fromEntries(Object.entries(values).filter(([id]) => !Object.hasOwn(at, id) || !Object.hasOwn(now, id) || at[id] === now[id]));
+}
+
+// Whether a change of settings moves, adds or removes a saved server (its key's binding changes).
+const movesServers = (before, after) => serverKeysToForget(before ?? {}, after ?? {}).length > 0;
+// No bindings written (a box without server keys) is the same as none to write.
+const sameBindings = (a, b) => JSON.stringify(a ?? {}) === JSON.stringify(b ?? {});
 
 // --- Keys left in settings by Narro 1.5 and earlier ---------------------------------------------
 
@@ -191,6 +277,43 @@ function cleanValues(object) {
     if (isSecretId(id) && typeof value === 'string' && value) values[id] = value;
   }
   return values;
+}
+
+// The names of keys forgotten while passphrase-protected keys were locked (see writeSettingsAndKeys).
+const dropList = (record) => (Array.isArray(record?.drop) ? record.drop.filter(isSecretId) : []);
+
+// `values` without the keys forgotten while locked.
+function withoutDropped(record, values) {
+  const drop = dropList(record);
+  if (!drop.length) return values;
+  const kept = { ...values };
+  for (const id of drop) delete kept[id];
+  return kept;
+}
+
+// What writeSettingsAndKeys is asked to do, checked: { settings, forget, copy, set }.
+function checkChange(change) {
+  if (!change || typeof change !== 'object' || Array.isArray(change)) throw new TypeError('A change of settings and keys must be an object.');
+  const { settings, forget = [], copy = [], set = {} } = change;
+  if (settings !== undefined && (!settings || typeof settings !== 'object' || Array.isArray(settings))) throw new TypeError('Settings must be an object.');
+  if (!Array.isArray(forget) || !Array.isArray(copy) || !set || typeof set !== 'object' || Array.isArray(set)) {
+    throw new TypeError('Keys to forget and copy are lists, and keys to store an object.');
+  }
+  const named = (id) => {
+    if (!isSecretId(id)) throw new TypeError(`Not a key name: ${String(id).slice(0, 80)}`);
+    return id;
+  };
+  forget.forEach(named);
+  for (const pair of copy) {
+    if (!Array.isArray(pair) || pair.length !== 2) throw new TypeError('A key to copy is [from, to].');
+    pair.forEach(named);
+  }
+  for (const [id, value] of Object.entries(set)) {
+    named(id);
+    if (typeof value !== 'string') throw new TypeError('A key must be text.');
+    if (value.length > MAX_SECRET_LENGTH) throw new RangeError('That key is too long.');
+  }
+  return { settings, forget: [...new Set(forget)], copy: copy.map(([from, to]) => [from, to]), set: { ...set } };
 }
 
 // Additional authenticated data: binds a box to what it is, so a box can't be moved between modes or
@@ -448,9 +571,27 @@ export function createSecretStore({
     return { iv: toBase64(iv), ct: toBase64(ciphertext) };
   }
 
-  async function openBox(key, box, ad) {
+  async function openPlain(key, box, ad) {
     const plain = await subtle.decrypt({ name: 'AES-GCM', iv: fromBase64(box.iv), additionalData: ad }, key, fromBase64(box.ct));
-    return cleanValues(JSON.parse(decoder.decode(plain)));
+    return JSON.parse(decoder.decode(plain));
+  }
+
+  async function openBox(key, box, ad) {
+    return cleanValues(await openPlain(key, box, ad));
+  }
+
+  // A passphrase box's keys and their bindings: { values, at } (at: null for a box without).
+  async function openBound(key, record) {
+    const plain = await openPlain(key, record.box, associatedData('passphrase', record.kdf));
+    return { values: cleanValues(plain), at: bindingsIn(plain) };
+  }
+
+  // Seals `values` in a passphrase box, each server key bound to its endpoint by `settings`. No
+  // bindings are written for keys without servers to bind (an empty box stays the size of one).
+  async function sealBound(key, values, kdf, settings) {
+    const clean = cleanValues(values);
+    const at = bindingsFor(clean, settings);
+    return seal(key, Object.keys(at).length ? { ...clean, [BINDINGS]: at } : clean, associatedData('passphrase', kdf));
   }
 
   async function derive(passphrase, kdf) {
@@ -510,9 +651,10 @@ export function createSecretStore({
         } catch {
           throw new SecretsUnreadableError('Your passphrase-protected API keys are damaged.');
         }
-        // Keys found in old settings while locked, not yet folded in (see migrate).
+        // Keys found in old settings while locked, not yet folded in (see migrate); keys forgotten
+        // while locked are left out.
         const pending = record.pending ? await openWithDeviceKey(record.pending, 'pending') : {};
-        return { ...values, ...pending };
+        return { ...withoutDropped(record, values), ...pending };
       }
     }
     return {};
@@ -533,8 +675,8 @@ export function createSecretStore({
       case 'passphrase': {
         const key = await unlockedKey(record);
         if (!key) throw new SecretsLockedError();
-        const box = await seal(key, clean, associatedData('passphrase', record.kdf));
-        const { pending, ...rest } = record;
+        const box = await sealBound(key, clean, record.kdf, await storedSettings());
+        const { pending, drop, ...rest } = record;
         await local.set({ [STORE_KEY]: { ...rest, box, ids: idsOf(clean) } });
       }
     }
@@ -546,7 +688,10 @@ export function createSecretStore({
     const earlier = record.pending ? await openWithDeviceKey(record.pending, 'pending') : {};
     const pending = await seal(await deviceKeys.getOrCreate(), { ...earlier, ...found }, associatedData('pending'));
     const ids = listedIds(record);
-    return { ...record, pending, ...(ids ? { ids: [...new Set([...ids, ...idsOf(found)])].sort() } : {}) };
+    // A key found now is newer than its name's place on the drop list.
+    const { drop, ...rest } = record;
+    const dropped = dropList(record).filter((id) => !Object.hasOwn(found, id));
+    return { ...rest, pending, ...(ids ? { ids: [...new Set([...ids, ...idsOf(found)])].sort() } : {}), ...(dropped.length ? { drop: dropped } : {}) };
   }
 
   // Moves keys out of the stored settings. Returns the settings write to make with the store's, or
@@ -576,8 +721,8 @@ export function createSecretStore({
         const key = await unlockedKey(record);
         if (!key) return { settings: stripped, [STORE_KEY]: await addPending(record, found) };
         const values = { ...(await readValues(record)), ...found };
-        const box = await seal(key, values, associatedData('passphrase', record.kdf));
-        const { pending, ...rest } = record;
+        const box = await sealBound(key, values, record.kdf, stripped);
+        const { pending, drop, ...rest } = record;
         return { settings: stripped, [STORE_KEY]: { ...rest, box, ids: idsOf(values) } };
       }
     }
@@ -651,14 +796,17 @@ export function createSecretStore({
   async function openWithPassphrase(record, passphrase) {
     const raw = await derive(checkPassphrase(passphrase), record.kdf);
     const key = await aesKey(raw);
-    let values;
+    let opened;
     try {
-      values = await openBox(key, record.box, associatedData('passphrase', record.kdf));
+      opened = await openBound(key, record);
     } catch {
       throw new WrongPassphraseError();
     }
     const pending = record.pending ? await openWithDeviceKey(record.pending, 'pending') : {};
-    return { raw, key, values: { ...values, ...pending } };
+    // A server key whose server the settings now put at another endpoint than it was saved for (moved
+    // while locked) is left out, whether or not the drop list says so.
+    const kept = heldToBindings(withoutDropped(record, opened.values), opened.at, await storedSettings());
+    return { raw, key, at: opened.at, values: { ...kept, ...pending } };
   }
 
   // Writes a passphrase record for `values` under a new salt, and keeps it unlocked.
@@ -667,7 +815,7 @@ export function createSecretStore({
     const raw = await derive(passphrase, kdf);
     const record = { v: FORMAT, mode: 'passphrase', id: newRecordId(), kdf };
     const clean = cleanValues(values);
-    const box = await seal(await aesKey(raw), clean, associatedData('passphrase', kdf));
+    const box = await sealBound(await aesKey(raw), clean, kdf, await storedSettings());
     await local.set({ [STORE_KEY]: { ...record, box, ids: idsOf(clean) } });
     await session.set(await unlockedEntries(record, raw));
   }
@@ -676,6 +824,30 @@ export function createSecretStore({
   async function storedSettings() {
     const { settings } = await local.get('settings');
     return settings && typeof settings === 'object' && !Array.isArray(settings) ? settings : null;
+  }
+
+  // The passphrase record with its box bound to `settings`, for a settings write that moves a saved
+  // server: its key follows the address. Only while unlocked, and only a readable box; otherwise null
+  // and the settings are written alone (locked, a key whose server moved is left out at the unlock).
+  // Under the lock only.
+  async function reboundBox(settings) {
+    let record;
+    try {
+      record = parseRecord(await readLocal());
+    } catch {
+      return null;
+    }
+    if (record.mode !== 'passphrase' || !record.box) return null;
+    const key = await unlockedKey(record);
+    if (!key) return null;
+    let opened;
+    try {
+      opened = await openBound(key, record);
+    } catch {
+      return null;
+    }
+    if (sameBindings(opened.at, bindingsFor(opened.values, settings))) return null;
+    return { ...record, box: await sealBound(key, opened.values, record.kdf, settings) };
   }
 
   const api = {
@@ -720,6 +892,22 @@ export function createSecretStore({
       ids.forEach(checkId);
       const values = await valuesNow();
       return Object.fromEntries(ids.map((id) => [id, values[id] ?? '']));
+    },
+
+    /**
+     * The stored settings (without keys) and the keys `pick(settings)` names ('' when not stored), read
+     * in one hold: each key comes with the address it was saved for, as a keys file needs. `pick` is
+     * synchronous and returns key names. Throws while locked or unreadable, like get.
+     */
+    readSettingsAndKeys(pick) {
+      return withLock(async () => {
+        const { values } = await readLocked();
+        const settings = withoutSecrets((await local.get('settings')).settings ?? {});
+        const ids = pick(structuredClone(settings));
+        if (!Array.isArray(ids)) throw new TypeError('Expected a list of key names.');
+        ids.forEach(checkId);
+        return { settings, values: Object.fromEntries(ids.map((id) => [id, values[id] ?? ''])) };
+      });
     },
 
     /**
@@ -804,13 +992,14 @@ export function createSecretStore({
      * Unlocks passphrase-protected keys until lock(), the idle lock, or Chrome closes. A wrong
      * passphrase throws WrongPassphraseError. An aborted `signal` leaves them locked. Keys kept with an
      * older, lower work factor are re-encrypted with the current one. Keys of saved servers deleted
-     * while locked are dropped, and a record from before records listed their keys' names gets the list.
+     * while locked, and keys forgotten while locked (writeSettingsAndKeys), are dropped, and a record
+     * from before records listed their keys' names gets the list.
      */
     async unlock(passphrase, { signal } = {}) {
       await withMigrated(async () => {
         const record = parseRecord(await readLocal());
         if (record.mode !== 'passphrase') return;
-        const { raw, key, values } = await openWithPassphrase(record, passphrase);
+        const { raw, key, at, values } = await openWithPassphrase(record, passphrase);
         signal?.throwIfAborted();
         const settings = await storedSettings();
         const kept = settings ? Object.fromEntries(Object.entries(values).filter(([id]) => serverExists(id, settings))) : values;
@@ -819,9 +1008,12 @@ export function createSecretStore({
           return;
         }
         const ids = idsOf(kept);
-        if (JSON.stringify(listedIds(record)) !== JSON.stringify(ids)) {
-          const box = await seal(key, kept, associatedData('passphrase', record.kdf));
-          await local.set({ [STORE_KEY]: { ...record, box, ids } });
+        // Rewritten when a key went, the drop list is done with, or a key isn't bound as the settings
+        // now say (a box from before bindings: bound now).
+        if (JSON.stringify(listedIds(record)) !== JSON.stringify(ids) || record.drop || !sameBindings(at, bindingsFor(cleanValues(kept), settings))) {
+          const box = await sealBound(key, kept, record.kdf, settings);
+          const { drop, ...rest } = record;
+          await local.set({ [STORE_KEY]: { ...rest, box, ids } });
         }
         await session.set(await unlockedEntries(record, raw));
       }, signal);
@@ -912,6 +1104,27 @@ export function createSecretStore({
      * moved first, in the same write; if that fails, they're left where they were.
      */
     writeSettings(next) {
+      return api.writeSettingsAndKeys((stored) => ({ settings: typeof next === 'function' ? next(stored) : next }));
+    },
+
+    /**
+     * Saves settings and changes keys as one change, under the lock. `next(stored)` gets the stored
+     * settings (without keys) and returns at once (it mustn't wait, or use this store)
+     * { settings, forget, copy, set }: the settings to save (undefined leaves them as they are), key
+     * names to forget, [from, to] pairs to copy (as copy does), and { name: key } to store ('' deletes).
+     *
+     * Keys are forgotten first, then copied, then stored. Forgetting works while passphrase-protected
+     * keys are locked: the names go on the record's drop list, those keys are never given out again,
+     * and the next unlock removes them. Copying or storing needs the keys readable: while locked it
+     * throws SecretsLockedError, and nothing changes. With the keys unreadable, any change to them
+     * throws SecretsUnreadableError, and nothing changes.
+     *
+     * Kept on this device or with a passphrase, the settings and the keys are one write. Until the
+     * browser closes, they're in two storage areas: keys are forgotten before the settings are written
+     * and copied or stored after, so stopping in between never gives a key to the wrong server.
+     * Resolves with { forgotten, stored }: the names forgotten (or dropped) and the names changed.
+     */
+    writeSettingsAndKeys(next) {
       return withLock(async () => {
         let moved = true;
         try {
@@ -921,9 +1134,83 @@ export function createSecretStore({
           console.error('Narro: API keys could not be moved out of the settings yet.', error);
         }
         const { settings: stored } = await local.get('settings');
-        const value = typeof next === 'function' ? next(withoutSecrets(stored ?? {})) : next;
-        const clean = withoutSecrets(value);
-        await local.set({ settings: moved ? clean : restoreLegacy(clean, stored) });
+        const change = checkChange(next(withoutSecrets(stored ?? {})));
+        const writes = {};
+        if (change.settings !== undefined) {
+          const clean = withoutSecrets(change.settings);
+          writes.settings = moved ? clean : restoreLegacy(clean, stored);
+        }
+        const setIds = Object.keys(change.set);
+        // The settings as they'll be stored, which the passphrase box's bindings follow.
+        const after = writes.settings !== undefined ? writes.settings : stored;
+        if (!change.forget.length && !change.copy.length && !setIds.length) {
+          if (writes.settings !== undefined) {
+            const rebound = moved && movesServers(stored, after) ? await reboundBox(after) : null;
+            if (rebound) writes[STORE_KEY] = rebound;
+            await local.set(writes);
+          }
+          return { forgotten: [], stored: [] };
+        }
+        if (!moved) throw new Error('Your API keys could not be moved out of the settings yet. Try again.');
+        const record = parseRecord(await readLocal());
+        const key = record.mode === 'passphrase' ? await unlockedKey(record) : null;
+
+        if (record.mode === 'passphrase' && !key) {
+          if (change.copy.length || setIds.length) throw new SecretsLockedError();
+          // Locked: note the names, and take them out of the keys found while locked and of the list.
+          const listed = listedIds(record);
+          let pending = record.pending ? await openWithDeviceKey(record.pending, 'pending') : null;
+          const forgotten = change.forget.filter((id) => !listed || listed.includes(id) || (pending && Object.hasOwn(pending, id)));
+          if (!forgotten.length) {
+            if (writes.settings !== undefined) await local.set(writes);
+            return { forgotten: [], stored: [] };
+          }
+          const { pending: _pending, drop: _drop, ...rest } = record;
+          const next = { ...rest, drop: [...new Set([...dropList(record), ...forgotten])].sort() };
+          if (listed) next.ids = listed.filter((id) => !forgotten.includes(id));
+          if (pending) {
+            for (const id of forgotten) delete pending[id];
+            if (Object.keys(pending).length) next.pending = await seal(await deviceKeys.getOrCreate(), pending, associatedData('pending'));
+          }
+          await local.set({ ...writes, [STORE_KEY]: next });
+          return { forgotten, stored: [] };
+        }
+
+        const values = await readValues(record);
+        const forgotten = change.forget.filter((id) => Object.hasOwn(values, id));
+        for (const id of change.forget) delete values[id];
+        if (record.mode === 'session' && forgotten.length) await writeValues(record, values);
+        const before = JSON.stringify(cleanValues(values));
+        for (const [from, to] of change.copy) {
+          if (values[from]) values[to] = values[from];
+          else delete values[to];
+        }
+        for (const [id, value] of Object.entries(change.set)) {
+          if (value) values[id] = value;
+          else delete values[id];
+        }
+        const changed = JSON.stringify(cleanValues(values)) !== before;
+        const storedIds = [...new Set([...change.copy.map(([, to]) => to), ...setIds])].sort();
+        const clean = cleanValues(values);
+        if (record.mode === 'session') {
+          if (writes.settings !== undefined) await local.set(writes);
+          if (changed) await writeValues(record, values);
+        } else {
+          const rebind = record.mode === 'passphrase' && movesServers(stored, after);
+          if (forgotten.length || changed || rebind) {
+            if (record.mode === 'remember') {
+              const box = Object.keys(clean).length ? await seal(await deviceKeys.getOrCreate(), clean, associatedData('remember')) : null;
+              writes[STORE_KEY] = { v: FORMAT, mode: 'remember', box };
+            } else {
+              const box = await sealBound(key, clean, record.kdf, after);
+              const { pending, drop, ...rest } = record;
+              writes[STORE_KEY] = { ...rest, box, ids: idsOf(clean) };
+            }
+          }
+          if (Object.keys(writes).length) await local.set(writes);
+        }
+        if (storedIds.length) await touch(record).catch(() => {});
+        return { forgotten, stored: storedIds };
       });
     },
 
@@ -992,7 +1279,7 @@ function alarmWake() {
   };
 }
 
-const METHODS = ['state', 'get', 'getMany', 'use', 'set', 'delete', 'copy', 'setMode', 'unlock', 'lock', 'changePassphrase', 'reset', 'setIdleLock', 'expire', 'migrate', 'writeSettings', 'onChange'];
+const METHODS = ['state', 'get', 'getMany', 'use', 'set', 'delete', 'copy', 'setMode', 'unlock', 'lock', 'changePassphrase', 'reset', 'setIdleLock', 'expire', 'migrate', 'writeSettings', 'writeSettingsAndKeys', 'readSettingsAndKeys', 'onChange'];
 
 // Each method opens the store when first called; outside Narro's pages the promise rejects.
 const call = (name) => (...args) => {

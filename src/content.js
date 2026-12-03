@@ -296,6 +296,9 @@ function main() {
       options: voice.options && typeof voice.options === 'object' ? voice.options : {},
       notice: prefs.notify ? text(backup.notice) : '',
       sticky,
+      // Took over at the spending limit: the main voice would only be held back again, so this
+      // backup reads to the end of the reading (the next reading tries the main voice first).
+      held: backup.reason === 'budget',
     };
     if (announce && prefs.notify) {
       ui.showNotice(fallbackCard({
@@ -330,7 +333,7 @@ function main() {
 
   // A paragraph or page starts: back to the main voice if the reader's preference says so here.
   function goBackAt(boundary) {
-    if (!state.fallback || state.fallback.sticky) return;
+    if (!state.fallback || state.fallback.sticky || state.fallback.held) return;
     const { goBack } = fallbackPrefs(state.settings);
     if (goBack === 'paragraph' || (goBack === 'page' && boundary === 'page')) backToMainVoice();
   }

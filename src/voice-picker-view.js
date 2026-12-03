@@ -57,6 +57,9 @@ export function previewProblem(result) {
     unreadable: "Narro can't read your API keys.",
     'no-access': 'Narro has no access to this voice yet.',
     'unknown-voice': 'That voice is no longer available.',
+    // The spending limit (spending.js): a preview a paid voice makes is held to it like reading.
+    'budget-reached': "This month's spending limit is reached, so paid voices make no new previews. Ones you've heard before still play.",
+    'budget-unavailable': "Narro couldn't check your spending limit, so nothing was sent. Try again in a moment.",
     cancelled: '',
   };
   if (Object.hasOwn(said, result.code)) return said[result.code];

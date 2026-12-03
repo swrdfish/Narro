@@ -3,11 +3,13 @@
 // costs, whether it works offline and what it downloads, then the chosen engine's own settings.
 // The toolbar popup (popup.html) is the remote control; it changes the voice and speed too.
 //
-// The page keeps a copy of the settings, saves it a moment after each edit, and follows changes made
-// anywhere else (the popup, the player, another settings tab). API keys are kept by secrets.js.
+// The page keeps a copy of the settings, saves what was edited a moment after each edit (only that:
+// settings.js settingsCopy), and follows changes made anywhere else (the popup, the player, another
+// settings tab, a restore, Chrome sync). API keys are kept by secrets.js.
 
 import {
-  getSettings, getSettingsForOptions, originsFor, isRealtimeModel, bringUpToDate, SUPERTONIC_LANGUAGES, updateSettings,
+  getSettings, getSettingsForOptions, originsFor, isRealtimeModel, bringUpToDate, SUPERTONIC_LANGUAGES, updateSettings, settingsCopy,
+  updateSettingsAndKeys,
 } from './settings.js';
 import { PAGE_SHORTCUTS, shortcutKeys } from './shortcuts.js';
 import { enhanceSelects } from './select.js';
@@ -15,11 +17,11 @@ import { testSpeech, hideKey } from './engines.js';
 import { watchForNewDay } from './new-day.js';
 import { parseVoiceList } from './local-server.js';
 import {
-  updateActiveProfile, switchProfile, addProfile, deleteProfile, renameProfile, profileLabel, activeProfile,
+  updateActiveProfile, switchProfile, addProfile, deleteProfile, renameProfile, profileLabel, activeProfile, syncProfiles, serverEndpoint,
 } from './local-profiles.js';
 import { setUpKeyStorage } from './key-storage.js';
 import { keyVaultAdapter } from './key-vault-adapter.js';
-import { secrets, secretIdFor, profileSecretId, withoutSecrets, ENGINE_SECRET_IDS } from './secrets.js';
+import { secrets, secretIdFor, profileSecretId, withoutSecrets, serverEndpoints, ENGINE_SECRET_IDS } from './secrets.js';
 import { modelIdleMinutes, modelIdleOptions } from './model-idle.js';
 import { setUpNowReading } from './now-reading.js';
 import {
@@ -31,7 +33,9 @@ import {
   loadElevenLabsVoices, loadOpenRouterModels, loadSystemVoices, loadLocalServerLists,
 } from './voice-lists.js';
 import { requestEngineAccess, chooseEngine as chooseWithAccess, serviceName } from './engine-access.js';
-import { orderSections, sectionFromHash, OPEN_SECTION_KEY } from './settings-sections.js';
+import { orderSections, sectionFromHash, OPEN_SECTION_KEY, EXTRA_SECTIONS } from './settings-sections.js';
+import { usageSection } from './usage-section.js';
+import { backupsSection } from './backup-section.js';
 import { icon, addRevealButtons, fillChoices, updateRangeFill, rateText } from './ui.js';
 import { openVoicePicker } from './voice-picker.js';
 import { followVoicePickerRequests } from './voice-picker-request.js';
@@ -63,6 +67,9 @@ function setStatus(text, isError = false) {
 
 // --- Sections: a tab each, shown one at a time. options.html#keys opens API keys. ---
 
+// The sections features add (settings-sections.js), listed here so they're on this page only: the
+// popup reads settings-sections.js too, and never loads them.
+EXTRA_SECTIONS.push(usageSection, backupsSection);
 const sections = orderSections();
 const mounted = new Set();
 
@@ -564,7 +571,7 @@ let keyStatus = null; // what the key vault last reported (key-storage.js), or n
 let keysBlocked = ''; // 'locked', or why the keys can't be read, or '' when they were read
 let keyReads = 0; // the latest read of the keys
 let keyProblemShown = false; // whether the status line says why the keys couldn't be read
-const keyEdits = new Map(); // secret id → { value, timer }: typed here, not yet sent
+const keyEdits = new Map(); // secret id → { value, timer, at }: typed here, not yet sent
 const keyWrites = new Map(); // secret id → the save on its way
 
 // Whether the key under `id` is being edited here, so a read mustn't replace what the field shows.
@@ -623,15 +630,57 @@ function showKeyState() {
   }
 }
 
+// Where a saved server's key would be sent, by the page's settings (null: not a server's key; '' for
+// a server whose address isn't one Narro can reach).
+const serverKeyAt = (id, from = settings) => (isServerKey(id) ? serverEndpoints(from).get(id) ?? '' : null);
+const isServerKey = (id) => !ENGINE_SECRET_IDS.includes(id);
+
 // Saves a key field's value, a moment after typing stops (or `now`). The key's name is taken when
 // the field is edited: a local server key typed just before switching servers stays with the server
-// it was typed for.
+// it was typed for. So is the address it's for (`at`): it's saved only while its server is still
+// there, so a key typed just before a restore or Chrome sync moved its server never goes with it.
 function saveKey(path, value, { now = false } = {}) {
   const id = keyIdFor(path);
   if (!id) return Promise.resolve();
   clearTimeout(keyEdits.get(id)?.timer);
-  keyEdits.set(id, { value, timer: now ? null : setTimeout(() => sendKey(id), 300) });
+  keyEdits.set(id, { value, at: serverKeyAt(id), timer: now ? null : setTimeout(() => sendKey(id), 300) });
   return now ? sendKey(id) : Promise.resolve();
+}
+
+// The person moved the server in use here (its address field): a key typed for it goes with it, as a
+// saved key does.
+function keyEditsFollow() {
+  const id = secretIdFor(settings, 'localServer');
+  const edit = id && keyEdits.get(id);
+  if (edit) edit.at = serverKeyAt(id);
+}
+
+// A key typed here for a server that a change made elsewhere has moved or deleted: dropped, and its
+// field emptied, before anything could send it to the new address.
+function dropMovedKeyEdits(before, after) {
+  const moved = [];
+  for (const [id, edit] of keyEdits) {
+    if (edit.at === null || serverKeyAt(id, after) === edit.at) continue;
+    clearTimeout(edit.timer);
+    keyEdits.delete(id);
+    moved.push(id);
+  }
+  if (!moved.length) return;
+  const inUse = secretIdFor(before, 'localServer');
+  if (moved.includes(inUse)) after.localServer.apiKey = '';
+  setStatus("A server's address changed elsewhere (a restore or Chrome sync) before its API key was saved. Enter the key again for the server as it is now.", true);
+}
+
+// A saved server's key is stored only if the stored settings still put its server where it was typed
+// for, checked in the same hold as the write (settings.js updateSettingsAndKeys, which reads them as
+// this page does: over the defaults). This page's own edits not yet saved go first, so an address
+// changed here counts.
+async function storeServerKey(id, { value, at }) {
+  if (saveTimer !== null) await persistNow();
+  const { stored } = await updateSettingsAndKeys((now) => (serverKeyAt(id, now) === at ? { set: { [id]: value } } : undefined));
+  if (!stored.includes(id)) {
+    setStatus("A server's address changed elsewhere (a restore or Chrome sync) before its API key was saved. Enter the key again for the server as it is now.", true);
+  }
 }
 
 function sendKey(id) {
@@ -639,7 +688,7 @@ function sendKey(id) {
   if (!edit) return keyWrites.get(id) ?? Promise.resolve();
   clearTimeout(edit.timer);
   keyEdits.delete(id);
-  const write = secrets.set(id, edit.value)
+  const write = (edit.at === null ? secrets.set(id, edit.value) : storeServerKey(id, edit))
     .catch((error) => setStatus(`Couldn't save the API key: ${error.message}`, true))
     .finally(() => {
       if (keyWrites.get(id) !== write) return;
@@ -664,9 +713,12 @@ async function dropKeyEdits() {
 }
 
 // Settings read again from storage have no keys: keep showing the page's until the keys are read.
+// A server's key stays only while it's the same saved server at the same endpoint: a restore or sync
+// that moves the server elsewhere has forgotten its key (settings.js updateSettingsAndKeys).
 function keepKeys(from, to) {
   for (const engine of ENGINE_SECRET_IDS) to[engine].apiKey = from[engine]?.apiKey ?? '';
-  const sameServer = secretIdFor(from, 'localServer') === secretIdFor(to, 'localServer');
+  const sameServer = secretIdFor(from, 'localServer') === secretIdFor(to, 'localServer')
+    && serverEndpoint(from.localServer?.baseUrl) === serverEndpoint(to.localServer?.baseUrl);
   to.localServer.apiKey = sameServer ? from.localServer?.apiKey ?? '' : '';
 }
 
@@ -789,33 +841,40 @@ async function useProfile(id) {
 
 async function addServer() {
   const from = secretIdFor(settings, 'localServer');
-  addProfile(settings);
-  // Saved before its key is copied, so the key always has its server (an unlock drops the keys of
-  // servers that are gone).
-  await persistNow();
-  // The copy uses the same server, so it gets the same key, as typed so far. While the keys are
-  // locked it starts without one.
+  // The copy uses the same server, so it gets the same key, as typed so far.
   await saveKeysNow();
-  await secrets.copy(from, profileSecretId(settings.activeLocalProfile))
-    .catch((error) => setStatus(`Couldn't copy the API key: ${error.message}`, true));
+  const profile = addProfile(settings);
+  const to = profileSecretId(profile.id);
+  // Saved with a copy of its key, in one change, so the key never exists without its server. While
+  // the keys are locked (or can't be read) it starts without one.
+  await persistNow((s) => (s.localServerProfiles.some((p) => p.id === profile.id) ? { copy: [[from, to]] } : {}))
+    .catch((error) => {
+      if (error.code !== 'locked' && error.code !== 'unreadable') setStatus(`Couldn't copy the API key: ${error.message}`, true);
+      return persistNow();
+    });
   await loadKeys();
   showLocalServer();
   $('#local-profile-name').focus();
   $('#local-profile-name').select();
 }
 
-function deleteServer() {
+async function deleteServer() {
   const profile = activeProfile(settings);
   if (!profile || settings.localServerProfiles.length < 2) return;
   if (!confirm(`Delete the server "${profileLabel(profile)}" from the list?`)) return;
+  const id = profileSecretId(profile.id);
+  // A key typed for it and not yet sent goes with it.
+  clearTimeout(keyEdits.get(id)?.timer);
+  keyEdits.delete(id);
   deleteProfile(settings, profile.id);
   settings.localServer.apiKey = '';
-  // While the keys are locked this can't be done yet: the next unlock drops the key instead.
-  secrets.delete(profileSecretId(profile.id)).catch(() => {});
-  loadKeys().then(() => {
-    showLocalServer();
-    persistNow();
-  });
+  showLocalServer();
+  // Deleted with its key, in one change (unless it's the last server left there). While the keys are
+  // locked, the key is never given out again and the next unlock removes it.
+  const gone = (s) => !s.localServerProfiles.some((p) => p.id === profile.id);
+  await persistNow((s) => (gone(s) ? { forget: [id] } : {}))
+    .catch(() => persistNow()); // keys that can't be read: an unlock drops the key of a server that's gone
+  await loadKeys();
 }
 
 // --- Testing the local server ---
@@ -925,33 +984,34 @@ async function renderShortcuts() {
 
 // --- Saving, and following changes made elsewhere ---
 
-// Every save goes through here, so the active saved server always follows the server in use.
+// Every save goes through here, so the active saved server always follows the server in use. Only
+// what was edited on this page is saved (settings.js settingsCopy), under the settings lock: a setting
+// changed elsewhere since the page took the settings is never written back, however long it's open.
 let saveTimer = null;
-let lastSaved = '';
-// Settings as text, with keys in a fixed order, to tell this page's own saves from others'.
+let copy = null; // the settings as this page last took them from storage (settingsCopy)
+// Settings as text, with keys in a fixed order, to tell whether a change moved anything.
 const canonical = (value) => JSON.stringify(value, (_key, v) => (v && typeof v === 'object' && !Array.isArray(v)
   ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : v));
 
-function persistNow() {
+// The page's settings with the engine as stored: only choosing an engine saves it (engine-choice.js),
+// so the engine the page shows is never an edit of its own, to save or to keep.
+const asEdited = () => ({ ...settings, engine: copy.base.engine });
+
+// `keys(settings)`: API keys to change with the settings, in the same change (settings.js
+// saveSettingsChanges): a deleted server's key forgotten, an added one's copied.
+function persistNow(keys) {
   // A save due just after midnight, before the page has noticed the new day, catches up first, so it
   // never writes back a model that has just shut down.
   newDay?.check();
   clearTimeout(saveTimer);
   saveTimer = null;
   updateActiveProfile(settings);
-  const edited = withoutSecrets(settings); // as stored: without keys
-  lastSaved = canonical(edited);
-  // Everything but the engine, which only choosing one saves (engine-choice.js): a save from here
-  // never puts back an engine changed elsewhere meanwhile. Saved under the settings lock, so the
-  // engine kept is the one saved at that moment.
-  return updateSettings((stored) => {
-    Object.assign(stored, structuredClone(edited), { engine: stored.engine });
-  });
+  return copy.save(asEdited(), typeof keys === 'function' ? keys : undefined);
 }
 
 function scheduleSave() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(persistNow, 250);
+  saveTimer = setTimeout(() => persistNow(), 250);
 }
 
 // Puts the settings into the page's fields, changing only those that differ (and no key field
@@ -961,6 +1021,8 @@ function refreshInputs() {
   for (const el of $$('[data-key]')) {
     if (el.dataset.key.endsWith('.apiKey')) continue;
     const value = getPath(settings, el.dataset.key);
+    // The field being typed in keeps what's typed, a space at the end included.
+    if (el === document.activeElement && el.type !== 'checkbox' && el.value.trim() === String(value ?? '')) continue;
     if (el.type === 'checkbox') {
       if (el.checked !== !!value) el.checked = !!value;
     } else if (el.value !== String(value ?? '')) {
@@ -982,33 +1044,34 @@ function renderAll() {
   renderCards();
 }
 
-// Settings changed elsewhere (the popup's voice or speed, the player, another settings tab, an engine
-// chosen and saved): take them, so this page doesn't later save over them with what it loaded. An
-// edit made here and not yet saved wins; it's saved a moment later anyway, without the engine, and
-// an engine chosen meanwhile is shown at once.
+// The server in use, as far as this page shows it: which saved server, and where it is.
+const serverShown = (s) => JSON.stringify([s.activeLocalProfile, s.localServer?.baseUrl, s.localServer?.model, s.localServer?.voice, s.localServer?.voices]);
+let drawn = false; // whether the page has drawn its settings yet (init)
+
+// Every change to the stored settings (the popup's voice or speed, the player, another settings tab,
+// an engine chosen and saved, a restore, Chrome sync), this page's own saves included, in the order
+// they're made: the page takes it, keeping what's been edited here and not yet saved
+// (settings.js settingsCopy), and the engine as stored. Followed from the moment the page has its copy
+// of the settings, so nothing that lands while the page starts is missed; drawn once it's drawn.
 function followOtherChanges() {
-  chrome.storage.onChanged.addListener(async (changes, area) => {
-    if (area !== 'local' || !changes.settings?.newValue) return;
-    const { newValue } = changes.settings;
-    if (canonical(newValue) === lastSaved) return;
-    if (saveTimer !== null) {
-      if (typeof newValue.engine === 'string' && newValue.engine !== settings.engine) {
-        settings.engine = newValue.engine;
-        showEngine();
-      }
-      return;
-    }
-    const engine = settings.engine;
-    const server = settings.activeLocalProfile;
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local' || !('settings' in changes)) return;
     const shown = settings;
-    const next = await getSettingsForOptions();
+    const next = copy.take(changes.settings.newValue, asEdited());
+    // Settings saved by a version of Narro without saved servers get theirs, as on opening.
+    if (syncProfiles(next)) scheduleSave();
+    dropMovedKeyEdits(shown, next);
     keepKeys(shown, next);
     settings = next;
-    await loadKeys();
+    if (!drawn || canonical(withoutSecrets(shown)) === canonical(withoutSecrets(next))) return; // nothing new
     renderAll();
-    renderSavedKeys();
-    if (settings.engine !== engine) showEngine();
-    else if (settings.activeLocalProfile !== server) showLocalServer();
+    if (settings.engine !== shown.engine) showEngine();
+    if (serverShown(settings) !== serverShown(shown)) {
+      loadKeys();
+      showLocalServer();
+    } else {
+      renderSavedKeys();
+    }
     $('#voice-dialog').dispatchEvent(new Event('refresh'));
     for (const id of mounted) document.getElementById(`section-${id}`)?.dispatchEvent(new Event('refresh'));
   });
@@ -1068,6 +1131,7 @@ function bindFields() {
       if (key.startsWith('localServer.')) {
         updateActiveProfile(settings);
         fillProfiles();
+        if (key === 'localServer.baseUrl') keyEditsFollow();
       }
       if (/\.(model|device)$|^piper\.voice$/.test(key)) {
         renderLocalSpecs();
@@ -1095,6 +1159,8 @@ async function init() {
   // Styled dropdowns over the native selects; they follow the options and values set below.
   enhanceSelects(document);
   settings = await getSettingsForOptions();
+  copy = settingsCopy(settings);
+  followOtherChanges();
   settingsLoaded();
   await loadKeys();
   // Keys changed elsewhere (another tab, the popup unlocking them, a lock, a reset): show them,
@@ -1111,6 +1177,7 @@ async function init() {
   today = shownFor;
   buildCards();
   renderAll();
+  drawn = true;
   addRevealButtons(document);
   showKeyState();
   bindFields();
@@ -1147,7 +1214,6 @@ async function init() {
     renderSavedKeys();
     scheduleSave();
   });
-  followOtherChanges();
   newDay = watchForNewDay(followDate, { shownFor });
 
   setUpNowReading($('#now'), { compact: true, onError: (text) => setStatus(text, true) });

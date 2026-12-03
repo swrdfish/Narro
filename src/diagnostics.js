@@ -17,7 +17,7 @@ import { ENGINES } from './settings.js';
 export const ERROR_CATEGORIES = [
   'keys-locked', 'keys-unreadable', 'key-missing', 'key-rejected', 'out-of-credit', 'rate-limited',
   'offline', 'unreachable', 'timed-out', 'service-error', 'bad-request', 'voice-unavailable',
-  'playback', 'no-text', 'kindle', 'disconnected', 'unknown',
+  'playback', 'no-text', 'kindle', 'disconnected', 'budget-reached', 'budget-unavailable', 'unknown',
 ];
 
 /**
@@ -40,6 +40,8 @@ const CODES = {
   'no-text': 'no-text',
   kindle: 'kindle',
   disconnected: 'disconnected',
+  'budget-reached': 'budget-reached', // spending.js: this month's limit stops paid voices
+  'budget-unavailable': 'budget-unavailable', // spending.js: the limit couldn't be checked, so nothing paid was sent
 };
 
 /** The error codes that may cross from the speech side to the page (see classifyError). */
@@ -99,6 +101,7 @@ export function freeVoiceFor(engine) {
 const VOICE_TROUBLE = new Set([
   'keys-locked', 'keys-unreadable', 'key-missing', 'key-rejected', 'out-of-credit', 'rate-limited',
   'offline', 'unreachable', 'timed-out', 'service-error', 'bad-request', 'voice-unavailable', 'unknown',
+  'budget-reached', 'budget-unavailable',
 ]);
 
 const FREE_VOICE_NAMES = { kokoro: 'Kokoro', system: 'the system voice' };
@@ -106,7 +109,7 @@ const FREE_VOICE_NAMES = { kokoro: 'Kokoro', system: 'the system voice' };
 /**
  * What the player shows for a problem: { tone, title, body, actions }. `tone` is 'error', 'lock'
  * or 'info'; `actions` lists { action, label } in order of usefulness, the first being the main
- * one. An action is 'retry', 'settings' or 'free-voice'. `name` is the voice's name for people, as
+ * one. An action is 'retry', 'settings', 'usage-settings' (Usage & spend) or 'free-voice'. `name` is the voice's name for people, as
  * it reads mid-sentence ("OpenAI", "your server"). A free voice is offered only when one is (freeVoiceFor) and the voice
  * is at fault.
  */
@@ -115,6 +118,7 @@ export function recoveryFor(category, { engine, name = 'the voice' } = {}) {
   const free = VOICE_TROUBLE.has(category) ? freeVoiceFor(engine) : null;
   const retry = { action: 'retry', label: 'Try again' };
   const settings = (label = 'Open settings') => ({ action: 'settings', label });
+  const usage = { action: 'usage-settings', label: 'Open Usage & spend' };
   const switchFree = free ? { action: 'free-voice', label: `Switch to ${FREE_VOICE_NAMES[free]} (free)`, voice: free } : null;
   const advice = {
     'keys-locked': ['lock', 'Your API keys are locked', `Unlock them in Narro's settings, then press Try again to carry on from this sentence.`, [settings('Unlock in settings'), retry, switchFree]],
@@ -133,6 +137,8 @@ export function recoveryFor(category, { engine, name = 'the voice' } = {}) {
     'no-text': ['info', 'Nothing to read here', '', []],
     kindle: ['error', "This Kindle page couldn't be read", '', [retry]],
     disconnected: ['info', 'Narro was updated', "This page's player stopped. Start reading again from Narro's toolbar button.", []],
+    'budget-reached': ['info', "This month's spending limit is reached", `So ${name} makes no new speech until next month, as set in Usage & spend. Switch to a free voice, add one to Fallbacks, or change the limit.`, [switchFree, usage]],
+    'budget-unavailable': ['error', "Narro couldn't check your spending limit", `So nothing was sent to ${name}. Try again in a moment; if it keeps happening, switch to a free voice or check Usage & spend.`, [retry, switchFree, usage]],
     unknown: ['error', 'Something went wrong', 'Try again. If it keeps happening, copy the details below into a bug report.', [retry, switchFree, settings()]],
   }[ERROR_CATEGORIES.includes(category) ? category : 'unknown'];
   const [tone, title, body, actions] = advice;

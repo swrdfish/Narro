@@ -104,6 +104,22 @@ a small Piper voice needs about as much as Kokoro. Kokoro and Supertonic use Web
 - **Move or minimise the player.** Click the move handle, or focus it and press Enter or Space, to choose the bottom centre or a corner. You can also drag the handle or move it with the arrow keys. Press Home or double-click the handle to forget this site's position. The player returns to your shared position from earlier versions, or to the bottom centre if you have none. The popup can also pause, resume and stop reading.
 - **Kindle Cloud Reader:** reads book pages with on-device OCR and turns pages automatically ([details](#kindle-cloud-reader)).
 
+### Usage, spending and backups
+
+- **Usage & spend** in the settings counts the speech each voice made and how much of it you heard,
+  by day and voice, with a cost estimated from the prices Narro ships. Previews a voice makes count
+  too. Download the counts as CSV, or delete them.
+- **A monthly spending limit**, off until you set one. When it's reached, Narro can just warn you,
+  stop paid voices, or switch to a free fallback voice. Reading, prefetching, paid backup voices and
+  previews made by a paid voice all count towards it and stop with it. If Narro can't check the
+  limit, it sends nothing to a paid voice. The figures are estimates from the prices in the
+  extension; they can read low, never high.
+- **Backups & sync**: download your preferences to a file and restore them on another computer, or
+  keep them in step with Chrome sync, which is off until you turn it on. Saved servers go only when
+  you choose. A restore never turns on paid previews, stops asking before a paid backup voice, or
+  loosens your spending limit unless you tick the box that lists those changes. API keys go only in
+  a separate file, encrypted with a passphrase you choose.
+
 
 ## Install
 
@@ -187,6 +203,16 @@ to keep Narro loaded: it only works while developer mode is on.
 - **Model downloads.** The four in-browser engines fetch files at specific Hugging Face revisions. Narro checks each file's size and SHA-256 against the values shipped with the extension before use, including files read from older caches.
 - **Reading positions**: Narro stores a short fingerprint of the last sentence you heard on each page, plus its position, for up to 200 pages. These stay on your computer and don't include the text itself.
 - **Player placement.** Moving the player saves its position for that host name in local extension storage. Narro keeps up to 100 such positions.
+- **Usage counts** stay on this computer: for each day and voice, how much speech was made and
+  heard and its estimated cost. They never include the text, the page or your voice settings, and
+  they're never in a backup or in Chrome sync.
+- **Backups and Chrome sync** carry your preferences only. Never API keys, usage, reading or player
+  positions, or how your keys are protected. Saved server addresses go only when you choose, without
+  user names, passwords or tokens. Sync also leaves out the voice in use, hardware choices, the
+  spending limit, your backup voices and anything that agrees to spend money; each computer keeps
+  its own. The [data API](docs/data-api.md) lists every setting and where it may go.
+- **API keys file.** Only when you ask for one, encrypted with your passphrase (PBKDF2 and AES-GCM).
+  A saved server's key is imported only for a server at the address it was entered for.
 - **Error reports.** **Copy details** copies the report shown in the player. It includes the extension and browser versions, platform, engine and error category. Custom voice names, page content, URLs, keys and the server's response stay out of the copied report.
 - **Narro has no analytics, accounts or servers of its own**.
 

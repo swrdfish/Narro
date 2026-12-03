@@ -14,11 +14,11 @@ test('the sections are tabs: one shown at a time, the arrow keys move between th
   const page = await openPage('options.html');
   await wait();
   const tabs = page.$$('[role=tab]');
-  assert.deepEqual(tabs.map((tab) => tab.querySelector('.tab-label').textContent), ['Voices', 'Fallbacks', 'Reading', 'API keys', 'Shortcuts & help']);
+  assert.deepEqual(tabs.map((tab) => tab.querySelector('.tab-label').textContent), ['Voices', 'Fallbacks', 'Reading', 'API keys', 'Shortcuts & help', 'Usage & spend', 'Backups & sync']);
   assert.equal(page.$('#tabs').getAttribute('aria-orientation'), 'vertical');
   const shown = () => page.$$('[role=tabpanel]').filter((panel) => !panel.hidden).map((panel) => panel.id);
   assert.deepEqual(shown(), ['section-voices']);
-  assert.deepEqual(tabs.map((tab) => tab.tabIndex), [0, -1, -1, -1, -1], 'one tab stop');
+  assert.deepEqual(tabs.map((tab) => tab.tabIndex), [0, -1, -1, -1, -1, -1, -1], 'one tab stop');
 
   tabs[0].focus();
   page.press('ArrowDown');
@@ -27,7 +27,7 @@ test('the sections are tabs: one shown at a time, the arrow keys move between th
   assert.equal(tabs[1].getAttribute('aria-selected'), 'true');
   assert.equal(page.window.location.hash, '#fallbacks');
   page.press('End');
-  assert.deepEqual(shown(), ['section-shortcuts']);
+  assert.deepEqual(shown(), ['section-backups']);
   page.press('ArrowRight'); // the tabs run across a narrow window
   assert.deepEqual(shown(), ['section-voices'], 'wraps round');
   for (const tab of tabs) assert.equal(page.$(`#${tab.getAttribute('aria-controls')}`).getAttribute('aria-labelledby'), tab.id);

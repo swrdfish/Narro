@@ -843,8 +843,8 @@ export function createPlayer(h) {
 
   function runAction(action) {
     const fromCard = $('.card').contains(focused());
-    if (action === 'settings' || action === 'fallback-settings') {
-      h.onSettings(action === 'fallback-settings' ? 'fallbacks' : undefined);
+    if (action === 'settings' || action === 'fallback-settings' || action === 'usage-settings') {
+      h.onSettings({ 'fallback-settings': 'fallbacks', 'usage-settings': 'usage' }[action]);
       return;
     }
     // A backup voice (content.js): the reader's answer to a question, or what to do once one reads.

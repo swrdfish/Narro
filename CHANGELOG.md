@@ -4,6 +4,22 @@ What changed in each version of this fork of [Narro](https://github.com/swrdfish
 to 1.3.1 are the original project's; see its releases for those. [FORK_CHANGES.md](FORK_CHANGES.md)
 explains the fork's changes in more depth.
 
+## Unreleased
+
+- **Usage & spend** in the settings counts the speech each voice made and how much you heard, by
+  day and voice, with an estimated cost. Download the counts as CSV, or delete them. Previews a
+  voice makes count too.
+- Set a monthly spending limit. When it's reached, Narro can warn you, stop paid voices, or switch
+  to a free fallback voice. Paid previews, prefetching and paid backup voices are held to the limit
+  too, and a paid backup the limit would refuse is skipped rather than offered. If the limit can't
+  be checked, nothing is sent to a paid voice, and the player says so with a way to retry.
+- **Backups & sync**: download your preferences to a file and restore them, or keep them in step
+  with Chrome sync. Saved servers go only when you choose. A restore leaves paid previews, asking
+  before paid backups and your spending limit as they are unless you tick the box that lists those
+  changes. Backup voices and anything that agrees to spend never sync.
+- Export API keys to a file encrypted with a passphrase, and import them on another computer. A
+  server's key goes only to a server at the address it was entered for.
+
 ## 1.8.0 (3 December 2026)
 
 - Search voices from the popup, player or settings. Gemini's 30 built-in voices appear first,

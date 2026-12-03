@@ -1,6 +1,7 @@
 // Shared settings schema, in chrome.storage.local (never synced). API keys aren't settings: they're
 // kept by secrets.js, out of reach of the content script, which reads these settings too.
-import { secrets, withoutSecrets } from './secrets.js';
+import { secrets, withoutSecrets, serverKeysToForget } from './secrets.js';
+import { settingsPatch, applySettingsPatch, rebaseSettings } from './settings-patch.js';
 import { DEFAULT_MODEL_IDLE_MINUTES, modelIdleMinutes } from './model-idle.js';
 import { syncProfiles } from './local-profiles.js';
 
@@ -86,6 +87,14 @@ export const DEFAULT_SETTINGS = {
     goBack: 'page',
     notify: true,
     askPaid: true,
+  },
+  // A monthly limit on what the cloud voices cost, estimated (see spending.js). 0 means no limit.
+  // whenReached: 'warn' keeps reading and says so; 'stop' makes no new speech with a paid voice.
+  // Kept on this computer only: usage is counted per computer, so it is never synced.
+  budget: {
+    monthlyLimit: 0,
+    warnAt: 0.8,
+    whenReached: 'warn',
   },
 };
 
@@ -255,8 +264,11 @@ export function isShutDown(engine, model, today = new Date()) {
 }
 
 /**
- * Saves settings, without API keys (set those with secrets.set). Only Narro's own pages and service
- * worker can save; the content script asks the service worker instead.
+ * Saves settings, without API keys (set those with secrets.set), replacing all of the stored ones.
+ * A page that edits a copy of the settings saves with saveSettingsChanges instead, so it never writes
+ * back a setting changed elsewhere since it took its copy; a change of a few settings uses
+ * updateSettings. Only Narro's own pages and service worker can save; the content script asks the
+ * service worker instead.
  */
 export async function saveSettings(settings) {
   await secrets.writeSettings(settings);
@@ -272,6 +284,95 @@ export async function updateSettings(change) {
     change(settings);
     return settings;
   });
+}
+
+// Settings as text with object keys in a fixed order, as chrome.storage compares them.
+const canonical = (value) => JSON.stringify(value, (_key, v) => (v && typeof v === 'object' && !Array.isArray(v)
+  ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]])) : v));
+
+/**
+ * Changes the stored settings and the API keys that go with them as one change (secrets.js
+ * writeSettingsAndKeys). `change(settings)` edits the settings in place, at once (it mustn't wait),
+ * and may return the keys to change: { forget: [names], copy: [[from, to]], set: { name: key } }.
+ * With `bindServerKeys`, every saved server the change moves to another endpoint, adds or removes
+ * loses the key kept for it, so a key is never sent to an address it wasn't entered for: for
+ * settings that come from elsewhere (a restore, Chrome sync). The settings are written only if they
+ * changed. Resolves with { forgotten, stored } (key names) and `written`: whether the settings were.
+ */
+export async function updateSettingsAndKeys(change, { bindServerKeys = false } = {}) {
+  let written = false;
+  const report = await secrets.writeSettingsAndKeys((stored) => {
+    const before = normalize(stored);
+    const settings = normalize(stored);
+    const keys = change(settings) ?? {};
+    const forget = [...(keys.forget ?? [])];
+    if (bindServerKeys) forget.push(...serverKeysToForget(before, settings));
+    const same = canonical(settings) === canonical(before);
+    written = !same;
+    return { settings: same ? undefined : settings, forget, copy: keys.copy ?? [], set: keys.set ?? {} };
+  });
+  return { ...report, written };
+}
+
+/**
+ * Saves what a page changed in its copy of the settings, and nothing else: the difference between
+ * `base` (the settings as the page last took them from storage) and `edited` (its copy now), applied
+ * with updateSettings to the settings as stored at that moment (see settings-patch.js). A setting
+ * changed elsewhere meanwhile keeps that change unless this page changed it too. Saved servers are
+ * matched by id, so a server deleted elsewhere stays deleted. API keys are never saved here.
+ * Resolves with { patch, changed }: nothing is written when the patch is empty, and `changed` is false
+ * when the settings stored already were what the patch makes them (Chrome then reports no change).
+ * `keys(settings)`, if given, is told the settings as saved and returns keys to change with them, as
+ * for updateSettingsAndKeys (a deleted server's key forgotten, an added one's copied).
+ */
+export async function saveSettingsChanges(base, edited, keys) {
+  const patch = settingsPatch(base, edited);
+  let changed = false;
+  if (!patch.length && !keys) return { patch, changed };
+  const report = await updateSettingsAndKeys((settings) => {
+    const before = canonical(settings);
+    applySettingsPatch(settings, patch);
+    changed = canonical(settings) !== before;
+    return keys?.(settings);
+  });
+  return { patch, changed, ...report };
+}
+
+/**
+ * Stored settings (from chrome.storage.onChanged, say) as getSettings would give them: over the
+ * defaults, brought up to date, without keys.
+ */
+export const settingsFrom = (stored) => normalize(stored);
+
+/**
+ * A page's copy of the settings, kept in step with storage. `initial` is the settings as the page
+ * took them (getSettings, say). The page edits its own object and:
+ * - saves with `save(edited)`, which writes only what it changed since it last took the settings
+ *   (`save(edited, keys)` changes keys with them, as saveSettingsChanges does);
+ * - passes every change to the stored settings to `take(newValue, edited)` (chrome.storage.onChanged,
+ *   its own saves included, in the order they come), which returns the page's copy moved onto it:
+ *   its unsaved edits kept, everything else as stored (without keys: the page puts back its own).
+ * So a page never writes back a setting it didn't change, however long it has been open.
+ */
+export function settingsCopy(initial) {
+  let base = withoutSecrets(structuredClone(initial));
+  return {
+    get base() {
+      return base;
+    },
+    async save(edited, keys) {
+      const { patch, changed } = await saveSettingsChanges(base, withoutSecrets(edited), keys);
+      // Settings already as saved: Chrome tells no page, so the copy takes its own edits as saved.
+      if (patch.length && !changed) base = applySettingsPatch(structuredClone(base), patch);
+      return patch;
+    },
+    take(stored, edited) {
+      const incoming = normalize(stored);
+      const next = rebaseSettings(base, withoutSecrets(edited), incoming);
+      base = incoming;
+      return next;
+    },
+  };
 }
 
 // Copies saved settings over the defaults. Keys that would reach the built-in object prototypes are

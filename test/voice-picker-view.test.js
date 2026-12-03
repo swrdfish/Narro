@@ -183,5 +183,7 @@ test('Picker: words for automatic previews and for previews that could not play'
   assert.equal(previewProblem({ ok: true }), '');
   assert.equal(previewProblem({ code: 'locked' }), 'Your API keys are locked. Unlock them to hear this voice.');
   assert.equal(previewProblem({ code: 'cancelled' }), '');
+  assert.match(previewProblem({ code: 'budget-reached', error: 'Narro stopped: limit' }), /^This month's spending limit is reached, so paid voices make no new previews/);
+  assert.match(previewProblem({ code: 'budget-unavailable', error: 'x' }), /couldn't check your spending limit, so nothing was sent/);
   assert.equal(previewProblem({ error: 'Gemini 500: down' }), "Couldn't play the preview: Gemini 500: down");
 });

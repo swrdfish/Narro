@@ -5,6 +5,8 @@ import { failureReason } from './fallback.js';
 import { recognizeKindle, cancelKindle } from './kindle-ocr.js';
 import { LEVEL_BANDS, bandLevels, quietestTime } from './levels.js';
 import { errorCode, httpStatus } from './diagnostics.js';
+import { synthesizeCounted, wavDurationMs, estimateMs, heardTracker, newRecordId, usageModel } from './usage.js';
+import { withinBudget, budgetSettings } from './spending.js';
 
 // Clips kept so going back (or reading on after a jump) replays them instead of synthesizing
 // again: a few pages' worth, and at most CACHE_BYTES of audio (in-browser voices make WAV, about
@@ -116,6 +118,74 @@ function sessionFor(settings) {
   return session;
 }
 
+// --- Usage: each clip synthesized, reported to the service worker (see usage.js) -------------------
+// This document can't reach chrome.storage, so records go by message. One that isn't answered is sent
+// again a few times; the service worker applies each record id once.
+
+const outbox = new Map(); // record id -> record, until the service worker has it
+const REPORT_RETRIES = [1000, 4000, 15_000, 60_000];
+
+function report(record) {
+  outbox.set(record.id, record);
+  deliver(record.id, 0);
+}
+
+function deliver(id, tries) {
+  const record = outbox.get(id);
+  if (!record) return;
+  const retry = () => {
+    if (tries >= REPORT_RETRIES.length) outbox.delete(id);
+    else setTimeout(() => deliver(id, tries + 1), REPORT_RETRIES[tries]);
+  };
+  chrome.runtime.sendMessage({ target: 'background', type: 'usage-record', record }).then((answer) => {
+    // Kept, kept before, or refused for good: either way, done.
+    if (answer?.ok || answer?.duplicate || answer?.rejected) outbox.delete(id);
+    else retry();
+  }, retry);
+}
+
+// Reports how much of a clip played, when it ends or gives way to another, counted on the day heard.
+function reportHeard(token) {
+  if (!token?.heard) return;
+  const heardMs = Math.round(token.heard.take() * 1000);
+  if (heardMs < 100) return;
+  report({ id: newRecordId(), kind: 'heard', engine: token.engine, model: token.model, startedAt: Date.now(), heardMs });
+}
+
+// The clip's length: from a WAV header when it has one, else from the decoded audio, else guessed
+// from its characters.
+async function clipMs(blob, chars) {
+  try {
+    const fromHeader = wavDurationMs(await blob.arrayBuffer());
+    if (fromHeader !== null) return { ms: fromHeader, estimated: false };
+  } catch {}
+  try {
+    const levels = await clipLevels(blob);
+    return { ms: Math.round((levels.data.length / levels.bands / levels.fps) * 1000), estimated: false };
+  } catch {
+    return { ms: estimateMs(chars), estimated: true };
+  }
+}
+
+// --- The monthly spending limit (see spending.js) ------------------------------------------------
+// An unanswered check times out. withinBudget applies the chosen stop or warning policy.
+
+const BUDGET_CHECK_TIMEOUT = 3000;
+
+// `quiet`: a preview's check, which never takes the month's notice (the player shows it, and a
+// settings page has no player), so the next reading still tells it.
+function askBudget({ engine, paid }, { quiet = false } = {}) {
+  return Promise.race([
+    chrome.runtime.sendMessage({ target: 'background', type: 'budget-check', engine, paid, quiet }),
+    new Promise((resolve) => setTimeout(() => resolve(null), BUDGET_CHECK_TIMEOUT)),
+  ]);
+}
+
+// Shown on the player of the reading in progress, like the other status lines.
+function tellBudget(text) {
+  if (current) emit(current.tabId, current.seq, 'status', { status: text });
+}
+
 function getAudio(settings, text, onStatus) {
   const key = keyOf(settings, text);
   let p = cache.get(key);
@@ -123,7 +193,10 @@ function getAudio(settings, text, onStatus) {
     cache.delete(key); // move to the most recent end
   } else {
     const owner = sessionFor(settings);
-    p = synthesize(settings, text, { onStatus, signal: owner.controller.signal });
+    p = withinBudget(settings, () => synthesizeCounted(synthesize, settings, text, { onStatus, signal: owner.controller.signal, measure: clipMs, report }), {
+      check: askBudget,
+      onNotice: tellBudget,
+    });
     owner.pending.add(key);
     p.finally(() => owner.pending.delete(key)).catch(() => {});
     p.then((blob) => {
@@ -217,6 +290,7 @@ function stopAudio() {
   audio.ontimeupdate = null;
   audio.pause();
   keysHolder.pause();
+  reportHeard(current);
   if (current?.url) URL.revokeObjectURL(current.url);
   current = null;
 }
@@ -253,7 +327,10 @@ async function speak({ tabId, seq, text, prefetch = [], settings, startAt = 0, t
   stopAudio();
   stopPreview(); // reading starts: a preview playing gives way
   sessionFor(settings); // another voice than before: what was synthesizing for the old one stops
-  current = { tabId, seq, title, ready: false, ahead: prefetch.map((t) => keyOf(settings, t)) };
+  current = {
+    tabId, seq, title, ready: false, ahead: prefetch.map((t) => keyOf(settings, t)),
+    engine: settings.engine, model: usageModel(settings.engine, settings[settings.engine]?.model), heard: heardTracker(),
+  };
   const token = current;
   rate = settings.rate;
   const generation = prefetchGeneration;
@@ -283,10 +360,16 @@ async function speak({ tabId, seq, text, prefetch = [], settings, startAt = 0, t
     // Usually ready before the clip starts; if not, the bars join in when it is.
     clipLevels(blob).then((levels) => current === token && emit(tabId, seq, 'levels', { levels }), () => {});
     audio.playbackRate = rate;
-    audio.onended = () => current === token && emit(tabId, seq, 'ended');
+    audio.onended = () => {
+      if (current !== token) return;
+      token.heard.at(audio.duration);
+      reportHeard(token);
+      emit(tabId, seq, 'ended');
+    };
     audio.onerror = () => playbackFailed(token);
     audio.ontimeupdate = () => {
       if (current !== token || !Number.isFinite(audio.duration)) return;
+      token.heard.at(audio.currentTime);
       // Lets the reader move the highlight through a clip that holds several sentences.
       emit(tabId, seq, 'progress', { time: audio.currentTime, duration: audio.duration });
       showPosition();
@@ -313,7 +396,8 @@ async function speak({ tabId, seq, text, prefetch = [], settings, startAt = 0, t
     // time-out (see diagnostics.js). The player shows the message; a report never includes it.
     if (current === token) emit(tabId, seq, 'error', { message: hideKey(e.message, settings), detail: hideKey(e.detail, settings), code: errorCode(e), status: httpStatus(e.status), timedOut: e.timedOut === true,
       // `reason`: set when a backup voice could read on (fallback.js); the background decides.
-      reason: failureReason({ code: errorCode(e), status: httpStatus(e.status), timedOut: e.timedOut === true, cancelled: e.cancelled === true }, { engine: settings.engine, online: navigator.onLine }) });
+      reason: failureReason({ code: errorCode(e), status: httpStatus(e.status), timedOut: e.timedOut === true, cancelled: e.cancelled === true },
+        { engine: settings.engine, online: navigator.onLine, whenReached: budgetSettings(settings).whenReached }) });
   }
 }
 
@@ -377,7 +461,10 @@ async function playPreview({ settings, sampleUrl, persist, keptOnly = false }) {
     }
     if (!blob) {
       try {
-        blob = await synthesize(settings, text, { signal: mine.controller.signal });
+        // A preview a voice makes is speech like any other: counted, and held to the limit.
+        blob = await withinBudget(settings, () => synthesizeCounted(synthesize, settings, text, { signal: mine.controller.signal, measure: clipMs, report }), {
+          check: (voice) => askBudget(voice, { quiet: true }),
+        });
       } catch (error) {
         if (preview === mine) preview = null;
         return { error: error.message, code: error.cancelled ? 'cancelled' : error.code, detail: error.detail };

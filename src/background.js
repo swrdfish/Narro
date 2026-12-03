@@ -11,10 +11,14 @@ import { geminiLibrary, geminiPersonalVoices, isCatalogVoice, GEMINI_LIBRARY_KEY
 import { PREVIEW_TEXT, previewTier, previewDecision, previewPrefs, safeSampleUrl } from './previews.js';
 import { targetSettings, canReadWith } from './voice-targets.js';
 import { planFallback, decideFallback, activeBackup, backToMain, consentFacts, chunkingVoice } from './fallback.js';
-import MODELS from './models.json';
+import MODELS from './models.json' with { type: 'json' };
 import { requestVoicePicker } from './voice-picker-request.js';
 import { captureKindle } from './kindle-capture.js';
 import { isKindleUrl } from './kindle-data.js';
+import { recordUsage, newRecordId, loadUsage, USAGE_LOCK } from './usage.js';
+import { pricing, budgetStatus, budgetOn, admit, budgetNotice, paidVoice } from './spending.js';
+import { withLock } from './locks.js';
+import { reconcile, reconciler, retryAfter, SYNC_ITEM, SYNC_STATE_KEY, SYNC_RETRY_ALARM } from './pref-sync.js';
 
 let creatingOffscreen = null;
 const kindleRequests = new Map();
@@ -141,15 +145,24 @@ async function backupShown(tabId, settings, voice) {
 }
 
 // Parts of the settings page the player may open it at.
-const OPTION_SECTIONS = ['fallbacks'];
+const OPTION_SECTIONS = ['fallbacks', 'usage'];
 
 // Who receives the text, and about what it costs, before a backup that may cost money reads.
 const consent = (voice) => consentFacts(voice, { costs: MODELS.cost });
 
-const usable = (voice) => canReadWith(voice, {
-  hasAccess: (origins) => chrome.permissions.contains({ origins }),
-  keyState: () => secrets.state(),
-});
+// A backup that costs money (spending.js paidVoice) is skipped while the monthly limit holds paid
+// voices back, whatever the main voice's failure: never asked about, as it would be refused. The
+// offscreen document checks the limit again before any request.
+async function usable(voice) {
+  if (paidVoice(voice) && budgetOn(voice)) {
+    const status = await Promise.resolve().then(async () => budgetStatus(await loadUsage(chrome.storage.local), voice)).catch(() => undefined);
+    if (status === undefined || admit(status, { engine: voice.engine, paid: true }).allow === false) return { ok: false, code: 'budget' };
+  }
+  return canReadWith(voice, {
+    hasAccess: (origins) => chrome.permissions.contains({ origins }),
+    keyState: () => secrets.state(),
+  });
+}
 
 /**
  * A sentence failed with `event` ({ seq, message, detail, reason }). If a backup can take over, the
@@ -275,16 +288,94 @@ chrome.runtime.onConnect.addListener((port) => {
   });
 });
 
+// --- Usage (see usage.js) -----------------------------------------------------------------------
+
+// Only the offscreen document reports clips: it has no storage of its own.
+const fromOffscreen = (sender) => !sender.tab && sender.id === chrome.runtime.id && sender.url === chrome.runtime.getURL('offscreen.html');
+
+// The prices in models.json "cost", read once per run of the worker. If they can't be read, clips
+// are counted as unpriced rather than lost, and the next clip tries again.
+let pricesLoading = null;
+function prices() {
+  pricesLoading ??= fetch(chrome.runtime.getURL('models.json'))
+    .then((response) => response.json())
+    .then((models) => models?.cost ?? {})
+    .catch(() => {
+      pricesLoading = null;
+      return {};
+    });
+  return pricesLoading;
+}
+
+function countUsage(record) {
+  return recordUsage(chrome.storage.local, record, { extra: prices().then(pricing) });
+}
+
+// The level of spending last told to the reader this month, so each is told once (session storage:
+// told again after Chrome restarts).
+const BUDGET_TOLD_KEY = 'budgetTold';
+
+/**
+ * Whether the offscreen document may synthesize a clip with `engine`, under the monthly limit
+ * (see spending.js). Under the usage lock, so records that arrived first are counted first.
+ */
+function checkBudget(engine, paid, { quiet = false } = {}) {
+  return withLock(USAGE_LOCK, async () => {
+    const status = budgetStatus(await loadUsage(chrome.storage.local), await getSettings());
+    // `paid`: the offscreen document asks only for a paid voice (spending.js paidVoice), which may be
+    // a saved server marked paid; otherwise a cloud voice counts as paid.
+    const answer = admit(status, paid === true ? { engine, paid } : engine);
+    // `quiet` (a preview): the decision only, and the notice stays untold for the next reading.
+    if (!status || status.level === 'under' || quiet) return answer;
+    // The notice can be shown again if session storage is unavailable. Its delivery
+    // must never override a decision already made from the ledger.
+    try {
+      const { [BUDGET_TOLD_KEY]: told } = await chrome.storage.session.get(BUDGET_TOLD_KEY);
+      const notice = budgetNotice(status, told);
+      if (notice) {
+        answer.notice = notice.text;
+        await chrome.storage.session.set({ [BUDGET_TOLD_KEY]: notice.told });
+      }
+    } catch {
+      // The next check will try to deliver the notice again.
+    }
+    return answer;
+  });
+}
+
 // --- System voices (chrome.tts) -----------------------------------------------------------------
 
 function systemSpeak(tabId, seq, text, settings) {
+  const startedAt = Date.now();
+  // Time heard: the time spent speaking, between start or resume and pause or the end, at the speed
+  // read, so it's in the same terms as a clip's own seconds.
+  let speakingSince = null;
+  let spokenMs = 0;
+  let told = false;
+  const stopClock = () => {
+    if (speakingSince !== null) spokenMs += Date.now() - speakingSince;
+    speakingSince = null;
+  };
+  const tellHeard = () => {
+    stopClock();
+    if (told || spokenMs < 100) return;
+    told = true;
+    countUsage({ id: newRecordId(), kind: 'heard', engine: 'system', startedAt: Date.now(), heardMs: spokenMs * (settings.rate || 1) }).catch(() => {});
+  };
   chrome.tts.speak(text, {
     voiceName: settings.system.voiceName || undefined,
     rate: settings.rate,
     enqueue: false,
     onEvent: (e) => {
-      if (e.type === 'start') toTab(tabId, { type: 'tts-event', seq, event: 'started' });
-      else if (e.type === 'end') toTab(tabId, { type: 'tts-event', seq, event: 'ended' });
+      if (e.type === 'pause') stopClock();
+      else if (e.type === 'resume') speakingSince = Date.now();
+      else if (['end', 'interrupted', 'cancelled', 'error'].includes(e.type)) tellHeard();
+      if (e.type === 'start') {
+        // System voices are free and report no length; a sentence is counted made when it starts.
+        speakingSince = Date.now();
+        countUsage({ id: newRecordId(), engine: 'system', startedAt, ok: true, chars: [...text].length, ms: 0, attempts: 1 }).catch(() => {});
+        toTab(tabId, { type: 'tts-event', seq, event: 'started' });
+      } else if (e.type === 'end') toTab(tabId, { type: 'tts-event', seq, event: 'ended' });
       else if (e.type === 'error') speechFailed(tabId, { seq, event: 'error', message: e.errorMessage, code: 'local-voice', reason: 'unavailable' });
     },
   });
@@ -426,6 +517,17 @@ const placements = createPlacementStore(chrome.storage.local);
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.target === 'offscreen' || msg.target === 'pages') return; // not for us
+  if (msg.target === 'background' && msg.type === 'usage-record') {
+    if (!fromOffscreen(sender)) return;
+    // Answered only once saved, so the offscreen document sends again if this worker stops first.
+    countUsage(msg.record).then(sendResponse, (e) => sendResponse({ error: e.message }));
+    return true;
+  }
+  if (msg.target === 'background' && msg.type === 'budget-check') {
+    if (!fromOffscreen(sender)) return;
+    checkBudget(msg.engine, msg.paid, { quiet: msg.quiet === true }).then(sendResponse, () => sendResponse({ unavailable: true }));
+    return true;
+  }
   if (msg.target === 'background' && msg.type === 'tts-event') {
     const { tabId, target, type, ...rest } = msg;
     // A failure a backup voice could get past (rest.reason) is decided here first.
@@ -642,3 +744,33 @@ const engineAccess = createEngineAccess({
 const settleEngineChoice = () => engineAccess.settle().catch((error) => console.error('Narro: the engine chosen could not be applied.', error));
 chrome.permissions.onAdded.addListener(settleEngineChoice);
 settleEngineChoice();
+
+// --- Preference sync (pref-sync.js) ---
+// Off unless turned on in the settings. A reconcile runs a second after the settings or the synced
+// copy change, and once each time the worker starts (so nothing is missed while it slept). With sync
+// off, it reads only its own state in chrome.storage.local and never touches chrome.storage.sync.
+// One that fails (Chrome sync unavailable, a write refused, the settings not saved) is tried again
+// by an alarm, later after each failure in a row (retryAfter), so a change made here never waits for
+// the next one to reach the synced copy; the alarm follows the sync state each reconcile saves.
+const syncSoon = reconciler(() => reconcile({
+  local: chrome.storage.local,
+  sync: chrome.storage.sync,
+  hasAccess: (origins) => chrome.permissions.contains({ origins }),
+}).catch((error) => {
+  // Failed before it could say so in its state: tried again in a minute.
+  chrome.alarms?.create(SYNC_RETRY_ALARM, { delayInMinutes: 1 });
+  throw error;
+}));
+function followSyncState(state) {
+  const minutes = retryAfter(state);
+  if (minutes) chrome.alarms?.create(SYNC_RETRY_ALARM, { delayInMinutes: minutes });
+  else Promise.resolve(chrome.alarms?.clear(SYNC_RETRY_ALARM)).catch(() => {});
+}
+chrome.storage.onChanged.addListener((changes, area) => {
+  if ((area === 'local' && 'settings' in changes) || (area === 'sync' && SYNC_ITEM in changes)) syncSoon();
+  if (area === 'local' && SYNC_STATE_KEY in changes) followSyncState(changes[SYNC_STATE_KEY].newValue);
+});
+chrome.alarms?.onAlarm.addListener((alarm) => {
+  if (alarm.name === SYNC_RETRY_ALARM) syncSoon();
+});
+syncSoon();

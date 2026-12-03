@@ -3,8 +3,13 @@
 // Follows the ARIA combobox + listbox pattern.
 
 let instances = 0;
+// Each select is styled once, however many times it's asked for: a section that styles its own
+// selects may be mounted before or after the page styles every select it has.
+const enhanced = new WeakMap();
 
 export function enhanceSelect(select) {
+  const done = enhanced.get(select);
+  if (done) return done;
   const win = select.ownerDocument.defaultView;
   const doc = select.ownerDocument;
   const id = `narro-select-${++instances}`;
@@ -241,7 +246,9 @@ export function enhanceSelect(select) {
   });
 
   render();
-  return { render, sync };
+  const control = { render, sync };
+  enhanced.set(select, control);
+  return control;
 }
 
 export function enhanceSelects(root) {

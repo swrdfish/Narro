@@ -552,3 +552,44 @@ test('Cancelling: an OpenAI Realtime session is closed, and no new key is bought
     ws.restore();
   }
 });
+
+// --- What failed tries cost, for usage (see usage.js) ------------------------------------------------
+
+test('Usage: every failed try is reported, and an answer cut off partway says it had started', async (t) => {
+  let n = 0;
+  fakeFetch((url, init) => (n++ === 0 ? new Response('Bad gateway', { status: 502 }) : n === 2 ? stallMidBody(url, init) : mp3()));
+  const failed = [];
+  const blob = await withClock(t, () => synthesize(openai, 'Hello.', { onAttemptFailed: (error) => failed.push(error) }));
+  assert.equal(blob.size, 3);
+  assert.equal(failed.length, 2);
+  assert.equal(failed[0].status, 502);
+  assert.ok(!failed[0].responseStarted, 'an error answer made no audio');
+  assert.equal(failed[1].responseStarted, true, 'a successful answer that stopped partway was made in full');
+});
+
+test('Usage: a failure that ends the synthesis is reported too', async () => {
+  fakeFetch(() => new Response(JSON.stringify({ error: { message: 'Incorrect API key provided' } }), { status: 401 }));
+  const failed = [];
+  await assert.rejects(synthesize(openai, 'Hello.', { onAttemptFailed: (error) => failed.push(error) }), /OpenAI 401/);
+  assert.equal(failed.length, 1);
+});
+
+test('Usage: a Realtime session that drops after sending audio reports the audio it had sent', async (t) => {
+  keyFetch();
+  const ws = fakeWebSocket((socket, index) => {
+    socket.receive({ type: 'session.created' });
+    socket.receive({ type: 'session.updated' });
+    // 0.5 s of 24 kHz 16-bit audio, then the first session drops; the second finishes.
+    socket.receive({ type: 'response.output_audio.delta', delta: btoa(String.fromCharCode(...new Uint8Array(24000))) });
+    if (index === 0) socket.close();
+    else socket.receive({ type: 'response.done', response: { status: 'completed' } });
+  });
+  try {
+    const failed = [];
+    await withClock(t, () => synthesize(realtime(), 'Hello.', { onAttemptFailed: (error) => failed.push(error) }));
+    assert.equal(failed.length, 1);
+    assert.equal(failed[0].billedMs, 500);
+  } finally {
+    ws.restore();
+  }
+});

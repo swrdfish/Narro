@@ -38,14 +38,19 @@ function pause(ms, signal, label) {
 /**
  * Runs `attempt` up to three times: an error it marks as retryable (a network error, a time-out, or
  * a server answer worth trying again) gets two more tries, each after a pause. `signal` cancels it:
- * no further try starts, and the pause before one ends at once.
+ * no further try starts, and the pause before one ends at once. `onAttemptFailed` is told of every
+ * try that fails, the last one and a cancelled one included, so usage can count tries a provider
+ * may have charged for (see usage.js).
  */
-async function withRetries(attempt, label, onStatus, signal) {
+async function withRetries(attempt, label, onStatus, signal, onAttemptFailed) {
   for (let tries = 0; ; tries++) {
     if (signal?.aborted) throw cancelledError(label);
     try {
       return await attempt();
     } catch (error) {
+      try {
+        onAttemptFailed?.(error);
+      } catch {}
       if (signal?.aborted) throw cancelledError(label);
       if (!error.retryable || tries >= RETRY_DELAYS.length) throw error;
       onStatus?.(`${label} ${error.timedOut ? "didn't respond" : 'had a problem'}, retrying…`);
@@ -62,8 +67,8 @@ async function withRetries(attempt, label, onStatus, signal) {
  * two retries for network errors, time-outs, 408, 429 (except quota errors) and 5xx. `signal`
  * cancels it, between tries too.
  */
-async function request(url, init, label, { as = 'blob', onStatus, timeouts = CLOUD_TIMEOUTS, signal } = {}) {
-  return withRetries(() => requestOnce(url, init, label, as, timeouts, signal), label, onStatus, signal);
+async function request(url, init, label, { as = 'blob', onStatus, timeouts = CLOUD_TIMEOUTS, signal, onAttemptFailed } = {}) {
+  return withRetries(() => requestOnce(url, init, label, as, timeouts, signal), label, onStatus, signal, onAttemptFailed);
 }
 
 // `signal`: lets the caller cancel (a stopped reading, the Test button), which fails with a `cancelled` error.
@@ -109,9 +114,11 @@ async function requestOnce(url, init, label, as, timeouts, signal) {
           startTimer();
         }
       } catch (e) {
-        if (signal?.aborted) throw cancelled();
-        if (timedOut) throw timeoutError();
-        throw Object.assign(new Error(`${label}: the connection dropped (${e.message}).`), { retryable: true, code: 'network' });
+        // A successful answer that stopped partway was made, and probably charged for, in full.
+        const charged = { responseStarted: res.ok };
+        if (signal?.aborted) throw Object.assign(cancelled(), charged);
+        if (timedOut) throw Object.assign(timeoutError(), charged);
+        throw Object.assign(new Error(`${label}: the connection dropped (${e.message}).`), { retryable: true, code: 'network' }, charged);
       }
       return new Blob(chunks, { type: res.headers.get('content-type') || '' });
     };
@@ -257,13 +264,13 @@ async function clientSecret(model, apiKey, label, onStatus, signal) {
   return json.value;
 }
 
-async function openaiRealtimeSpeech({ apiKey, model, voice, instructions }, text, label, { onStatus, signal } = {}) {
+async function openaiRealtimeSpeech({ apiKey, model, voice, instructions }, text, label, { onStatus, signal, onAttemptFailed } = {}) {
   const session = { model, voice: OPENAI_REALTIME_VOICES.includes(voice) ? voice : 'marin', instructions };
   const audio = await withRetries(async () => {
     // The key request has had its retries already (see request), so its errors go straight to the player.
     const token = await clientSecret(model, apiKey, label, onStatus, signal).catch((error) => { throw Object.assign(error, { retryable: false }); });
     return readAloud(token, session, text, label, signal);
-  }, label, onStatus, signal);
+  }, label, onStatus, signal, onAttemptFailed);
   return toWav(new Int16Array(audio.buffer, 0, audio.byteLength >> 1), REALTIME_SAMPLE_RATE);
 }
 
@@ -295,6 +302,8 @@ function readAloud(token, { model, voice, instructions }, text, label, signal) {
       clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);
       socket.close();
+      // Audio already sent was generated, and charged for, even though this try is thrown away.
+      if (error && bytes) error.billedMs = Math.round((bytes / 2 / REALTIME_SAMPLE_RATE) * 1000);
       if (error) reject(error);
       else resolve(audio);
     };
@@ -485,17 +494,19 @@ export function cacheKey(settings) {
 /**
  * Voices `text` with the settings' engine; resolves with a playable audio Blob. `signal` cancels it,
  * rejecting with a `cancelled` error: an unanswered request is aborted and no retry follows.
+ * `onAttemptFailed` hears of each failed try (see withRetries); an error from a Realtime session that
+ * had sent audio carries `billedMs`, and one from an answer cut off partway carries `responseStarted`.
  */
-export async function synthesize(settings, text, { onStatus, signal } = {}) {
+export async function synthesize(settings, text, { onStatus, signal, onAttemptFailed } = {}) {
   switch (settings.engine) {
     case 'openai': {
       const s = settings.openai;
       requireKey(s.apiKey, 'OpenAI');
-      if (isRealtimeModel(s.model)) return openaiRealtimeSpeech(s, text, 'OpenAI', { onStatus, signal });
-      return openaiSpeech({ ...s, baseUrl: OPENAI_API }, text, 'OpenAI', { onStatus, signal });
+      if (isRealtimeModel(s.model)) return openaiRealtimeSpeech(s, text, 'OpenAI', { onStatus, signal, onAttemptFailed });
+      return openaiSpeech({ ...s, baseUrl: OPENAI_API }, text, 'OpenAI', { onStatus, signal, onAttemptFailed });
     }
     case 'localServer': {
-      return openaiSpeech({ ...settings.localServer, instructions: '' }, text, 'Local server', { onStatus, timeouts: LOCAL_SERVER_TIMEOUTS, signal });
+      return openaiSpeech({ ...settings.localServer, instructions: '' }, text, 'Local server', { onStatus, timeouts: LOCAL_SERVER_TIMEOUTS, signal, onAttemptFailed });
     }
     case 'elevenlabs': {
       const s = settings.elevenlabs;
@@ -508,7 +519,7 @@ export async function synthesize(settings, text, { onStatus, signal } = {}) {
           body: JSON.stringify({ text, model_id: s.model }),
         },
         'ElevenLabs',
-        { onStatus, signal },
+        { onStatus, signal, onAttemptFailed },
       );
     }
     case 'openrouter': {
@@ -523,7 +534,7 @@ export async function synthesize(settings, text, { onStatus, signal } = {}) {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s.apiKey}`, 'X-Title': 'Narro' },
           body: JSON.stringify(body),
-        }, 'OpenRouter', { onStatus, signal });
+        }, 'OpenRouter', { onStatus, signal, onAttemptFailed });
       } catch (error) {
         // OpenRouter answers an unrecognized key with "Missing Authentication header".
         if (/^OpenRouter 401\b/.test(error.message)) error.message = 'OpenRouter 401: the API key wasn\'t accepted. Check it in the extension settings (keys start with sk-or-).';
@@ -547,7 +558,7 @@ export async function synthesize(settings, text, { onStatus, signal } = {}) {
           }),
         },
         'Gemini',
-        { as: 'json', onStatus, signal },
+        { as: 'json', onStatus, signal, onAttemptFailed },
       );
       const part = json.candidates?.[0]?.content?.parts?.find((p) => p.inlineData);
       if (!part) throw Object.assign(new Error('Gemini returned no audio.'), { code: 'bad-response' });

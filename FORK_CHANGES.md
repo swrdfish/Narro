@@ -13,6 +13,21 @@ describes which behaviours still need a real account.
 
 ## Summary
 
+### Usage, spending, backups and sync in 1.9
+
+Two new settings sections. **Usage & spend** counts each voice's speech by day, both what was made
+and what was heard, and estimates its cost from the prices the model picker shows. A monthly limit
+can warn, stop paid voices, or switch to a free fallback voice. Reading, prefetching, paid backup
+voices and previews made by a paid voice are all checked against it, and if the check fails, nothing
+goes to a paid voice.
+
+**Backups & sync** saves preferences to a file, or keeps them in step through Chrome sync. Neither
+carries API keys, usage, reading positions or how the key vault is set up; keys go only in a
+separate file encrypted with a passphrase. Agreements to spend money stay with each computer: sync
+never carries them, and a restore applies one that would spend more only when the reader ticks a
+box listing it. [docs/data-api.md](docs/data-api.md) describes what is kept, where, and what may
+leave the computer.
+
 ### Voice choices and backups in 1.8
 
 The popup and full settings share a searchable voice chooser. Gemini's 30 built-in voices come

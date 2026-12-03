@@ -29,6 +29,37 @@ const sameServer = (a, b) => {
   return x.baseUrl === y.baseUrl && x.model === y.model && x.voices === y.voices && x.voice === y.voice;
 };
 
+/**
+ * A server address fit to leave this computer (a backup, Chrome sync): http:// or https:// only, as
+ * the browser's URL parser writes it, without a user name, password, query or fragment, which can
+ * hold credentials or tokens. undefined for anything else.
+ */
+export function serverAddress(address) {
+  if (typeof address !== 'string' || address.length > 2000) return undefined;
+  let url;
+  try {
+    url = new URL(address.trim());
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined;
+  url.username = '';
+  url.password = '';
+  url.search = '';
+  url.hash = '';
+  return url.href;
+}
+
+/**
+ * Where a server is, for telling whether two addresses are the same server: its address as
+ * serverAddress gives it, without a closing slash, or null for an address that isn't http:// or
+ * https://. Different paths on one host are different servers: a reverse proxy can put independent
+ * services on one origin.
+ */
+export function serverEndpoint(address) {
+  return serverAddress(address)?.replace(/\/+$/, '') ?? null;
+}
+
 /** A name for a server from its address: its host and port, such as "192.168.1.20:8880". */
 export function hostName(baseUrl) {
   try {

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { enhanceSelect } from '../src/select.js';
+import { enhanceSelect, enhanceSelects } from '../src/select.js';
 
 function setup(html) {
   const dom = new JSDOM(`<!doctype html><body>${html}</body>`, { pretendToBeVisual: true });
@@ -95,4 +95,18 @@ test('values set by code and replaced options stay in sync', async () => {
   assert.deepEqual(options().map((o) => o.textContent), ['Alba', 'Cori']);
   assert.equal(button.textContent, 'Cori');
   assert.equal(options()[1].getAttribute('aria-selected'), 'true');
+});
+
+test('styling a select again changes nothing: one dropdown, still in step', () => {
+  const { document, select, button } = setup(VOICES);
+  const first = select.parentElement;
+  const again = enhanceSelect(select);
+  enhanceSelects(document);
+  assert.equal(document.querySelectorAll('.custom-select').length, 1);
+  assert.equal(document.querySelectorAll('.cs-button').length, 1);
+  assert.equal(select.parentElement, first);
+  select.value = 'kim';
+  assert.equal(button.textContent, 'Kim');
+  again.sync();
+  assert.equal(button.textContent, 'Kim', 'the control handed back is the one shown');
 });

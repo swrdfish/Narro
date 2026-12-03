@@ -51,11 +51,12 @@ export async function browserProfile({
 } = {}) {
   const local = storageArea('local');
   const session = storageArea('session');
+  const sync = storageArea('sync'); // Chrome sync, read only once a page turns it on
   local.data.set('settings', structuredClone(settings));
   if (readerState) session.data.set('readerState', structuredClone(readerState));
   const idb = fakeIndexedDB();
   const locks = inProcessLocks();
-  const onChanged = combinedOnChanged(local, session);
+  const onChanged = combinedOnChanged(local, session, sync);
   // The test's own view of the keys: the same store the pages open, over the same storage.
   const keyStore = createSecretStore({ local, session, deviceKeys: indexedDbDeviceKeys({ idb }), locks, onChanged });
   for (const [id, value] of Object.entries(keys)) await keyStore.set(id, value);
@@ -82,7 +83,7 @@ export async function browserProfile({
     return setSession(items);
   };
   return {
-    local, session, idb, locks, onChanged, keyStore, access, saves, events,
+    local, session, sync, idb, locks, onChanged, keyStore, access, saves, events,
     restart() { session.clear(); }, // Chrome closed and opened again
     stored: () => JSON.stringify([...local.data, ...session.data]),
   };
@@ -143,7 +144,7 @@ export async function openPage(page, {
   const { access } = profile;
   const hasAll = (origins) => access.all || origins.every((origin) => access.origins.has(origin));
   window.chrome = {
-    storage: { local: profile.local, session: profile.session, onChanged: profile.onChanged },
+    storage: { local: profile.local, session: profile.session, sync: profile.sync, onChanged: profile.onChanged },
     alarms: { create: async () => {}, clear: async () => true },
     runtime: {
       id: 'narro',
