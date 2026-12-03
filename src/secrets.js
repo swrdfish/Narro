@@ -374,7 +374,7 @@ export function createSecretStore({
           throw new SecretsUnreadableError('Your passphrase-protected API keys are damaged.');
         }
         // Keys found in old settings while locked, not yet folded in (see migrate).
-        const pending = record.pending ? await openWithDeviceKey(record.pending, 'pending').catch(() => ({})) : {};
+        const pending = record.pending ? await openWithDeviceKey(record.pending, 'pending') : {};
         return { ...values, ...pending };
       }
     }
@@ -406,7 +406,7 @@ export function createSecretStore({
   // Keeps keys found in old settings while the passphrase store is locked: encrypted with the device
   // key until the next unlock folds them in.
   async function addPending(record, found) {
-    const earlier = record.pending ? await openWithDeviceKey(record.pending, 'pending').catch(() => ({})) : {};
+    const earlier = record.pending ? await openWithDeviceKey(record.pending, 'pending') : {};
     const pending = await seal(await deviceKeys.getOrCreate(), { ...earlier, ...found }, associatedData('pending'));
     return { ...record, pending };
   }
@@ -423,12 +423,9 @@ export function createSecretStore({
     // they're the newest: they replace stored keys with the same id.
     switch (record.mode) {
       case 'remember': {
-        let values = {};
-        try {
-          values = await readValues(record);
-        } catch (error) {
-          if (!(error instanceof SecretsUnreadableError)) throw error; // unreadable: the old keys are lost anyway
-        }
+        // Device storage can be unavailable temporarily. Keep the old encrypted data and
+        // retry migration instead of replacing it with only the keys in legacy settings.
+        const values = await readValues(record);
         const box = await seal(await deviceKeys.getOrCreate(), { ...values, ...found }, associatedData('remember'));
         return { settings: stripped, [STORE_KEY]: { v: FORMAT, mode: 'remember', box } };
       }
@@ -516,7 +513,7 @@ export function createSecretStore({
     } catch {
       throw new WrongPassphraseError();
     }
-    const pending = record.pending ? await openWithDeviceKey(record.pending, 'pending').catch(() => ({})) : {};
+    const pending = record.pending ? await openWithDeviceKey(record.pending, 'pending') : {};
     return { raw, key, values: { ...values, ...pending } };
   }
 
@@ -667,7 +664,10 @@ export function createSecretStore({
     /** Forgets every key, in every mode, and goes back to remembering them on this device. */
     async reset() {
       await withLock(async () => {
-        await local.set({ [STORE_KEY]: { v: FORMAT, mode: 'remember', box: null } });
+        const { settings } = await local.get('settings');
+        const changes = { [STORE_KEY]: { v: FORMAT, mode: 'remember', box: null } };
+        if (hasSecretFields(settings)) changes.settings = withoutSecrets(settings);
+        await local.set(changes);
         await session.remove(SESSION_KEY);
       });
     },

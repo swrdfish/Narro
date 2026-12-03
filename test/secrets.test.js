@@ -425,6 +425,33 @@ test('withoutSecrets copies; it never changes what it is given', () => {
   assert.equal(clean.localServerProfiles.length, 2);
 });
 
+test('a transient device key failure cannot replace the previous encrypted record during migration', async () => {
+  const { store, local, deviceKeys } = setup();
+  await store.set('elevenlabs', 'fixture:already-remembered');
+  const previous = structuredClone(record(local));
+  local.data.set('settings', legacySettings());
+  const get = deviceKeys.get;
+  deviceKeys.get = async () => null;
+  await assert.rejects(store.migrate(), { code: 'unreadable' });
+  assert.deepEqual(record(local), previous);
+  assert.ok(hasSecretFields(local.data.get('settings')));
+  deviceKeys.get = get;
+  await store.migrate();
+  assert.equal(await store.get('elevenlabs'), 'fixture:already-remembered');
+  assert.equal(await store.get('openai'), 'sk-old');
+});
+
+test('reset clears unmigrated legacy keys along with the vault, preserving other settings', async () => {
+  const { store, local, another } = setup();
+  await store.setMode('passphrase', { passphrase: PASS });
+  await store.lock();
+  local.data.set('settings', { ...legacySettings(), rate: 1.5 });
+  await store.reset();
+  assert.equal(local.data.get('settings').rate, 1.5);
+  assert.equal(hasSecretFields(local.data.get('settings')), false);
+  assert.equal(await another().get('openai'), '');
+});
+
 // --- Synthesis gets one key; content scripts get none ---------------------------------------------
 
 test('synthesis gets the key of the engine in use, and no other', async () => {
