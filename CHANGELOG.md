@@ -19,6 +19,9 @@ explains the fork's changes in more depth.
 - English in-browser voices now get their pronunciations from the same eSpeak NG as the other
   languages, whose exact source ships with each release. British English is unchanged. US English
   says the vowel in words like "four", "more" and "board" as in "horse", as current eSpeak NG does.
+- English playback with Kokoro, Piper and Kitten Nano 0.8 works on Chrome 116 again. The old
+  pronunciation library could leave these voices waiting for audio. Kitten TTS 2 also benefits
+  when it encounters a word outside its dictionary.
 - Pausing as audio starts or resumes keeps your place. Resuming uses the existing clip.
   Opening the popup during a seek shows the latest reading position.
 - Pressing **Lock now** while a vault setting is being saved locks the keys when that save finishes.

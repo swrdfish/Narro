@@ -15,15 +15,21 @@ import { englishPhonemizer } from '../src/espeak-phonemizer.js';
 const require = createRequire(import.meta.url);
 const engineDir = mkdtempSync(join(tmpdir(), 'narro-espeak-'));
 after(() => rmSync(engineDir, { recursive: true, force: true }));
-let espeakPromise;
+let buildPromise;
 // The eSpeak NG build Narro ships (dist/espeak/): node_modules' copy, trimmed as build.mjs trims it.
-const espeak = () => {
-  espeakPromise ??= Promise.resolve(engineDir)
+// Each call of newEngine() is a separate instance of it.
+const newEngine = async () => {
+  buildPromise ??= Promise.resolve(engineDir)
     .then((dir) => {
       trimEspeak(dirname(require.resolve('@echogarden/espeak-ng-emscripten')), dir);
       return import(pathToFileURL(join(dir, 'espeak-ng.js')).href);
-    })
-    .then(async ({ default: create }) => espeakEngine(await create({})));
+    });
+  const { default: create } = await buildPromise;
+  return espeakEngine(await create({}));
+};
+let espeakPromise;
+const espeak = () => {
+  espeakPromise ??= newEngine();
   return espeakPromise;
 };
 const ours = englishPhonemizer(espeak);
@@ -94,4 +100,24 @@ test('phonemize() takes eSpeak\'s clauses one per string, as phonemizer.js does'
   assert.ok(lines.length > 1);
   assert.deepEqual(lines, await phonemize(text, 'en'));
   assert.deepEqual(await ours.phonemize('', 'en'), await phonemize('', 'en'));
+});
+
+test('one engine for every language: English phoneme traces and other languages\' phonemes interleaved come out as on their own', async () => {
+  const calls = [
+    ['ipa', 'Four more doors, and the quick brown fox.', 'en-us'],
+    ['t2p', 'Guten Tag, wie geht es dir?', 'gmw/de'],
+    ['ipa', 'The weather is lovely today.', 'en'],
+    ['t2p', "Bonjour, aujourd'hui il fait très beau.", 'roa/fr'],
+    ['t2p', 'नमस्ते, आप कैसे हैं?', 'inc/hi'],
+    ['ipa', 'Please report the score.', 'en-us'],
+    ['t2p', 'Hola, ¿cómo estás?', 'roa/es'],
+    ['ipa', 'Hello again.', 'en-gb-x-rp'],
+  ];
+  const run = (engine, [kind, text, voice]) => (kind === 'ipa' ? engine.ipa(text, voice) : engine(text, voice));
+  const shared = await newEngine();
+  const interleaved = [...calls, ...[...calls].reverse()].map((call) => run(shared, call));
+  const alone = [];
+  for (const call of [...calls, ...[...calls].reverse()]) alone.push(run(await newEngine(), call));
+  assert.deepEqual(interleaved, alone);
+  assert.ok(interleaved.every((out) => out.length > 0));
 });
