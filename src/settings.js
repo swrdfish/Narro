@@ -10,6 +10,9 @@ export const DEFAULT_SETTINGS = {
   autoScroll: true,
   autoTurnPages: true, // Kindle: turn the page and keep reading at the end of a page
   earlyPageTurn: true, // Kindle: turn near the end of the second-to-last sentence, to hide OCR time
+  // In-browser voices: minutes without speech before the loaded model is unloaded to free its memory
+  // (0 keeps it loaded). Not part of speechFields, so changing it never affects the clip cache.
+  localIdleMinutes: 5,
   openai: {
     model: 'gpt-realtime-2.1-mini', // the gpt-realtime models speak through a live session; see engines.js
     voice: 'marin', // one of OPENAI_REALTIME_VOICES

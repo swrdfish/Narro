@@ -1,5 +1,5 @@
 // Offscreen document: synthesizes and plays audio. Driven by the background service worker.
-import { synthesize, cacheKey } from './engines.js';
+import { synthesize, cacheKey, cancelLocalSpeech } from './engines.js';
 import { recognizeKindle, cancelKindle } from './kindle-ocr.js';
 import { LEVEL_BANDS, bandLevels, quietestTime } from './levels.js';
 
@@ -300,6 +300,9 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       break;
     case 'stop':
       stopAudio();
+      // Speech still being made for the stopped reading isn't needed: once it's dropped, an
+      // in-browser voice's worker can go idle and free its model.
+      cancelLocalSpeech();
       navigator.mediaSession.metadata = null;
       navigator.mediaSession.setPositionState();
       break;

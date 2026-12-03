@@ -1,5 +1,6 @@
 // Text-to-speech engines. Each synthesize() returns a playable audio Blob.
 import { isRealtimeModel, speechFields, OPENAI_REALTIME_VOICES } from './settings.js';
+import { createLocalHost } from './local-host.js';
 
 // Cloud requests occasionally stall: no response, or audio that stops arriving partway. Without a
 // limit the sentence would wait forever (and stay cached as a pending request), so give up after
@@ -381,38 +382,24 @@ function floatToInt16(f32) {
 
 // --- In-browser voices (Kokoro, Supertonic, Piper, Kitten) via ONNX Runtime Web, in a worker --------------
 
-let worker = null;
-let nextId = 0;
-const pending = new Map(); // id -> { resolve, reject, onStatus }
+// One worker, ended after the idle time in settings.localIdleMinutes (see local-host.js), which
+// frees the loaded model; the next request starts a new one.
+const localHost = createLocalHost({
+  createWorker: () => new Worker(chrome.runtime.getURL('local-worker.js'), { type: 'module' }),
+});
 
-function getWorker() {
-  if (worker) return worker;
-  worker = new Worker(chrome.runtime.getURL('local-worker.js'), { type: 'module' });
-  worker.onmessage = ({ data }) => {
-    if (data.type === 'status') {
-      for (const p of pending.values()) p.onStatus?.(data.status);
-      return;
-    }
-    const p = pending.get(data.id);
-    pending.delete(data.id);
-    if (!p) return;
-    if (data.error) p.reject(new Error(data.error));
-    else p.resolve(toWav(data.samples, data.sampleRate));
-  };
-  worker.onerror = (e) => {
-    for (const p of pending.values()) p.reject(new Error(`Local voice worker failed: ${e.message}`));
-    pending.clear();
-    worker = null;
-  };
-  return worker;
+async function localSpeech(engine, options, text, { onStatus, signal, idleMinutes } = {}) {
+  const data = await localHost.request(
+    { engine, text, options, wasmPaths: chrome.runtime.getURL('ort/') },
+    { onStatus, signal, idleMinutes },
+  );
+  if (data.error) throw new Error(data.error);
+  return toWav(data.samples, data.sampleRate);
 }
 
-function localSpeech(engine, options, text, onStatus) {
-  return new Promise((resolve, reject) => {
-    const id = ++nextId;
-    pending.set(id, { resolve, reject, onStatus });
-    getWorker().postMessage({ id, engine, text, options, wasmPaths: chrome.runtime.getURL('ort/') });
-  });
+/** Cancels the in-browser voices' queued and running requests, as when reading stops. */
+export function cancelLocalSpeech() {
+  localHost.cancelAll();
 }
 
 // --- Engine dispatch ----------------------------------------------------------------------------
@@ -421,7 +408,8 @@ export function cacheKey(settings) {
   return `${settings.engine}|${JSON.stringify(speechFields(settings))}`;
 }
 
-export async function synthesize(settings, text, { onStatus } = {}) {
+// `signal` cancels an in-browser voice's request (cloud requests run to the end).
+export async function synthesize(settings, text, { onStatus, signal } = {}) {
   switch (settings.engine) {
     case 'openai': {
       const s = settings.openai;
@@ -496,7 +484,7 @@ export async function synthesize(settings, text, { onStatus } = {}) {
     case 'supertonic':
     case 'piper':
     case 'kitten':
-      return localSpeech(settings.engine, settings[settings.engine], text, onStatus);
+      return localSpeech(settings.engine, settings[settings.engine], text, { onStatus, signal, idleMinutes: settings.localIdleMinutes });
     default:
       throw new Error(`Unknown engine: ${settings.engine}`);
   }

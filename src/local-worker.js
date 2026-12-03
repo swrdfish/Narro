@@ -4,6 +4,7 @@ import { KokoroTTS, env as kokoroEnv } from 'kokoro-js';
 import { pipeline } from '@huggingface/transformers';
 import * as ort from 'onnxruntime-web';
 import { phonemize } from 'phonemizer';
+import { workerQueue } from './local-host.js';
 import { downloadProgress } from './progress.js';
 import { KITTEN_MODEL, KITTEN_SAMPLE_RATE, KITTEN_TRIM_SAMPLES, KITTEN_VOICE_IDS, kittenChunks, kittenSpeed, kittenStyle, kittenTokens, readNpz } from './kitten.js';
 
@@ -182,28 +183,25 @@ const LOADERS = { kokoro: loadKokoro, supertonic: loadSupertonic, piper: loadPip
 const modelKey = (engine, options) => JSON.stringify([engine, options.device, engine === 'piper' ? options.voice : '']);
 
 let loaded = null; // { key, generate: Promise<fn> }
-let queue = Promise.resolve(); // requests are handled one at a time
-
-self.onmessage = ({ data }) => {
+// Requests are handled one at a time; one cancelled before its turn is answered without running.
+self.onmessage = workerQueue(async (data) => {
   const { id, engine, text, options, wasmPaths } = data;
   const name = ENGINE_NAMES[engine] || engine;
-  queue = queue.then(async () => {
-    try {
-      kokoroEnv.wasmPaths = wasmPaths; // shared ONNX Runtime settings, also used by Supertonic and Piper
-      ort.env.wasm.wasmPaths = wasmPaths;
-      const key = modelKey(engine, options);
-      if (loaded?.key !== key) {
-        status(`Loading ${name}…`);
-        const generate = LOADERS[engine](options);
-        loaded = { key, generate };
-        generate.catch(() => { if (loaded?.generate === generate) loaded = null; });
-      }
-      const generate = await loaded.generate;
-      status('');
-      const { samples, sampleRate } = await generate(text, options);
-      postMessage({ type: 'result', id, samples, sampleRate }, [samples.buffer]);
-    } catch (e) {
-      postMessage({ type: 'result', id, error: `${name}: ${e.message}` });
+  try {
+    kokoroEnv.wasmPaths = wasmPaths; // shared ONNX Runtime settings, also used by Supertonic and Piper
+    ort.env.wasm.wasmPaths = wasmPaths;
+    const key = modelKey(engine, options);
+    if (loaded?.key !== key) {
+      status(`Loading ${name}…`);
+      const generate = LOADERS[engine](options);
+      loaded = { key, generate };
+      generate.catch(() => { if (loaded?.generate === generate) loaded = null; });
     }
-  });
-};
+    const generate = await loaded.generate;
+    status('');
+    const { samples, sampleRate } = await generate(text, options);
+    postMessage({ type: 'result', id, samples, sampleRate }, [samples.buffer]);
+  } catch (e) {
+    postMessage({ type: 'result', id, error: `${name}: ${e.message}` });
+  }
+}, postMessage);
