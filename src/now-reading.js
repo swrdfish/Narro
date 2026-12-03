@@ -153,9 +153,17 @@ export function setUpNowReading(root, { onError = () => {}, onChange = () => {},
   });
 
   render(null);
-  chrome.storage.session.get(READER_STATE_KEY).then((items) => render(items?.[READER_STATE_KEY]), () => render(null));
+  // A change that arrives before the first read answers is newer than what that read found, so the
+  // read is then left out: the bar never goes back to an older state, and nothing waits for it.
+  let changed = false;
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'session' && READER_STATE_KEY in changes) render(changes[READER_STATE_KEY].newValue);
+    if (area !== 'session' || !(READER_STATE_KEY in changes)) return;
+    changed = true;
+    render(changes[READER_STATE_KEY].newValue);
   });
+  chrome.storage.session.get(READER_STATE_KEY).then(
+    (items) => changed || render(items?.[READER_STATE_KEY]),
+    () => changed || render(null),
+  );
   return { render, state: () => current };
 }

@@ -16,7 +16,7 @@
 //   sampleUrl?, target
 // }
 
-import { DEFAULT_SETTINGS, ENGINES, GEMINI_VOICES, KITTEN_VOICES, KOKORO_VOICES, SUPERTONIC_VOICES, openaiVoicesFor, isRealtimeModel } from './settings.js';
+import { DEFAULT_SETTINGS, ENGINES, GEMINI_VOICES, KITTEN_MODEL_NAMES, KITTEN_VOICES, KOKORO_VOICES, SUPERTONIC_VOICES, openaiVoicesFor, isRealtimeModel } from './settings.js';
 import { isKitten2, kitten2Files, kitten2Languages, kitten2VoiceDescription, kitten2Voices } from './kitten2.js';
 import { normaliseTarget, voiceTarget } from './voice-targets.js';
 import { PREVIEW_TEXT, previewTier, previewEstimate, safeSampleUrl } from './previews.js';
@@ -239,6 +239,7 @@ const ENGINE_VOICES = {
       return { voice, name, details: rest, language: languageName(voice), accent: regionName(voice), gender: sex };
     });
   },
+  // Listed under the model they're from ("Kitten TTS 2 Mini"), so the chosen line names it too.
   kitten(settings) {
     const { model, language } = settings?.kitten || {};
     if (isKitten2(model)) {
@@ -247,12 +248,12 @@ const ENGINE_VOICES = {
       const lang = kitten2Languages(model).includes(language) ? language : 'en';
       return kitten2Voices(model, lang).map(({ key, name, description }) => {
         const sex = gender(/\b(female|male)\b/i.exec(description)?.[1]);
-        return { voice: key, name, details: join(languageName(lang), kitten2VoiceDescription(description)), language: languageName(lang), accent: '', gender: sex };
+        return { voice: key, name, details: join(languageName(lang), kitten2VoiceDescription(description)), language: languageName(lang), accent: '', gender: sex, group: KITTEN_MODEL_NAMES[model] };
       });
     }
     return Object.entries(KITTEN_VOICES).map(([voice, label]) => {
       const sex = gender(/\(([FM])\)$/.exec(label)?.[1]);
-      return { voice, name: voice, details: join('US English', sex), language: 'English', accent: 'US', gender: sex };
+      return { voice, name: voice, details: join('US English', sex), language: 'English', accent: 'US', gender: sex, group: KITTEN_MODEL_NAMES['nano-0.8'] };
     });
   },
   localServer(settings, lists) {

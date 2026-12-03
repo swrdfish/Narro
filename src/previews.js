@@ -21,8 +21,9 @@ import { priceEntryInForce } from './cost.js';
 
 export const PREVIEW_TEXT = 'Hello! This is how I sound reading an article aloud.';
 
-// The same sentence in Kitten TTS 2's other languages. Each of its voices reads one language (its
-// model file is that language's), so a German voice previews in German and a Japanese voice in
+// The same sentence in the other languages of the voices that read one language: Kitten TTS 2's
+// (each voice's model file is that language's), Supertonic's (the language chosen for it) and
+// Piper's (each voice is trained on one). A German voice previews in German and a Japanese voice in
 // Japanese, which it couldn't read from the English. Every voice here is free (in the browser).
 export const PREVIEW_TEXTS = {
   da: 'Hej! Sådan lyder jeg, når jeg læser en artikel højt.',
@@ -42,11 +43,22 @@ export const PREVIEW_TEXTS = {
   tr: 'Merhaba! Bir makaleyi sesli okurken sesim böyle duyulur.',
 };
 
-/** What a preview says in `settings`' voice: PREVIEW_TEXT, or for Kitten TTS 2 its language's sentence. */
+/**
+ * What a preview says in `settings`' voice: its language's sentence for Kitten TTS 2, Supertonic
+ * and Piper; PREVIEW_TEXT (English) for every other voice, and for a language without a sentence.
+ */
 export function previewText(settings) {
-  const kitten = settings?.engine === 'kitten' ? settings.kitten : null;
-  if (!KITTEN2_MODEL_IDS.includes(kitten?.model)) return PREVIEW_TEXT;
-  return Object.hasOwn(PREVIEW_TEXTS, kitten.language) ? PREVIEW_TEXTS[kitten.language] : PREVIEW_TEXT;
+  const language = previewLanguage(settings);
+  return Object.hasOwn(PREVIEW_TEXTS, language) ? PREVIEW_TEXTS[language] : PREVIEW_TEXT;
+}
+
+// The language the voice in use reads, where it reads only one: Kitten TTS 2's and Supertonic's
+// chosen language, and a Piper voice's own ('de_DE-thorsten-high': 'de').
+function previewLanguage(settings) {
+  if (settings?.engine === 'kitten') return KITTEN2_MODEL_IDS.includes(settings.kitten?.model) ? settings.kitten.language : 'en';
+  if (settings?.engine === 'supertonic') return settings.supertonic?.language;
+  if (settings?.engine === 'piper') return /^([a-z]{2,3})_[A-Z]{2}-/.exec(settings.piper?.voice ?? '')?.[1];
+  return 'en';
 }
 // About how long PREVIEW_TEXT takes to say, for the cost estimate: 9 words at a reading pace.
 export const PREVIEW_SECONDS = 4;

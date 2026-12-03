@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { readingTime, clampRate, rateText, fillChoices, icon } from '../src/ui.js';
-import { readingPosition, statusText, paragraphLabel } from '../src/now-reading.js';
+import { readingPosition, statusText, paragraphLabel, setUpNowReading } from '../src/now-reading.js';
 import { readerPosition, seekTarget } from '../src/reader-state.js';
 import { orderSections, sectionFromHash, BUILT_IN_SECTIONS } from '../src/settings-sections.js';
 
@@ -72,4 +72,49 @@ test('a section a feature adds gets a tab where it asks, or at the end', () => {
   assert.equal(sectionFromHash('#keys', order), 'keys');
   assert.equal(sectionFromHash('#nothing', order), 'usage', 'else the first');
   assert.equal(sectionFromHash('', order), 'usage');
+});
+
+// The bar over a stand-in for chrome.storage: the first read answers when the test says, and changes
+// are sent as chrome.storage.onChanged sends them.
+function nowReadingWithLateFirstRead() {
+  const { document } = new JSDOM('<div id="now"></div>').window;
+  const listeners = [];
+  let answer;
+  const saved = globalThis.chrome;
+  globalThis.chrome = {
+    storage: {
+      session: { get: () => new Promise((resolve) => { answer = resolve; }) },
+      onChanged: { addListener: (listener) => listeners.push(listener) },
+    },
+  };
+  try {
+    const now = setUpNowReading(document.getElementById('now'));
+    const change = (value) => listeners.forEach((listener) => listener({ readerState: { newValue: value } }, 'session'));
+    const shown = () => ({
+      status: document.querySelector('#now .now-status').textContent,
+      bar: !document.querySelector('#now .seek').hidden,
+    });
+    return { now, change, shown, firstRead: (value) => answer(value === undefined ? {} : { readerState: value }) };
+  } finally {
+    globalThis.chrome = saved;
+  }
+}
+
+test('now reading: a change that comes before the first read answers is not undone by that read', async () => {
+  const starting = { tabId: 4, status: 'loading', title: 'Rivers' };
+  const paused = { tabId: 4, status: 'paused', title: 'Rivers', paragraphIndex: 7, paragraphCount: 20, sentenceIndex: 21, sentenceCount: 60 };
+  const late = nowReadingWithLateFirstRead();
+  late.change(paused);
+  late.firstRead(starting); // read before the change was made, answered after it
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(late.shown(), { status: 'Paused · sentence 22 of 60', bar: true });
+  assert.equal(late.now.state().paragraphIndex, 7);
+
+  // Without a change first, the first read is what's shown, and later changes follow it.
+  const plain = nowReadingWithLateFirstRead();
+  plain.firstRead(paused);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(plain.shown(), { status: 'Paused · sentence 22 of 60', bar: true });
+  plain.change(null);
+  assert.equal(plain.now.state(), null);
 });

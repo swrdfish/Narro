@@ -86,6 +86,12 @@ test('Picker: choosing a free voice previews it after a pause; a paid voice wait
   radio('Bella').click();
   assert.equal(calls.chosen.at(-1).name, 'Bella');
   assert.match($('.vp-chosen').textContent, /^Chosen: Bella \(Kokoro\)$/);
+  // Kitten names its model with the voice: three models share the engine.
+  const kitten = { ...structuredClone(DEFAULT_SETTINGS), engine: 'kitten', kitten: { ...DEFAULT_SETTINGS.kitten, model: 'kitten-2-mini', language: 'ja', weights: 'int4', voice: 'yuki' } };
+  const yuki = mount({ entries: catalogFor(kitten, { engines: ['kitten'], models }) });
+  yuki.radio('Yuki').click();
+  assert.equal(yuki.$('.vp-chosen').textContent, 'Chosen: Yuki (Kitten TTS 2 Mini)');
+  assert.deepEqual([...new Set(yuki.$$('.vp-group').map((g) => g.textContent))], ['Kitten TTS 2 Mini']);
   await wait(800);
   assert.deepEqual(calls.previews, [['Bella', 'auto']]);
 

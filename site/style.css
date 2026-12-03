@@ -122,6 +122,7 @@ h1 {
 .voice-group ul { list-style: none; margin: 0; padding: 0; }
 .voice-group li { display: grid; gap: 1px; padding: 10px 0; border-top: 1px solid var(--border); }
 .voice-group li span { font-size: 14px; color: var(--muted); }
+.voices-credits { max-width: 52em; margin-top: 18px; }
 
 .features-section { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 56px; align-items: start; }
 .features { list-style: none; margin: 24px 0 0; padding: 0; display: grid; gap: 18px; max-width: 36em; }

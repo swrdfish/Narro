@@ -322,11 +322,19 @@ try {
 
   await page.type('#key-passphrase', PASS);
   await page.$eval('#key-unlock', (form) => form.requestSubmit());
+  // Unlocked once the page says so. The key field fills a moment earlier, straight from the key
+  // store, while the lock controls still show the status read before (data-locked "true").
+  await page.waitForFunction(() => document.querySelector('#key-status').textContent === 'Keys unlocked.', { timeout: 20000 });
+  assert.equal(await locked(page), false);
   await page.waitForFunction((key) => document.querySelector('#openai-key').value === key, { timeout: 20000 }, KEYS.edited);
-  await click(page, '#key-lock-now');
-  await page.waitForFunction(() => document.querySelector('#key-lock').dataset.locked === 'true');
+  await page.click('#key-lock-now'); // pressed as a person would: the button is on show
+  await page.waitForFunction(() => document.querySelector('#key-status').textContent === 'Keys locked.', { timeout: 10000 });
+  assert.equal(await locked(page), true);
   assert.equal((await storage(page, 'session')).secretSession, undefined);
-  assert.deepEqual(await field(page, '#openai-key'), { value: '', disabled: true });
+  // The field is disabled with the lock; it empties from its own read of the key store, which can
+  // answer just after the lock is announced.
+  assert.equal((await field(page, '#openai-key')).disabled, true);
+  await page.waitForFunction(() => document.querySelector('#openai-key').value === '', { timeout: 10000 });
   await assertNoSecretsLeaked(page, { pageHtml: true });
   step('Lock now: locked at once, fields emptied');
 

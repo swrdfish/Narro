@@ -116,6 +116,9 @@ test('Catalog: Kitten TTS 2 lists the voices of its language, with its pinned fi
   // Kitten TTS Nano 0.8 as before.
   const legacy = catalogFor(settings(), { engines: ['kitten'], models, today });
   assert.deepEqual(legacy.map((e) => e.name), Object.keys(KITTEN_VOICES));
+  // Each listed under the model it's from, as the model is named where it's chosen.
+  assert.deepEqual([english, mini, legacy].map((list) => [...new Set(list.map((e) => e.group))]),
+    [['Kitten TTS 2 Nano'], ['Kitten TTS 2 Mini'], ['Kitten TTS Nano 0.8']]);
 });
 
 test("Catalog: each saved server's voices, under its own name, saved with that server", () => {

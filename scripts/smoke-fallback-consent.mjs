@@ -246,9 +246,10 @@ try {
   await settingsPage.type('#key-new', PASS);
   await settingsPage.type('#key-confirm', PASS);
   await settingsPage.$eval('#key-setup-save', (el) => el.click());
-  await settingsPage.waitForFunction(() => document.querySelector('#key-storage').dataset.mode === 'passphrase' && document.querySelector('#key-setup').hidden, { timeout: 20000, polling: 100 })
+  // Set once the page says so (the panel can close a moment earlier, from the vault's own news).
+  await settingsPage.waitForFunction(() => document.querySelector('#key-status').textContent.startsWith('Passphrase set.'), { timeout: 20000, polling: 100 });
   await settingsPage.$eval('#key-lock-now', (el) => el.click());
-  await settingsPage.waitForFunction(() => document.querySelector('#key-lock').dataset.locked === 'true', { timeout: 10000, polling: 100 });
+  await settingsPage.waitForFunction(() => document.querySelector('#key-status').textContent === 'Keys locked.' && document.querySelector('#key-lock').dataset.locked === 'true', { timeout: 10000, polling: 100 });
   await sleep(500);
   mark = Date.now();
   // Another voice on the same server, so nothing it says can come from clips kept earlier.

@@ -5,7 +5,7 @@ import { previewTier, previewDecision, previewPrefs, previewEstimate, previewKey
 import { kitten2Languages } from '../src/kitten2.js';
 import { normaliseTarget, targetSettings, canReadWith, voiceAccess, sameVoice, voiceIdentity, voiceTarget } from '../src/voice-targets.js';
 import { withEngineKey } from '../src/secrets.js';
-import { DEFAULT_SETTINGS, KITTEN2_MODEL_IDS } from '../src/settings.js';
+import { DEFAULT_SETTINGS, KITTEN2_MODEL_IDS, SUPERTONIC_LANGUAGES } from '../src/settings.js';
 
 const models = JSON.parse(readFileSync(new URL('../src/models.json', import.meta.url), 'utf8'));
 const settings = (overrides = {}) => ({ ...structuredClone(DEFAULT_SETTINGS), ...overrides });
@@ -189,13 +189,31 @@ test('Voice targets: usable only with its key saved and readable, and access alr
   assert.deepEqual(voiceAccess({ ...base, engine: 'localServer' }).origins, ['http://localhost/*']);
 });
 
-test('Previews: a Kitten TTS 2 voice previews in its own language; every other voice in English', () => {
+test('Previews: a Kitten TTS 2, Supertonic or Piper voice previews in its own language; every other voice in English', () => {
   const kitten = (model, language) => ({ engine: 'kitten', kitten: { model, language, weights: 'int8', voice: '' } });
   assert.equal(previewText(kitten('kitten-2-mini', 'ja')), 'こんにちは。記事を読み上げると、こんな声になります。');
   assert.equal(previewText(kitten('kitten-2-mini', 'en')), PREVIEW_TEXT);
   assert.equal(previewText({ engine: 'kitten', kitten: { voice: 'Jasper' } }), PREVIEW_TEXT, 'Nano 0.8');
-  assert.equal(previewText({ ...DEFAULT_SETTINGS, engine: 'supertonic', supertonic: { language: 'ko' } }), PREVIEW_TEXT);
   assert.equal(previewText({ engine: 'openai', kitten: kitten('kitten-2-mini', 'ja').kitten }), PREVIEW_TEXT, 'only the voice in use counts');
+  // Supertonic: each of its languages, in that language.
+  const supertonic = (language) => ({ ...DEFAULT_SETTINGS, engine: 'supertonic', supertonic: { ...DEFAULT_SETTINGS.supertonic, language } });
+  for (const language of Object.keys(SUPERTONIC_LANGUAGES)) {
+    assert.equal(previewText(supertonic(language)), language === 'en' ? PREVIEW_TEXT : PREVIEW_TEXTS[language], `Supertonic in ${language}`);
+  }
+  assert.equal(previewText(supertonic('ko')), '안녕하세요! 기사를 소리 내어 읽으면 이런 목소리가 나요.');
+  assert.equal(previewText(supertonic('xx')), PREVIEW_TEXT, 'a language without a sentence: English');
+  assert.equal(previewText({ engine: 'openai', supertonic: { language: 'ko' } }), PREVIEW_TEXT);
+  // Piper: each voice in its own language, from its name.
+  const piper = (voice) => ({ ...DEFAULT_SETTINGS, engine: 'piper', piper: { voice } });
+  for (const voice of Object.keys(models.piper)) {
+    const language = voice.slice(0, 2);
+    assert.equal(previewText(piper(voice)), language === 'en' ? PREVIEW_TEXT : PREVIEW_TEXTS[language], `Piper ${voice}`);
+  }
+  assert.equal(previewText(piper('de_DE-thorsten-high')), 'Hallo! So klinge ich, wenn ich einen Artikel vorlese.');
+  assert.equal(previewText(piper('pt_BR-faber-medium')), PREVIEW_TEXTS.pt);
+  assert.equal(previewText(piper('nonsense')), PREVIEW_TEXT);
+  const german = piper('de_DE-thorsten-high');
+  assert.notEqual(previewKey(german, previewText(german)), previewKey(german, PREVIEW_TEXT), 'kept apart by text');
   for (const model of KITTEN2_MODEL_IDS) {
     for (const language of kitten2Languages(model)) {
       const text = previewText(kitten(model, language));

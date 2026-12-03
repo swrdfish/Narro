@@ -69,6 +69,16 @@ try {
   }), baseUrl);
   await useServer(open.url);
   const readerState = () => control.evaluate(async () => (await chrome.storage.session.get('readerState')).readerState ?? null);
+  // Every reading state written, for a failure message: when (ms on this page's clock) and what.
+  await control.evaluate(() => {
+    window.stateWrites = [];
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== 'session' || !('readerState' in changes)) return;
+      const state = changes.readerState.newValue;
+      window.stateWrites.push(`${Math.round(performance.now())} ${state ? `${state.status} p${state.paragraphIndex}/${state.paragraphCount} s${state.sentenceIndex}` : 'cleared'}`);
+    });
+  });
+  const lastWrites = () => control.evaluate(() => `${window.stateWrites.slice(-8).join(' | ')} (now ${Math.round(performance.now())})`).catch((e) => String(e));
   const remote = (message) => control.evaluate((m) => chrome.runtime.sendMessage({ type: 'remote-control', ...m }), message);
   const local = (key) => control.evaluate(async (k) => (await chrome.storage.local.get(k))[k], key);
 
@@ -179,6 +189,7 @@ try {
   // The popup itself, opened over the tab that's reading (paused, so the bar holds still): its bar is
   // drawn from the reading tab's own state (nothing is written to it here), and a click on a part
   // jumps there.
+  const opened = await control.evaluate(() => Math.round(performance.now()));
   const popup = await openPopup();
   const reading = await readerState();
   const shown = await until(() => popup.evaluate(() => {
@@ -186,7 +197,21 @@ try {
     const parts = [...now.querySelectorAll('.pbar .pseg')];
     if (now.hidden || now.querySelector('.seek').hidden || !parts.length) return null;
     return { parts: parts.length, current: parts.findIndex((part) => part.getAttribute('aria-current') === 'true'), title: now.querySelector('.now-title').textContent };
-  }), "the popup's bar");
+  }), "the popup's bar").catch(async (error) => {
+    // What the popup shows next to what's stored, so a bar left on an older state is told apart
+    // from one that was never drawn.
+    const seen = await popup.$eval('#now', (now) => ({ hidden: now.hidden, status: now.querySelector('.now-status').textContent, bar: !now.querySelector('.seek').hidden })).catch((e) => String(e));
+    // And the reading tab's own player, which tells a reading that stopped from one still paused.
+    const tab = await inPlayer('.play', function () {
+      const root = this.getRootNode();
+      return {
+        play: this.getAttribute('aria-label'), info: root.querySelector('.info')?.textContent.trim(), card: !root.querySelector('.card')?.hidden,
+        parts: root.querySelector('.pbar')?.children.length ?? 0, report: root.querySelector('.report')?.textContent.replace(/\s+/g, ' ').trim().slice(0, 600),
+      };
+    }).catch((e) => String(e));
+    throw new Error(`${error.message}; the popup shows ${JSON.stringify(seen)}, stored ${JSON.stringify(await readerState())}; `
+      + `the reading tab's player ${JSON.stringify(tab)}; opened at ${opened}, reading states written (as this page heard them): ${await lastWrites()}`);
+  });
   assert.deepEqual(shown, { parts: reading.paragraphCount, current: reading.paragraphIndex, title: 'Harbour notes' }, 'one part a paragraph, the one being read marked');
   const aim = 41; // Paragraph 42 of 61
   assert.equal(await popup.$eval(`#now .pseg:nth-child(${aim + 1})`, (part) => part.getAttribute('aria-label')), 'Paragraph 42 of 61');

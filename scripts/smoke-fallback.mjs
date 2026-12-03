@@ -66,7 +66,7 @@ try {
     server('elsewhere', 'Attic', elsewhere.url.replace('127.0.0.1', 'localhost')),
   ];
   const reader = kitten
-    ? { engine: 'kitten', options: { model: 'kitten-2-nano', voice: 'Iris' } }
+    ? { engine: 'kitten', options: { model: 'kitten-2-nano', language: 'en', weights: 'int8', voice: 'iris' } }
     : { engine: 'localServer', profile: 'backup', options: { model: 'kokoro', voice: 'af_heart' } };
   await settingsPage.evaluate((servers, reader) => chrome.storage.local.set({ settings: {
     engine: 'localServer',
@@ -111,7 +111,7 @@ try {
   if (kitten) {
     const notice = await until('the backup note', async () => (await info())?.text.match(/switched to .*/) && (await info()).text);
     console.log('player:', notice);
-    assert.equal(notice, 'Desk is out of credit, so Narro switched to Kitten TTS');
+    assert.equal(notice, 'Desk is out of credit, so Narro switched to Kitten TTS 2 Nano'); // by its model, as the player names it
     // In the browser: a first download, then the clip and the rest of the page.
     const end = await until('Kitten TTS 2 Nano to read to the end', async () => {
       const now = await info();
