@@ -161,6 +161,9 @@ const RETIRED_MODELS = {
     'gpt-live-1': 'gpt-realtime-2.1-mini',
   },
   gemini: { 'gemini-2.5-flash-preview-tts': 'gemini-3.8-flash-tts', 'gemini-2.5-pro-preview-tts': 'gemini-3.8-flash-tts' },
+  // Deprecated by ElevenLabs, "functionally equivalent" to Flash v2.5 with higher latency; it names
+  // Flash v2.5 as the replacement (elevenlabs.io/docs/overview/models, "Deprecated models").
+  elevenlabs: { 'eleven_turbo_v2_5': 'eleven_flash_v2_5' },
 };
 // When a model still listed stops working, on the provider's date. From that day the picker leaves
 // it out and a saved choice moves on to the engine's default model.
@@ -180,7 +183,7 @@ const normalize = (stored) => bringUpToDate(mergeDeep(structuredClone(DEFAULT_SE
 // Points saved choices at models still offered: a retired model gets its replacement, and a voice
 // its model doesn't have gets the default one. The result is saved the next time the settings are.
 export function bringUpToDate(settings, today = new Date()) {
-  for (const engine of ['openai', 'gemini']) {
+  for (const engine of ['openai', 'gemini', 'elevenlabs']) {
     const saved = settings[engine];
     if (!saved || typeof saved !== 'object') continue;
     if (Object.hasOwn(RETIRED_MODELS[engine], saved.model)) saved.model = RETIRED_MODELS[engine][saved.model];

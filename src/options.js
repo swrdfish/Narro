@@ -288,7 +288,7 @@ async function loadModels() {
 }
 
 function labelCosts(cost, today = new Date()) {
-  for (const engine of ['openai', 'gemini']) {
+  for (const engine of ['openai', 'gemini', 'elevenlabs']) {
     for (const option of $(`#${engine}-models`).options) {
       const text = costText(cost?.[engine]?.[option.value], today);
       if (text) option.dataset.detail = text;

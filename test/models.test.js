@@ -30,7 +30,7 @@ test('Piper voice ids follow piper-voices naming (lang-speaker-quality)', () => 
 
 test('models.json gives every current cloud speech model a cost per minute', () => {
   assert.ok(models.cost, 'the "cost" section is missing');
-  for (const engine of ['openai', 'gemini']) {
+  for (const engine of ['openai', 'gemini', 'elevenlabs']) {
     for (const id of Object.keys(models[engine])) {
       const entry = models.cost[engine]?.[id];
       assert.ok(entry, `cost.${engine}["${id}"] is missing`);
@@ -41,6 +41,18 @@ test('models.json gives every current cloud speech model a cost per minute', () 
       }
     }
   }
+});
+
+test('ElevenLabs offers Eleven v4 and v4 Turbo, and not the deprecated Turbo models', () => {
+  // elevenlabs.io/docs/overview/models: eleven_v4 and eleven_v4_turbo are current; eleven_turbo_v2_5
+  // and eleven_turbo_v2 are deprecated in favour of Flash. Per-minute costs from elevenlabs.io/pricing/api.
+  assert.ok('eleven_v4' in models.elevenlabs);
+  assert.ok('eleven_v4_turbo' in models.elevenlabs);
+  assert.equal('eleven_turbo_v2_5' in models.elevenlabs, false);
+  assert.equal('eleven_turbo_v2' in models.elevenlabs, false);
+  assert.equal(models.cost.elevenlabs.eleven_v4.prices[0].perMinute, 0.08);
+  assert.equal(models.cost.elevenlabs.eleven_v4_turbo.prices[0].perMinute, 0.04);
+  for (const entry of Object.values(models.cost.elevenlabs)) assert.equal(entry.estimated, true, 'ElevenLabs bills per character');
 });
 
 test('every model with a shutdown date is listed, with a plain date', () => {
