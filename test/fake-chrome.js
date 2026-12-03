@@ -1,14 +1,21 @@
 // Stand-ins for the parts of Chrome the key tests need: storage areas, the extension's IndexedDB
 // (for the device key) and a clock. Not a test file itself (the tests are test/*.test.js).
 
+// Chrome keeps stored objects with their keys sorted, so what's read back isn't in the order written.
+const sortedKeys = (value) => {
+  if (Array.isArray(value)) return value.map(sortedKeys);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.keys(value).sort().map((key) => [key, sortedKeys(value[key])]));
+};
+
 /**
- * A chrome.storage area: values are copied in and out, as Chrome does, and every write is recorded.
- * Listeners get (changes, areaName), as chrome.storage.onChanged's do.
+ * A chrome.storage area: values are copied in and out, keys sorted, as Chrome does, and every write
+ * is recorded. Listeners get (changes, areaName), as chrome.storage.onChanged's do.
  */
 export function storageArea(name = 'local') {
   const data = new Map();
   const listeners = new Set();
-  const copy = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
+  const copy = (value) => (value === undefined ? undefined : sortedKeys(JSON.parse(JSON.stringify(value))));
   const writes = [];
   const notify = (changes) => listeners.forEach((listener) => listener(changes, name));
   return {

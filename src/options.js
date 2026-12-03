@@ -690,15 +690,15 @@ function unlockHelps(status) {
 async function followKeyStatus(status, reason, previous) {
   keyStatus = status;
   showKeyState();
-  const changed = !previous || previous.locked !== status.locked || previous.mode !== status.mode || reason === 'reset';
-  if (changed) {
-    await loadKeys();
-    if (!status.locked) loadDynamicVoices();
-  }
   // In the popup the unlock form goes once it has worked, so say so and offer the read button.
   if (isPopup && reason === 'unlock') {
     setStatus('Keys unlocked.');
     $('#read').focus();
+  }
+  const changed = !previous || previous.locked !== status.locked || previous.mode !== status.mode || reason === 'reset';
+  if (changed) {
+    await loadKeys();
+    if (!status.locked) loadDynamicVoices();
   }
 }
 

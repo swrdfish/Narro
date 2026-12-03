@@ -23,9 +23,10 @@
 // key and using one for speech (`use`) start the time again; reading the state or showing the keys
 // doesn't.
 //
-// Every change runs under one Web Lock, so the service worker, the popup and settings tabs never
-// interleave their changes. Each change is a single storage write per area, made in an order that
-// leaves the keys readable if the browser stops between writes.
+// Every change, and every read, runs under one Web Lock, so the service worker, the popup and
+// settings tabs never interleave their changes or see one half made. Each change is a single
+// storage write per area, made in an order that leaves the keys readable if the browser stops
+// between writes.
 //
 // The key API for Narro's pages is `secrets` (below): state, get, getMany, use, set, delete, copy,
 // setMode, unlock, lock, changePassphrase, reset, setIdleLock, expire and onChange. Settings are
@@ -195,7 +196,10 @@ function cleanValues(object) {
 // Additional authenticated data: binds a box to what it is, so a box can't be moved between modes or
 // have its work factor changed without decryption failing.
 function associatedData(kind, kdf = null) {
-  return encoder.encode(JSON.stringify({ purpose: 'narro-secrets', format: FORMAT, kind, kdf }));
+  // chrome.storage gives objects back with their keys in its own order, so the work factor is
+  // written out in a fixed one: the order it's made in, so a box sealed before this still opens.
+  const fixedKdf = kdf && { name: kdf.name, hash: kdf.hash, iterations: kdf.iterations, salt: kdf.salt };
+  return encoder.encode(JSON.stringify({ purpose: 'narro-secrets', format: FORMAT, kind, kdf: fixedKdf }));
 }
 
 // A stored work factor below today's floor still opens (down to KDF_READ_FLOOR), so raising the floor
@@ -608,7 +612,6 @@ export function createSecretStore({
     }
     return migrated;
   }
-  const ensureMigrated = () => (migrated ? Promise.resolve(true) : withLock(migrateOnce));
   // Runs `act` under the lock, after this page's migration. The lock is asked for at once, so
   // changes run in the order they were asked for (a lock pressed during an unlock comes after it).
   const withMigrated = (act, signal) => withLock(async () => {
@@ -616,16 +619,17 @@ export function createSecretStore({
     return act();
   }, signal);
 
-  // All keys now, and the record they came from.
-  async function readNow() {
-    const moved = await ensureMigrated();
+  // All keys now, and the record they came from. Under the lock only: a change writes two storage
+  // areas one after the other, and a read between them would see it half made.
+  async function readLocked() {
+    const moved = await migrateOnce();
     const record = parseRecord(await readLocal());
     const values = await readValues(record);
     if (moved) return { record, values };
     // Not moved yet: the keys still in the settings count, as they're the newest.
     return { record, values: { ...values, ...legacySecretsIn((await local.get('settings')).settings) } };
   }
-  const valuesNow = async () => (await readNow()).values;
+  const valuesNow = () => withLock(async () => (await readLocked()).values);
 
   function checkId(id) {
     if (!isSecretId(id)) throw new TypeError(`Not a key name: ${String(id).slice(0, 80)}`);
@@ -682,8 +686,8 @@ export function createSecretStore({
      * any is stored. `iterations` is the passphrase work factor; `lockAt`, when the idle lock is due.
      * Reading the state never counts as use.
      */
-    async state() {
-      await ensureMigrated();
+    state: () => withLock(async () => {
+      await migrateOnce();
       const idleLockMinutes = await idleMinutes();
       let record;
       try {
@@ -703,7 +707,7 @@ export function createSecretStore({
         if (error instanceof SecretsUnreadableError) return { ...base, unreadable: true, hasKeys: true };
         throw error;
       }
-    },
+    }),
 
     /** The key stored under `id`, or '' if there's none. Throws while locked or unreadable. */
     async get(id) {
@@ -726,9 +730,11 @@ export function createSecretStore({
     async use(id) {
       checkId(id);
       try {
-        const { record, values } = await readNow();
-        await touch(record).catch(() => {});
-        return values[id] ?? '';
+        return await withLock(async () => {
+          const { record, values } = await readLocked();
+          await touch(record).catch(() => {});
+          return values[id] ?? '';
+        });
       } catch (error) {
         if (!(error instanceof SecretsLockedError)) throw error;
         const ids = listedIds(parseRecord(await readLocal()));

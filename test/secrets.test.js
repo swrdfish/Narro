@@ -141,6 +141,20 @@ test('passphrase: encrypted with a key derived from it, locked and unlocked', as
   await assert.rejects(store.get('openai'), SecretsLockedError, 'locked again after a restart');
 });
 
+test('passphrase: the keys open although Chrome gives the saved record back with its fields reordered', async () => {
+  // The work factor is part of what's checked on opening; Chrome sorts the keys of stored objects,
+  // so it must be checked the same way whatever order its fields come back in.
+  const { store, local, another } = setup();
+  await store.set('openai', 'sk-1');
+  await store.setMode('passphrase', { passphrase: PASS });
+  assert.deepEqual(Object.keys(record(local).kdf), ['hash', 'iterations', 'name', 'salt'], 'kept as Chrome keeps it');
+  assert.equal(await another().get('openai'), 'sk-1', 'right after it is set');
+  await store.set('gemini', 'g-1');
+  await store.lock();
+  await store.unlock(PASS);
+  assert.deepEqual(await another().getMany(['openai', 'gemini']), { openai: 'sk-1', gemini: 'g-1' }, 'after an edit and an unlock');
+});
+
 test('the real work factor is OWASP\'s 600,000 PBKDF2-SHA-256 iterations, and weaker ones are refused', async () => {
   assert.equal(KDF_DEFAULT_ITERATIONS, 600_000);
   const { store } = setup({ kdf: {} });
