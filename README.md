@@ -42,7 +42,7 @@ with no account and no server. It also supports Kindle Online Reader.
 | | Engine | Notes |
 |---|---|---|
 | **Cloud** | OpenAI | `gpt-realtime-2.1-mini` and `gpt-realtime-2.1` (the current models, with style instructions); `gpt-4o-mini-tts` until OpenAI retires it on 6 January 2027 |
-| | ElevenLabs | Your own voices, listed with your key |
+| | ElevenLabs | Eleven v4, v4 Turbo, v3, Multilingual v2 and Flash v2.5. The picker lists the voices available to your account. |
 | | Google Gemini | `gemini-3.8-flash-tts` and `gemini-3.8-flash-lite-tts`, 30 voices |
 | | [OpenRouter](https://openrouter.ai) | One key for speech models from many providers |
 | **In your browser** | Kokoro-82M | 8 voices in English |
@@ -56,6 +56,10 @@ with no account and no server. It also supports Kindle Online Reader.
 
 Each model downloads once and then works offline. Memory is what Narro uses in total at its peak
 while reading, as Chrome's Task Manager shows it.
+
+Narro unloads the model after five idle minutes. To change the delay, choose an in-browser voice
+in the full settings page and use **Unload the voice model**. The downloaded files stay cached,
+so the next passage can load the model again offline.
 
 | Model | Download | Memory while reading |
 |---|---|---|
@@ -147,8 +151,9 @@ npm ci
 npm run build
 ```
 
-Then open `chrome://extensions` and click the circular reload icon on Narro's card. Your settings
-and API keys are kept: they live in the browser's extension storage, not in the `dist` folder.
+Then open `chrome://extensions` and click the circular reload icon on Narro's card. Settings
+and remembered or passphrase-protected keys stay in your Chrome profile. Reloading clears keys
+kept in session memory and locks passphrase-protected keys.
 Keep the folder where it is, though. An unpacked extension is identified by its path, so moving or
 renaming the folder makes the browser treat it as a different extension, without your settings.
 
@@ -158,8 +163,8 @@ to keep Narro loaded: it only works while developer mode is on.
 ## Privacy
 
 - **Text you have read aloud**: with a cloud voice, the text is sent to that provider (OpenAI, ElevenLabs or Google) under your account and their terms. With OpenRouter, it goes to OpenRouter and the model's provider. With local models like Kokoro, Supertonic, Piper, Kitten TTS or system voices, nothing leaves your computer. A local server receives the text at the address you configure, which can be another computer on your network.
-- **API keys** are stored in `chrome.storage.local` on your computer. They're never synced and never sent anywhere except to the provider they belong to.
-- **Model downloads**: in-browser voices download their model files from Hugging Face on first use, then cache them in your browser.
+- **API keys.** In Settings, **Keep API keys** lets you remember keys on this device, keep them for the browser session, or protect them with a passphrase. Remember mode encrypts the keys with a device key held by the extension. Anyone using the same unlocked Chrome profile can use a remembered voice. Passphrase mode requires the passphrase after a browser restart. For a forgotten passphrase, reset the vault and re-enter your provider and saved-server keys.
+- **Model downloads.** The four in-browser engines fetch files at specific Hugging Face revisions. Narro checks each file's size and SHA-256 against the values shipped with the extension before use, including files read from older caches.
 - **Reading positions**: Narro stores a short fingerprint of the last sentence you heard on each page, plus its position, for up to 200 pages. These stay on your computer and don't include the text itself.
 - **Narro has no analytics, accounts or servers of its own**.
 

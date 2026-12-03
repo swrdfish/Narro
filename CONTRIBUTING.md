@@ -19,8 +19,8 @@ rebuild, click the reload icon on Narro's card, then reload the tab you're testi
   lives in small modules (for example `src/chunks.js`, `src/positions.js`, `src/progress.js`) so it
   can be tested without a browser.
 - Match the existing code style: plain ES modules, no framework, comments explaining *why*.
-- Never commit API keys. Keys are entered in the extension's settings and stay in
-  `chrome.storage.local`.
+- Use synthetic credentials for tests. The extension manages real keys through the key vault
+  in `src/secrets.js`. Preferences, logs and fixtures must stay free of real credentials.
 - Model and voice lists live in `src/models.json`. Adding a model there needs no code change;
   `test/models.test.js` checks the format. In-browser voices download only files pinned in
   `src/model-pins.json` (an upstream commit and a SHA-256 per file), so after adding a Piper voice,

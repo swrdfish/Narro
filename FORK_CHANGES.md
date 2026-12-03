@@ -7,9 +7,9 @@ been shut down. The original project is unchanged by any of this. Problems with 
 in [this fork's issues](https://github.com/jayjay181818/Narro/issues); everything else belongs
 upstream.
 
-Everything here was checked against OpenAI's and Google's documentation on 1 December 2026 and is
-covered by unit tests, 142 in all. No request was made to either provider while writing it, because
-that needs an API key. [Not verified](#not-verified) lists what that leaves open.
+The OpenAI and Gemini changes were checked against the providers' documentation on 1 December
+2026. The automated tests use synthetic data. [Cloud verification limits](#not-verified)
+describes which behaviours still need a real account.
 
 ## Summary
 
@@ -29,6 +29,15 @@ that needs an API key. [Not verified](#not-verified) lists what that leaves open
 | No store button or badge | This fork isn't on the Chrome Web Store. The README's "Add to Chrome" button and store badge are removed, and [Install](README.md#install) explains how to load the built `dist` folder as an unpacked extension. They return if a version is published. |
 
 ## The models
+
+ElevenLabs gained Eleven v4 and v4 Turbo. A saved Turbo v2.5 selection moves to Flash v2.5.
+ElevenLabs bills by character. Its published approximations are about $0.08 per minute for v4
+and $0.04 per minute for v4 Turbo. [ElevenLabs speech models and pricing](https://elevenlabs.io/text-to-speech-api)
+
+The four in-browser engines use a file manifest with pinned upstream revisions, byte sizes and
+SHA-256 checksums. An idle worker releases the loaded model while preserving the download cache.
+Cloud and saved-server credentials have their own encrypted or session-only storage. During an
+upgrade, Narro migrates existing credentials and continues to use the selected engine and voice.
 
 | Engine | Model | Status on 1 December 2026 |
 |---|---|---|
