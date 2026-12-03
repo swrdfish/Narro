@@ -225,18 +225,24 @@ test('the voice chooser changes the voice at once and saves only that', async ()
   await wait();
   const dialog = page.$('#voice-dialog');
   assert.equal(dialog.hasAttribute('open'), true);
-  assert.deepEqual([...dialog.querySelectorAll('.voice-group legend')].map((legend) => legend.textContent), ['US English', 'UK English']);
-  assert.equal(page.document.activeElement, dialog.querySelector('input[value="af_heart"]'), 'the keyboard starts on the voice in use');
+  // The 1.8 picker: the engine in use's voices, searchable, each with a Preview button.
+  assert.deepEqual([...dialog.querySelectorAll('.vp-group')].map((group) => group.textContent), ['Kokoro']);
+  assert.ok(dialog.querySelector('.vp-search input[type=search]'));
+  const voiceOf = (radio) => JSON.parse(radio.value).options.voice; // a radio's value is its voice's key
+  const radios = [...dialog.querySelectorAll('.vp-list input[type=radio]')];
+  assert.equal(radios.length, 25, 'every Kokoro voice');
+  assert.equal(radios.every((radio) => radio.closest('.vp-voice').querySelector('.vp-preview')), true, 'a Preview button on each');
+  assert.equal(page.document.activeElement, radios.find((radio) => voiceOf(radio) === 'af_heart'), 'the keyboard starts on the voice in use');
   assert.equal(dialog.querySelector('.dialog-model').hidden, true, 'Kokoro has no model to choose');
 
-  const other = dialog.querySelector('input:not([value="af_heart"])');
+  const other = radios.find((radio) => voiceOf(radio) !== 'af_heart');
   other.dispatchEvent(new page.window.Event('pointerdown', { bubbles: true }));
   other.click();
   await wait(60);
   const saved = (await profile.local.get('settings')).settings;
-  assert.equal(saved.kokoro.voice, other.value);
+  assert.equal(saved.kokoro.voice, voiceOf(other));
   assert.equal(saved.rate, 1.3, 'the rest as it was');
-  assert.equal(page.$('#voice-name').textContent, other.parentElement.querySelector('.v-name').textContent);
+  assert.equal(page.$('#voice-name').textContent, other.parentElement.querySelector('.vp-name').textContent);
 
   dialog.querySelector('.dialog-done').click();
   await wait();
@@ -251,15 +257,16 @@ test('a voice reached with the arrow keys is saved after a moment, or when the c
   page.$('#voice').click();
   await wait();
   const dialog = page.$('#voice-dialog');
-  const radios = [...dialog.querySelectorAll('input[type=radio]')];
+  const radios = [...dialog.querySelectorAll('.vp-list input[type=radio]')];
   const next = radios.find((radio) => !radio.checked);
+  const voice = JSON.parse(next.value).options.voice;
   next.checked = true;
   next.dispatchEvent(new page.window.Event('change', { bubbles: true }));
   await wait(60);
-  assert.notEqual((await profile.local.get('settings')).settings.kitten?.voice, next.value, 'not yet');
+  assert.notEqual((await profile.local.get('settings')).settings.kitten?.voice, voice, 'not yet');
   dialog.querySelector('.dialog-close').click();
   await wait(60);
-  assert.equal((await profile.local.get('settings')).settings.kitten.voice, next.value);
+  assert.equal((await profile.local.get('settings')).settings.kitten.voice, voice);
 });
 
 test('OpenAI\'s chooser offers its models; a model without the voice moves to the default voice', async () => {
@@ -278,6 +285,52 @@ test('OpenAI\'s chooser offers its models; a model without the voice moves to th
   const saved = (await profile.local.get('settings')).settings;
   assert.equal(saved.openai.model, 'gpt-realtime-2.1-mini');
   assert.equal(saved.openai.voice, 'marin', 'nova isn\'t a realtime voice');
+});
+
+test('Kitten\'s chooser offers its models, then a Kitten TTS 2 model\'s languages and weights; Japanese with the Mini only', async () => {
+  const profile = await browserProfile({ settings: { engine: 'kitten', kitten: { voice: 'Bruno' } } });
+  const page = await openPage('popup.html', { profile });
+  await wait();
+  page.$('#voice').click();
+  await wait();
+  const dialog = page.$('#voice-dialog');
+  const field = (name) => dialog.querySelector(`.dialog-${name}`);
+  const values = (name) => [...field(name).querySelector('select').options].map((option) => option.value);
+  const choose = async (name, value) => {
+    const select = field(name).querySelector('select');
+    select.value = value;
+    select.dispatchEvent(new page.window.Event('change', { bubbles: true }));
+    await wait(60);
+  };
+  const voices = () => [...dialog.querySelectorAll('.vp-list input[type=radio]')].map((radio) => JSON.parse(radio.value).options.voice);
+  const saved = async () => (await profile.local.get('settings')).settings.kitten;
+
+  assert.equal(field('model').hidden, false);
+  assert.equal(field('model').querySelector('select').value, 'nano-0.8', '1.7\'s settings: Nano 0.8');
+  assert.deepEqual(values('model'), ['nano-0.8', 'kitten-2-nano', 'kitten-2-mini']);
+  assert.equal(field('language').hidden, true);
+  assert.equal(field('weights').hidden, true);
+  assert.deepEqual(await saved(), { voice: 'Bruno' }, 'nothing saved by opening it');
+
+  await choose('model', 'kitten-2-nano');
+  assert.equal(field('language').hidden, false);
+  assert.equal(values('language').includes('ja'), false);
+  await choose('model', 'kitten-2-mini');
+  assert.equal(values('language').includes('ja'), true);
+  await choose('language', 'ja');
+  assert.deepEqual(voices(), ['yuki', 'sakura', 'haruka', 'aoi', 'haruto']);
+  assert.equal(field('weights').hidden, false);
+  await choose('weights', 'int4');
+  const kitten = await saved();
+  assert.deepEqual([kitten.model, kitten.language, kitten.weights, kitten.voice], ['kitten-2-mini', 'ja', 'int4', 'yuki']);
+  assert.equal(page.$('#voice-name').textContent, 'Yuki');
+  assert.equal(page.$('#voice-detail').textContent.startsWith('Kitten TTS 2 Mini · Japanese'), true);
+
+  await choose('model', 'nano-0.8');
+  assert.equal((await saved()).voice, 'Bruno', 'Nano 0.8 gets its voice back');
+  assert.equal(field('language').hidden, true);
+  dialog.querySelector('.dialog-done').click();
+  await wait();
 });
 
 test('speed: the slider, its buttons and the presets save the speed', async () => {

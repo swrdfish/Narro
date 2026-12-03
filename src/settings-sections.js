@@ -11,10 +11,13 @@
 //   before: 'voices',             // optional: the built-in section it goes before (else at the end)
 //   mount(panel, context) {},     // called once, the first time the section is shown
 // }
-// `context` is { getSettings, updateSettings, setStatus(text, isError) }.
+// `context` is { getSettings, updateSettings, setStatus(text, isError), page }: `page` is the page's own settings
+// ({ settings(), save(), sources() }), for a section whose changes are saved with the page's others.
+
+import { FALLBACK_SECTION } from './fallback-section.js';
 
 /** @type {Array<{ id: string, label: string, icon: string, before?: string, mount: (panel: HTMLElement, context: object) => void }>} */
-export const EXTRA_SECTIONS = [];
+export const EXTRA_SECTIONS = [FALLBACK_SECTION];
 
 /** The page's own sections, in order: [id, label, icon]. */
 export const BUILT_IN_SECTIONS = [

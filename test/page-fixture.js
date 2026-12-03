@@ -104,7 +104,7 @@ export async function openPage(page, {
   const script = await bundle(fileURLToPath(new URL(`../src/${page.replace('.html', '.js')}`, import.meta.url)));
   const dom = new JSDOM(html, { url: `chrome-extension://narro/${page}${hash}`, runScripts: 'outside-only', pretendToBeVisual: true });
   const { window } = dom;
-  const record = { messages: [], opened: 0, closed: 0, tabsCreated: [], tabsUpdated: [], confirms: [], fetched: [], requests: [] };
+  const record = { messages: [], opened: 0, closed: 0, tabsCreated: [], tabsUpdated: [], confirms: [], fetched: [], requests: [], listeners: new Set() };
 
   window.structuredClone = structuredClone;
   if (clock) {
@@ -150,6 +150,7 @@ export async function openPage(page, {
       getURL: (path) => `chrome-extension://narro/${path}`,
       getPlatformInfo: async () => ({ os: platform }),
       openOptionsPage: () => { record.opened += 1; },
+      onMessage: { addListener: (fn) => record.listeners.add(fn), removeListener: (fn) => record.listeners.delete(fn) },
       sendMessage: async (message) => {
         record.messages.push(structuredClone(message));
         return reply(message);

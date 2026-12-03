@@ -7,7 +7,7 @@
 //
 // The reading itself is content.js's: `h` gives the state and the actions (see createPlayer).
 
-import { ENGINES, KITTEN_VOICES, KOKORO_VOICES, SUPERTONIC_VOICES } from './settings.js';
+import { ENGINES, KITTEN2_MODEL_IDS, KITTEN_MODEL_NAMES, KITTEN_VOICES, KOKORO_VOICES, SUPERTONIC_VOICES } from './settings.js';
 import { levelsAt } from './levels.js';
 import { barSegments, layoutKey, paragraphIndexAt, readingFraction, segmentFills, segmentIndexOf, segmentKeyTarget, segmentLabel } from './paragraphs.js';
 import { recoveryFor } from './diagnostics.js';
@@ -28,7 +28,10 @@ const SAID_IN_FULL = new Set(['keys-locked', 'keys-unreadable', 'key-missing', '
 export function voiceLabel(settings) {
   if (!settings) return '';
   const engine = settings.engine;
-  const name = { openai: 'OpenAI', elevenlabs: 'ElevenLabs', gemini: 'Gemini', openrouter: 'OpenRouter', kokoro: 'Kokoro', supertonic: 'Supertonic', piper: 'Piper', kitten: 'Kitten TTS', localServer: 'Local server', system: 'System voice' }[engine] || engine;
+  // Kitten TTS 2 by its model ("Kitten TTS 2 Mini · Yuki"); Nano 0.8 as before ("Kitten TTS · Jasper").
+  const kitten2 = engine === 'kitten' && KITTEN2_MODEL_IDS.includes(settings.kitten?.model);
+  const name = kitten2 ? KITTEN_MODEL_NAMES[settings.kitten.model]
+    : { openai: 'OpenAI', elevenlabs: 'ElevenLabs', gemini: 'Gemini', openrouter: 'OpenRouter', kokoro: 'Kokoro', supertonic: 'Supertonic', piper: 'Piper', kitten: 'Kitten TTS', localServer: 'Local server', system: 'System voice' }[engine] || engine;
   const voice = {
     openai: settings.openai?.voice,
     gemini: settings.gemini?.voice,
@@ -36,7 +39,10 @@ export function voiceLabel(settings) {
     kokoro: KOKORO_VOICES[settings.kokoro?.voice]?.replace(/ \(.*\)$/, ''),
     supertonic: SUPERTONIC_VOICES[settings.supertonic?.voice],
     piper: settings.piper?.voice?.split('-').slice(1, -1).join(' ').replace(/_/g, ' '),
-    kitten: KITTEN_VOICES[settings.kitten?.voice]?.replace(/ \(.*\)$/, ''),
+    // Kitten TTS 2's voice keys are their names in lower case; its catalog stays out of the page.
+    kitten: kitten2
+      ? settings.kitten.voice && settings.kitten.voice[0].toUpperCase() + settings.kitten.voice.slice(1)
+      : KITTEN_VOICES[settings.kitten?.voice]?.replace(/ \(.*\)$/, ''),
     localServer: settings.localServer?.voice,
     system: settings.system?.voiceName,
   }[engine];
@@ -138,6 +144,9 @@ const STYLE = `
   .info.problem.error { color: var(--error); }
   .info.problem.lock { color: var(--lock); }
   .info.problem:hover .text { text-decoration: underline; text-underline-offset: 2px; }
+  /* With nothing wrong, the line is the way to the voice picker (the extension's own page). */
+  .info.voice { cursor: pointer; border-radius: 6px; }
+  .info.voice:hover .text { text-decoration: underline; text-underline-offset: 2px; }
 
   /* The position bar, split into the page's paragraphs: each part jumps to the start of its paragraph. */
   .seek { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 0 4px; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -307,7 +316,9 @@ const PLAYER_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 
 
 /**
  * Builds the player. `h` holds the reading's actions (onToggle, onPrev, onNext, onClose, onPick,
- * onSlower, onFaster, onSettings, onRetry, onSeekParagraph, onFreeVoice) and what it shows:
+ * onSlower, onFaster, onSettings(section?), onVoice (the voice line: choose another voice), onRetry,
+ * onSeekParagraph, onFreeVoice; for a backup voice
+ * onFallbackChoice('use' | 'skip'), onStayWithBackup, onMainVoice) and what it shows:
  * getState() (content.js's state), getLayout() ({ paragraphs, offsets }, see paragraphs.js) and
  * getReport() (the text a bug report may carry, see diagnostics.js).
  */
@@ -730,6 +741,7 @@ export function createPlayer(h) {
 
   function placeholder() {
     const s = h.getState();
+    if (s.fallback?.notice && s.status !== 'idle') return s.fallback.notice; // "Using backup: …"
     if (s.sourceInfo && s.status !== 'idle') return s.sourceInfo;
     return voiceLabel(s.settings) || 'Ready';
   }
@@ -741,7 +753,7 @@ export function createPlayer(h) {
     const box = $('.info');
     const text = problem ? problem.advice.title : info.text || placeholder();
     const tone = problem?.advice.tone;
-    const classes = { problem: !!problem, error: tone === 'error', lock: tone === 'lock', placeholder: !problem && !info.text };
+    const classes = { problem: !!problem, error: tone === 'error', lock: tone === 'lock', placeholder: !problem && !info.text, voice: !problem && !!h.onVoice };
     const same = box.dataset.shown === text && Object.entries(classes).every(([name, on]) => box.classList.contains(name) === on);
     if (problem) box.setAttribute('aria-expanded', String(!$('.card').hidden));
     if (same) return;
@@ -755,9 +767,17 @@ export function createPlayer(h) {
         box.setAttribute('aria-controls', 'card');
         box.setAttribute('aria-expanded', String(!$('.card').hidden));
         box.tabIndex = 0;
-        box.title = 'Show what went wrong';
+        box.removeAttribute('aria-label');
+        box.title = problem.notice ? 'Show more' : 'Show what went wrong';
+      } else if (h.onVoice) {
+        // The voice, or what's happening: either way, a way to choose another voice.
+        for (const name of ['aria-controls', 'aria-expanded']) box.removeAttribute(name);
+        box.setAttribute('role', 'button');
+        box.setAttribute('aria-label', `${text}. Change voice`);
+        box.tabIndex = 0;
+        box.title = 'Change voice';
       } else {
-        for (const name of ['role', 'aria-controls', 'aria-expanded', 'tabindex']) box.removeAttribute(name);
+        for (const name of ['role', 'aria-controls', 'aria-expanded', 'aria-label', 'tabindex']) box.removeAttribute(name);
         box.title = text;
       }
     };
@@ -772,16 +792,17 @@ export function createPlayer(h) {
   }
 
   $('.info').addEventListener('click', () => {
-    if (!problem) return;
+    if (!problem) return h.onVoice?.();
     if ($('.card').hidden) openCard();
     else closeCard();
   });
   $('.info').addEventListener('keydown', (e) => {
-    if (problem && (e.key === 'Enter' || e.key === ' ')) {
-      e.preventDefault();
-      if ($('.card').hidden) openCard({ focus: true });
-      else closeCard();
-    }
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    if (!problem && !h.onVoice) return;
+    e.preventDefault();
+    if (!problem) h.onVoice();
+    else if ($('.card').hidden) openCard({ focus: true });
+    else closeCard();
   });
 
   // --- The problem card ---
@@ -822,8 +843,16 @@ export function createPlayer(h) {
 
   function runAction(action) {
     const fromCard = $('.card').contains(focused());
-    if (action === 'settings') {
-      h.onSettings();
+    if (action === 'settings' || action === 'fallback-settings') {
+      h.onSettings(action === 'fallback-settings' ? 'fallbacks' : undefined);
+      return;
+    }
+    // A backup voice (content.js): the reader's answer to a question, or what to do once one reads.
+    if (NOTICE_ACTIONS.has(action)) {
+      ui.clearNotice();
+      if (action === 'fallback-use' || action === 'fallback-skip') h.onFallbackChoice?.(action === 'fallback-use' ? 'use' : 'skip');
+      else if (action === 'fallback-stay') h.onStayWithBackup?.();
+      else if (action === 'main-voice') h.onMainVoice?.();
       return;
     }
     closeCard();
@@ -831,8 +860,10 @@ export function createPlayer(h) {
     if (action === 'retry') h.onRetry();
     else if (action === 'free-voice') h.onFreeVoice();
   }
+  const NOTICE_ACTIONS = new Set(['ok', 'fallback-use', 'fallback-skip', 'fallback-stay', 'main-voice']);
 
-  $('.dismiss').addEventListener('click', () => closeCard({ restoreFocus: true }));
+  // Dismissing a note that a backup reads clears it; a question stays open, one click away.
+  $('.dismiss').addEventListener('click', () => (problem?.dismissible ? ui.clearNotice() : closeCard({ restoreFocus: true })));
   $('.actions').addEventListener('click', (e) => {
     const button = e.target.closest('button[data-action]');
     if (button && !isDisabled(button)) runAction(button.dataset.action);
@@ -1015,46 +1046,19 @@ export function createPlayer(h) {
       const s = h.getState();
       const engine = s.settings?.engine;
       const advice = recoveryFor(category, { engine, name: ENGINE_NAMES[engine] || 'the voice' });
-      problem = { category, message, detail, advice };
-      const card = $('.card');
-      card.classList.toggle('tone-lock', advice.tone === 'lock');
-      card.classList.toggle('tone-info', advice.tone === 'info');
-      $('.card-icon').innerHTML = ICONS[advice.tone === 'lock' ? 'lock' : advice.tone === 'info' ? 'info' : 'error'];
-      $('#card-title').textContent = advice.title;
-      const body = OWN_WORDS.has(category) && message ? message : advice.body;
-      $('.card-body').textContent = body;
-      $('.actions').replaceChildren(...advice.actions.map(({ action, label }, k) => {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = `text-button${k === 0 ? ' primary' : ''}`;
-        button.dataset.action = action;
-        button.textContent = label;
-        if (action === 'free-voice') button.title = "Saves it as your voice. Change it back in Narro's popup.";
-        return button;
-      }));
-      const said = $('.said');
-      $('.said-title').textContent = `What ${ENGINE_NAMES[engine] || 'the voice'} said`;
-      said.hidden = !message || OWN_WORDS.has(category) || SAID_IN_FULL.has(category);
-      said.open = false;
-      // Plain text only: an address in a server's words is never made a link, and nothing is parsed as HTML.
-      $('.said-text').textContent = said.hidden ? '' : message;
-      $('.said-raw').hidden = said.hidden || !detail;
-      $('.said-raw').textContent = said.hidden ? '' : detail;
-      $('.report').open = false;
-      $('.copy-status').textContent = 'Only these facts are copied: never API keys, addresses, or what you\'re reading.';
-      clearTimeout(infoTimer);
-      infoTimer = null;
-      // The full player shows the card; the focus moves there only if it was in the minimised one.
-      if (minimized) {
-        const hadFocus = !!focused();
-        setMinimized(false);
-        if (hadFocus) $('.play').focus();
-      }
-      ui.render();
-      openCard();
-      // Said once, without taking the focus from where it is.
-      $('.announce').textContent = '';
-      $('.announce').textContent = [advice.title, body].filter(Boolean).join('. ');
+      showCard({ category, message, detail, advice });
+    },
+    /**
+     * Shows a note in the same card, not a problem: a question to answer before a backup voice that
+     * costs money reads, or that a backup is reading. { title, body, actions: [{ action, label }],
+     * dismissible }: a question isn't dismissible (closing the card leaves it open on the status
+     * line). The card opens without taking the focus, and nothing from it goes in a bug report.
+     */
+    showNotice({ title, body = '', actions = [], dismissible = true }) {
+      showCard({ category: 'notice', message: '', detail: '', notice: true, dismissible, advice: { title, body, tone: 'info', actions } });
+    },
+    clearNotice() {
+      if (problem?.notice) ui.clearError();
     },
     clearError() {
       if (!problem) return;
@@ -1066,5 +1070,51 @@ export function createPlayer(h) {
       if (hadFocus && !minimized) $('.play').focus();
     },
   };
+
+  function showCard(shown) {
+    const { category, message, detail, advice } = shown;
+    const s = h.getState();
+    const engine = s.settings?.engine;
+    problem = shown;
+    const card = $('.card');
+    card.classList.toggle('tone-lock', advice.tone === 'lock');
+    card.classList.toggle('tone-info', advice.tone === 'info');
+    $('.card-icon').innerHTML = ICONS[advice.tone === 'lock' ? 'lock' : advice.tone === 'info' ? 'info' : 'error'];
+    $('#card-title').textContent = advice.title;
+    const body = OWN_WORDS.has(category) && message ? message : advice.body;
+    $('.card-body').textContent = body;
+    $('.actions').replaceChildren(...advice.actions.map(({ action, label }, k) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = `text-button${k === 0 ? ' primary' : ''}`;
+      button.dataset.action = action;
+      button.textContent = label;
+      if (action === 'free-voice') button.title = "Saves it as your voice. Change it back in Narro's popup.";
+      return button;
+    }));
+    const said = $('.said');
+    $('.said-title').textContent = `What ${ENGINE_NAMES[engine] || 'the voice'} said`;
+    said.hidden = !message || OWN_WORDS.has(category) || SAID_IN_FULL.has(category);
+    said.open = false;
+    $('.said-text').textContent = said.hidden ? '' : message;
+    $('.said-raw').hidden = said.hidden || !detail;
+    $('.said-raw').textContent = said.hidden ? '' : detail;
+    $('.report').open = false;
+    $('.report').hidden = !!shown.notice; // a note is no problem to report
+    $('.copy-status').textContent = 'Only these facts are copied: never API keys, addresses, or what you\'re reading.';
+    clearTimeout(infoTimer);
+    infoTimer = null;
+    // The full player shows the card; the focus moves there only if it was in the minimised one.
+    if (minimized) {
+      const hadFocus = !!focused();
+      setMinimized(false);
+      if (hadFocus) $('.play').focus();
+    }
+    ui.render();
+    openCard();
+    // Said once, without taking the focus from where it is.
+    $('.announce').textContent = '';
+    $('.announce').textContent = [advice.title, body].filter(Boolean).join('. ');
+  }
   return ui;
 }

@@ -4,9 +4,12 @@
 //
 //   voiceChoices(engine, settings, sources)  → [{ value, label, detail?, group? }]
 //   modelChoices(engine, settings, sources)  → the same, or null when the engine has no model to choose
+//   languageChoices(engine, settings)        → [{ value, label }], or null when there's no language to choose
+//   weightChoices(engine, settings)          → [{ value, label, detail }], or null (Kitten TTS 2 only)
 //   describeVoice(settings, sources)         → { engine, engineName, name, detail, cost, icon }
 //   chooseVoice(settings, engine, value)     → changes the settings in place
 //   chooseModel(settings, engine, model, sources) → the same, keeping the voice if the model has it
+//   applyChoice(settings, { voice?, model?, language?, weights? }, sources) → any of those, in that order
 //
 // `sources` is { models (models.json), live: { elevenlabs, openrouter, system, localServer } }, the
 // lists that come from a provider or the browser once loaded (see the load* functions below). Pure
@@ -19,6 +22,11 @@ import { parseVoiceList, voiceChoices as serverVoiceChoices, voiceNamesFrom, mod
 import { costText } from './cost.js';
 import { ENGINE_NAMES, CLOUD_ENGINES, IN_BROWSER_ENGINES, engineCost, engineIcon, modelName } from './engine-info.js';
 import { activeProfile, profileLabel } from './local-profiles.js';
+import {
+  KITTEN2_MODELS, KITTEN_LEGACY_MODEL, chooseKittenLanguage, chooseKittenModel, chooseKittenWeights, isKitten2, kitten2DownloadBytes,
+  kitten2Languages, kitten2VoiceDescription, kitten2Voices,
+} from './kitten2.js';
+import { languageName } from './voice-catalog.js';
 
 /** Where each engine keeps its chosen voice in the settings. */
 export const VOICE_PATHS = {
@@ -50,7 +58,29 @@ function setPath(obj, path, value) {
 }
 
 export const savedVoice = (settings, engine = settings.engine) => getPath(settings, VOICE_PATHS[engine]) ?? '';
-export const savedModel = (settings, engine = settings.engine) => (MODEL_PATHS[engine] ? getPath(settings, MODEL_PATHS[engine]) ?? '' : '');
+export const savedModel = (settings, engine = settings.engine) => (engine === 'kitten' ? kittenModel(settings)
+  : MODEL_PATHS[engine] ? getPath(settings, MODEL_PATHS[engine]) ?? '' : '');
+
+// --- Kitten TTS: Nano 0.8 (English), or Kitten TTS 2 Nano or Mini in one of their languages ---
+
+/** The Kitten models, Nano 0.8 first: everyone's choice before Kitten TTS 2, kept as it was. */
+export const KITTEN_MODEL_CHOICES = [KITTEN_LEGACY_MODEL, ...Object.keys(KITTEN2_MODELS)];
+// The model in use: settings saved before Kitten TTS 2 have none, and mean Nano 0.8.
+const kittenModel = (settings) => (isKitten2(settings?.kitten?.model) ? settings.kitten.model : KITTEN_LEGACY_MODEL);
+// The language a Kitten TTS 2 reading uses: the saved one if the model speaks it, else English (as kittenUpToDate).
+const kittenLanguage = (settings) => (kitten2Languages(kittenModel(settings)).includes(settings?.kitten?.language) ? settings.kitten.language : 'en');
+const kittenWeights = (settings) => (settings?.kitten?.weights === 'int4' ? 'int4' : 'int8');
+const WEIGHT_LABELS = { int8: 'Standard (8-bit)', int4: 'Smaller (4-bit)' };
+const megabytes = (bytes) => `${Math.round(bytes / 1e6)} MB`;
+
+/** The language chosen for the engine's voices: Supertonic's, or Kitten TTS 2's; '' for the others. */
+export function savedLanguage(settings, engine = settings.engine) {
+  if (engine === 'supertonic') return settings.supertonic?.language ?? '';
+  return engine === 'kitten' && isKitten2(settings?.kitten?.model) ? kittenLanguage(settings) : '';
+}
+
+/** Kitten TTS 2's weights ('int8' or 'int4'); '' for every other voice. */
+export const savedWeights = (settings, engine = settings.engine) => (engine === 'kitten' && isKitten2(settings?.kitten?.model) ? kittenWeights(settings) : '');
 
 // ElevenLabs' default voice, named before its list can be loaded (that needs the API key).
 const ELEVENLABS_DEFAULT_NAME = 'George';
@@ -113,6 +143,14 @@ export function voiceChoices(engine, settings, { models = {}, live = {} } = {}) 
       choices = piperChoices(models);
       break;
     case 'kitten':
+      if (isKitten2(settings.kitten?.model)) {
+        // The voices of the language chosen: each language has its own.
+        const language = kittenLanguage(settings);
+        choices = kitten2Voices(settings.kitten.model, language).map(({ key, name, description }) => ({
+          value: key, label: name, detail: [languageName(language), kitten2VoiceDescription(description)].filter(Boolean).join(' · '),
+        }));
+        break;
+      }
       choices = Object.entries(KITTEN_VOICES).map(([value, label]) => {
         const [, name, gender] = label.match(/^(.*) \(([FM])\)$/) || [null, label];
         return { value, label: name, detail: gender ? `US English · ${GENDERS[gender]}` : undefined };
@@ -143,6 +181,13 @@ export function voiceChoices(engine, settings, { models = {}, live = {} } = {}) 
  * moved on already; see settings.js bringUpToDate).
  */
 export function modelChoices(engine, settings, { models = {}, live = {}, today = new Date() } = {}) {
+  if (engine === 'kitten') {
+    return KITTEN_MODEL_CHOICES.map((value) => {
+      if (!isKitten2(value)) return { value, label: 'Kitten TTS Nano 0.8', detail: `English · ${Object.keys(KITTEN_VOICES).length} voices` };
+      const languages = kitten2Languages(value);
+      return { value, label: KITTEN2_MODELS[value].name, detail: `${languages.length} languages${languages.includes('ja') ? ', Japanese included' : ''}` };
+    });
+  }
   if (!MODEL_PATHS[engine]) return null;
   const saved = savedModel(settings, engine);
   let choices;
@@ -161,6 +206,32 @@ export function modelChoices(engine, settings, { models = {}, live = {}, today =
   return choices;
 }
 
+/**
+ * The languages the engine's voices can read, as [{ value, label }] in alphabetical order, or null
+ * where there's none to choose (Kitten TTS Nano 0.8 reads English only). Kitten TTS 2 offers the
+ * languages Narro can pronounce for that model: Japanese for the Mini only.
+ */
+export function languageChoices(engine, settings) {
+  if (engine === 'supertonic') return Object.entries(SUPERTONIC_LANGUAGES).map(([value, label]) => ({ value, label }));
+  if (engine !== 'kitten' || !isKitten2(settings?.kitten?.model)) return null;
+  return kitten2Languages(settings.kitten.model)
+    .map((value) => ({ value, label: languageName(value) || value }))
+    .sort((a, b) => a.label.localeCompare(b.label, 'en'));
+}
+
+/**
+ * Kitten TTS 2's weights for the model and language chosen, each with its download, or null for
+ * every other voice. The 4-bit weights are the same model stored with less precision.
+ */
+export function weightChoices(engine, settings) {
+  if (engine !== 'kitten' || !isKitten2(settings?.kitten?.model)) return null;
+  const { model } = settings.kitten;
+  const language = kittenLanguage(settings);
+  return Object.keys(WEIGHT_LABELS)
+    .filter((value) => Object.hasOwn(KITTEN2_MODELS[model].languages[language].models, value))
+    .map((value) => ({ value, label: WEIGHT_LABELS[value], detail: `${megabytes(kitten2DownloadBytes(model, language, value))} download` }));
+}
+
 /** Sets the engine's voice. */
 export function chooseVoice(settings, engine, value) {
   setPath(settings, VOICE_PATHS[engine], String(value ?? ''));
@@ -171,6 +242,11 @@ export function chooseVoice(settings, engine, value) {
  * voice stays if the new model has it, and otherwise becomes the model's default (or first) voice.
  */
 export function chooseModel(settings, engine, model, { live = {} } = {}) {
+  // Kitten: each model keeps its own voice and language, so going back to one restores them.
+  if (engine === 'kitten') {
+    settings.kitten = chooseKittenModel(settings.kitten, String(model), KITTEN_VOICES);
+    return;
+  }
   if (!MODEL_PATHS[engine]) return;
   setPath(settings, MODEL_PATHS[engine], String(model));
   if (engine === 'openai' && !openaiVoicesFor(model).includes(settings.openai.voice)) settings.openai.voice = DEFAULT_SETTINGS.openai.voice;
@@ -178,6 +254,31 @@ export function chooseModel(settings, engine, model, { live = {} } = {}) {
     const voices = live.openrouter?.[model]?.voices;
     if (voices?.length && !voices.includes(settings.openrouter.voice)) settings.openrouter.voice = voices[0];
   }
+}
+
+/**
+ * Sets the language of the engine's voices: Supertonic's, or Kitten TTS 2's (whose voices are the
+ * language's own, so the voice becomes that language's first unless it has the one chosen).
+ */
+export function chooseLanguage(settings, engine, language) {
+  if (engine === 'supertonic' && Object.hasOwn(SUPERTONIC_LANGUAGES, language)) settings.supertonic.language = language;
+  if (engine === 'kitten') settings.kitten = chooseKittenLanguage(settings.kitten, String(language));
+}
+
+/** Sets Kitten TTS 2's weights, where the model and language have them. */
+export function chooseWeights(settings, engine, weights) {
+  if (engine === 'kitten') settings.kitten = chooseKittenWeights(settings.kitten, String(weights));
+}
+
+/**
+ * A choice made in the voice chooser or on the settings page, for `engine` (the one in use unless
+ * given): { voice?, model?, language?, weights? }. The model first, since the others depend on it.
+ */
+export function applyChoice(settings, { voice, model, language, weights } = {}, sources = {}, engine = settings.engine) {
+  if (model !== undefined) chooseModel(settings, engine, model, sources);
+  if (language !== undefined) chooseLanguage(settings, engine, language);
+  if (weights !== undefined) chooseWeights(settings, engine, weights);
+  if (voice !== undefined) chooseVoice(settings, engine, voice);
 }
 
 const COST_WORDS = { free: 'free', paid: 'paid', unknown: 'cost unknown' };
@@ -196,6 +297,10 @@ export function describeVoice(settings, sources = {}) {
   if (engine === 'localServer') {
     const profile = activeProfile(settings);
     engineName = profile ? profileLabel(profile) : ENGINE_NAMES.localServer;
+    parts.push(engineName);
+  } else if (engine === 'kitten') {
+    // The model, since they differ in languages and size: "Kitten TTS 2 Mini".
+    engineName = modelChoices('kitten', settings).find((choice) => choice.value === kittenModel(settings)).label;
     parts.push(engineName);
   } else {
     parts.push(engineName);
@@ -225,13 +330,16 @@ export function describeVoice(settings, sources = {}) {
 
 /** ElevenLabs' voices for this API key, as choices. */
 export async function loadElevenLabsVoices(apiKey, { fetch: get = fetch, signal } = {}) {
-  const res = await get('https://api.elevenlabs.io/v1/voices', { headers: { 'xi-api-key': apiKey }, signal });
+  const res = await get('https://api.elevenlabs.io/v1/voices', { headers: { 'xi-api-key': apiKey }, redirect: 'error', signal });
   if (!res.ok) throw new Error(`ElevenLabs ${res.status}`);
   const { voices = [] } = await res.json();
   return voices.filter((voice) => voice?.voice_id).map((voice) => ({
     value: String(voice.voice_id),
     label: String(voice.name ?? voice.voice_id),
     detail: [voice.labels?.accent, voice.labels?.gender].filter((x) => typeof x === 'string' && x).join(' · ') || undefined,
+    // For the voice picker: what the labels say, and ElevenLabs' own sample (a free preview).
+    labels: voice.labels && typeof voice.labels === 'object' ? voice.labels : {},
+    ...(typeof voice.preview_url === 'string' ? { sampleUrl: voice.preview_url } : {}),
   }));
 }
 

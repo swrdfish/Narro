@@ -27,15 +27,21 @@ import {
 } from './engine-info.js';
 import {
   voiceChoices, modelChoices, chooseModel, savedVoice, savedModel,
+  languageChoices, weightChoices, savedLanguage, savedWeights, applyChoice,
   loadElevenLabsVoices, loadOpenRouterModels, loadSystemVoices, loadLocalServerLists,
 } from './voice-lists.js';
 import { requestEngineAccess, chooseEngine as chooseWithAccess, serviceName } from './engine-access.js';
 import { orderSections, sectionFromHash, OPEN_SECTION_KEY } from './settings-sections.js';
 import { icon, addRevealButtons, fillChoices, updateRangeFill, rateText } from './ui.js';
+import { openVoicePicker } from './voice-picker.js';
+import { followVoicePickerRequests } from './voice-picker-request.js';
 
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 let settings;
+// Settled once the settings have loaded: a section shown before then (options.html#fallbacks) waits.
+let settingsLoaded;
+const settingsReady = new Promise((resolve) => { settingsLoaded = resolve; });
 // What the voice lists are made from: models.json, and the lists a provider or the browser gives.
 const sources = { models: {}, live: {} };
 let webGpu = false;
@@ -118,7 +124,8 @@ function showSection(id, { updateHash = true } = {}) {
   if (section.mount && !mounted.has(section.id)) {
     mounted.add(section.id);
     try {
-      section.mount(document.getElementById(`section-${section.id}`), { getSettings, updateSettings, setStatus });
+      const page = { settings: () => settings, save: scheduleSave, sources: () => ({ ...sources, today }), ready: settingsReady };
+      section.mount(document.getElementById(`section-${section.id}`), { getSettings, updateSettings, setStatus, page });
     } catch (error) {
       setStatus(`Couldn't show ${section.label}: ${error.message}`, true);
     }
@@ -353,8 +360,35 @@ function fillModels(engine) {
   fillChoices($(MODEL_SELECTS[engine]), modelChoices(engine, settings, { ...sources, today }) ?? [], savedModel(settings, engine));
 }
 
+// Kitten's model, and for Kitten TTS 2 its language and weights: each changes the others' choices
+// and the voices (voice-lists.js applyChoice), so they aren't plain data-key fields.
+function fillKittenChoices() {
+  fillChoices($('#kitten-model'), modelChoices('kitten', settings, sources), savedModel(settings, 'kitten'));
+  const languages = languageChoices('kitten', settings);
+  $('#kitten-language-field').hidden = !languages;
+  if (languages) fillChoices($('#kitten-language'), languages, savedLanguage(settings, 'kitten'));
+  const weights = weightChoices('kitten', settings);
+  $('#kitten-weights-field').hidden = !weights;
+  $('#kitten-weights-note').hidden = !weights;
+  if (weights) fillChoices($('#kitten-weights'), weights, savedWeights(settings, 'kitten'));
+}
+
+function bindKittenChoices() {
+  for (const [id, field] of [['#kitten-model', 'model'], ['#kitten-language', 'language'], ['#kitten-weights', 'weights']]) {
+    $(id).addEventListener('change', () => {
+      applyChoice(settings, { [field]: $(id).value }, sources, 'kitten');
+      fillKittenChoices();
+      fillVoices('kitten');
+      renderLocalSpecs();
+      renderCards(); // the download changes with each of them
+      scheduleSave();
+    });
+  }
+}
+
 function fillAllChoices() {
   for (const engine of Object.keys(MODEL_SELECTS)) fillModels(engine);
+  fillKittenChoices();
   for (const engine of Object.keys(VOICE_SELECTS)) fillVoices(engine);
   fillChoices($('#supertonic-languages'), Object.entries(SUPERTONIC_LANGUAGES).map(([value, label]) => ({ value, label })), settings.supertonic.language);
 }
@@ -375,6 +409,7 @@ function followDate(day) {
     updateStyleField();
     scheduleSave();
   }
+  $('#voice-dialog').dispatchEvent(new Event('refresh')); // prices change at midnight
 }
 
 // Style instructions apply to the gpt-realtime models and to gpt-4o-mini-tts.
@@ -460,7 +495,15 @@ function renderLocalSpecs() {
     ]);
   }
   const kitten = local.kitten;
-  if (kitten?.downloadMB) {
+  const weights = weightChoices('kitten', settings);
+  if (weights) {
+    // Kitten TTS 2: the files of the model, language and weights chosen (kitten2-catalog.js).
+    const language = languageChoices('kitten', settings).find((choice) => choice.value === savedLanguage(settings, 'kitten'));
+    const chosen = weights.find((choice) => choice.value === savedWeights(settings, 'kitten'));
+    const rows = [['Download', `${chosen.detail.replace(/ download$/, '')} for ${language.label}, ${chosen.value === 'int4' ? '4-bit' : '8-bit'} weights`]];
+    if (language.value === 'ja') rows.push(['Dictionary', 'Comes with Narro; about 120 MB more memory while reading Japanese']);
+    fillSpecs($('#kitten-specs'), rows);
+  } else if (kitten?.downloadMB) {
     fillSpecs($('#kitten-specs'), [
       ['Download', `${kitten.downloadMB} MB, all 8 voices`],
       ['Memory', `About ${kitten.memoryMB} MB ${PEAK}`],
@@ -966,7 +1009,35 @@ function followOtherChanges() {
     renderSavedKeys();
     if (settings.engine !== engine) showEngine();
     else if (settings.activeLocalProfile !== server) showLocalServer();
+    $('#voice-dialog').dispatchEvent(new Event('refresh'));
+    for (const id of mounted) document.getElementById(`section-${id}`)?.dispatchEvent(new Event('refresh'));
   });
+}
+
+// --- The voice chooser (voice-picker.js), the popup's, here for the player's voice line ---
+
+let chooserOpen = false;
+async function openChooser() {
+  const dialog = $('#voice-dialog');
+  if (chooserOpen || dialog.open) return;
+  chooserOpen = true;
+  showSection('voices');
+  try {
+    await openVoicePicker(dialog, {
+      getSettings: () => settings,
+      getSources: () => ({ ...sources, today }),
+      loadLive: () => loadLiveLists(),
+      async choose(change) {
+        applyChoice(settings, change, sources);
+        renderAll();
+        await persistNow();
+      },
+      openSettings: (section) => showSection(section || 'voices'),
+      opener: document.getElementById('tab-voices'),
+    });
+  } finally {
+    chooserOpen = false;
+  }
 }
 
 // Each field marked data-key edits the setting at that path.
@@ -1024,6 +1095,7 @@ async function init() {
   // Styled dropdowns over the native selects; they follow the options and values set below.
   enhanceSelects(document);
   settings = await getSettingsForOptions();
+  settingsLoaded();
   await loadKeys();
   // Keys changed elsewhere (another tab, the popup unlocking them, a lock, a reset): show them,
   // except one being typed here.
@@ -1042,6 +1114,7 @@ async function init() {
   addRevealButtons(document);
   showKeyState();
   bindFields();
+  bindKittenChoices();
 
   // How keys are kept (key-storage.js), over the key store (key-vault-adapter.js).
   const vault = await keyVaultAdapter().catch(() => null);
@@ -1087,6 +1160,9 @@ async function init() {
     renderLocalSpecs();
     renderCards();
   });
+  // The player's voice line asks for the voice chooser (voice-picker-request.js): it opens here, on
+  // the main voice, whether this page was open already or opened for it.
+  followVoicePickerRequests(chrome.storage.session, chrome.storage.onChanged, openChooser).catch(() => {});
 }
 
 // The toolbar popup used to be this page with ?popup; it has its own page now.

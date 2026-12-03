@@ -276,7 +276,9 @@ test('Try again reads the sentence again and puts the problem away', async () =>
     assert.equal(context.speaks().at(-1).text, context.speaks()[0].text, 'the same sentence');
     assert.equal(root.querySelector('.card').hidden, true);
     assert.equal(root.querySelector('.info').classList.contains('problem'), false);
-    assert.equal(root.querySelector('.info').getAttribute('role'), null);
+    // Back to the voice line, which leads to the voice picker.
+    assert.equal(root.querySelector('.info').title, 'Change voice');
+    assert.equal(root.querySelector('.info').hasAttribute('aria-controls'), false);
   } finally {
     context.message({ type: 'control', action: 'stop' });
     context.dom.window.close();
@@ -356,16 +358,18 @@ test('after an update cut the page off, only close, minimise and move still work
   }
 });
 
-test('non-error status text is not clickable and has no card', async () => {
+test('non-error status text has no card: the line leads to the voice picker instead', async () => {
   const context = fixture();
   try {
     context.message({ type: 'control', action: 'toggle' });
     await wait(400);
     const info = context.root().querySelector('.info');
     assert.equal(info.classList.contains('problem'), false);
-    assert.equal(info.getAttribute('role'), null);
+    assert.equal(info.getAttribute('role'), 'button');
+    assert.equal(info.hasAttribute('aria-expanded'), false);
     context.click(info);
     assert.equal(context.root().querySelector('.card').hidden, true);
+    assert.equal(context.messages.at(-1).type, 'open-voice-picker');
   } finally {
     context.message({ type: 'control', action: 'stop' });
     context.dom.window.close();

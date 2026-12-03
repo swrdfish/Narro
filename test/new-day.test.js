@@ -202,7 +202,7 @@ test("the popup's open voice chooser follows the date: the new price at midnight
   assert.match(openai.$('#voice-name').textContent, /marin/i, 'with one of its voices: it has no fable');
 
   // A voice chosen now is saved with the model still offered.
-  const voice = [...openai.dialog.querySelectorAll('.voice input')].find((input) => !input.checked);
+  const voice = [...openai.dialog.querySelectorAll('.vp-list input[type=radio]')].find((input) => !input.checked);
   voice.click();
   await until(() => openai.profile.saves.length > 0, 'the choice to be saved', 3000);
   for (const saved of openai.profile.saves) assert.equal(saved.openai.model, 'gpt-realtime-2.1-mini', 'never the shut-down model');

@@ -6,6 +6,7 @@
   <title>Narro settings</title>
   <link rel="stylesheet" href="ui.css">
   <link rel="stylesheet" href="options.css">
+  <link rel="stylesheet" href="voice-picker.css">
 </head>
 <body>
   <a class="skip" href="#content">Skip to the settings</a>
@@ -107,7 +108,11 @@
           </div>
 
           <div class="engine" data-engine="kitten">
-            <p class="note">Kitten TTS Nano 0.8 by KittenML is a small English model that runs on your machine. The first use downloads it; after that it works offline. Model licence: Apache 2.0.</p>
+            <p class="note">Kitten TTS by KittenML runs on your machine. Nano 0.8 reads English; Kitten TTS 2 Nano reads 8 languages, and Kitten TTS 2 Mini 16, Japanese among them. The first use of a model in a language downloads it; after that it works offline. Model licence: Apache 2.0.</p>
+            <label class="field"><span>Model</span><select id="kitten-model"></select></label>
+            <label class="field" id="kitten-language-field" hidden><span>Language</span><select id="kitten-language"></select></label>
+            <label class="field" id="kitten-weights-field" hidden><span>Weights</span><select id="kitten-weights" aria-describedby="kitten-weights-note"></select></label>
+            <p class="note" id="kitten-weights-note" hidden>Smaller (4-bit) is the same model stored with less precision, for a smaller download.</p>
             <dl class="specs" id="kitten-specs"></dl>
             <label class="field"><span>Voice</span><select data-key="kitten.voice" id="kitten-voices"></select></label>
           </div>
@@ -293,6 +298,8 @@
   </div>
 
   <datalist id="local-models"></datalist>
+  <!-- The voice chooser (voice-picker.js), opened from the player's voice line. -->
+  <dialog id="voice-dialog" class="voice-dialog" aria-labelledby="voice-dialog-title"></dialog>
 
   <script type="module" src="options.js"></script>
 </body>

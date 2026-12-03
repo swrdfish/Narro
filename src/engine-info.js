@@ -7,6 +7,8 @@
 
 import { priceEntryInForce, money, shortDate, rate, characterRateText } from './cost.js';
 import { isShutDown, SUPERTONIC_LANGUAGES } from './settings.js';
+import { KITTEN2_MODELS, isKitten2, kitten2DownloadBytes, kitten2Languages } from './kitten2.js';
+import { languageName } from './voice-catalog.js';
 
 /** The engines, in the order the cards show them. */
 export const ENGINE_ORDER = ['openai', 'gemini', 'elevenlabs', 'openrouter', 'kokoro', 'piper', 'supertonic', 'kitten', 'localServer', 'system'];
@@ -23,7 +25,7 @@ export const ENGINE_NAMES = {
   kokoro: 'Kokoro',
   piper: 'Piper',
   supertonic: 'Supertonic',
-  kitten: 'Kitten TTS Nano',
+  kitten: 'Kitten TTS',
   localServer: 'Your server',
   system: 'System voices',
 };
@@ -119,14 +121,29 @@ function download(engine, models, settings, webGpu) {
         notes: Number.isFinite(mine) ? [`Your voice: ${mb(mine)}.`] : [],
       };
     }
-    case 'kitten':
-      return local.kitten?.downloadMB ? { text: `${mb(local.kitten.downloadMB)} once`, notes: ['All its voices in one download.'] } : { text: 'Downloads its model once', notes: [] };
+    case 'kitten': {
+      const kitten = settings?.kitten;
+      if (isKitten2(kitten?.model)) {
+        // Kitten TTS 2: one model file a language, at the weights chosen (kitten2-catalog.js).
+        const language = kitten2Languages(kitten.model).includes(kitten.language) ? kitten.language : 'en';
+        const weights = kitten.weights === 'int4' ? 'int4' : 'int8';
+        const notes = [`${KITTEN2_MODELS[kitten.model].name} in ${languageName(language)}, ${weights === 'int4' ? '4-bit' : '8-bit'} weights. Each language downloads once.`];
+        if (language === 'ja') notes.push('Japanese also reads a dictionary that comes with Narro, so nothing more downloads.');
+        return { text: `${mb(kitten2DownloadBytes(kitten.model, language, weights) / 1e6)} once`, notes };
+      }
+      return local.kitten?.downloadMB
+        ? { text: `${mb(local.kitten.downloadMB)} once`, notes: ['Kitten TTS Nano 0.8: all its voices in one download.'] }
+        : { text: 'Downloads its model once', notes: [] };
+    }
     case 'localServer':
       return { text: 'Nothing in Chrome', notes: ['Your server keeps its own models.'] };
     default:
       return { text: 'Nothing to download', notes: [] };
   }
 }
+
+// The languages Kitten TTS reads in all, across its models (Kitten TTS 2 Mini has the most).
+const KITTEN_LANGUAGES = new Set(Object.keys(KITTEN2_MODELS).flatMap(kitten2Languages)).size;
 
 const OFFLINE = {
   cloud: 'Needs the internet',
@@ -154,7 +171,7 @@ export function engineFacts(engine, { models = {}, settings = {}, webGpu = false
     kokoro: 'In your browser · English',
     piper: `In your browser${piperVoices ? ` · ${piperVoices} voices` : ''}`,
     supertonic: `In your browser · ${Object.keys(SUPERTONIC_LANGUAGES).length} languages`,
-    kitten: 'In your browser · English',
+    kitten: `In your browser · ${KITTEN_LANGUAGES} languages`,
     localServer: 'On your computer or network',
     system: 'Built into your computer',
   }[engine];

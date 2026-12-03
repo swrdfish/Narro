@@ -1,5 +1,7 @@
 import * as esbuild from 'esbuild';
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { trimEspeak } from './scripts/trim-espeak.mjs';
+import { buildJapaneseDictionary } from './scripts/build-japanese-dictionary.mjs';
 
 const watch = process.argv.includes('--watch');
 const out = 'dist';
@@ -48,9 +50,19 @@ cpSync('manifest.json', `${out}/manifest.json`);
 for (const f of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) cpSync(f, `${out}/${f}`);
 cpSync('icons', `${out}/icons`, { recursive: true });
 cpSync('src/fonts', `${out}/fonts`, { recursive: true });
-for (const f of ['offscreen.html', 'options.html', 'options.css', 'popup.html', 'popup.css', 'ui.css']) cpSync(`src/${f}`, `${out}/${f}`);
+for (const f of ['offscreen.html', 'options.html', 'options.css', 'popup.html', 'popup.css', 'ui.css', 'voice-picker.css']) cpSync(`src/${f}`, `${out}/${f}`);
 // Read by the settings page at runtime, so dist/models.json can be edited without rebuilding.
 cpSync('src/models.json', `${out}/models.json`);
+// eSpeak NG (GPL-3.0, Echogarden's build, compiled to JavaScript): the local worker imports
+// espeak-ng.js when a voice needs a language other than English, and it reads espeak-ng.data (the
+// voices and dictionaries) from beside itself. Shipped as its own files, with its license, and with
+// only the dictionaries of the languages Narro speaks (scripts/trim-espeak.mjs).
+trimEspeak('node_modules/@echogarden/espeak-ng-emscripten', `${out}/espeak`);
+cpSync('node_modules/@echogarden/espeak-ng-emscripten/COPYING', `${out}/espeak/COPYING`);
+// Kitten TTS 2's Japanese reads UniDic and misaki's word list, shipped in japanese/ with their
+// licences: built from pinned PyPI packages, downloaded once into node_modules/.cache/narro-japanese
+// (or $NARRO_JAPANESE_SOURCES), and checked against their pins (scripts/build-japanese-dictionary.mjs).
+await buildJapaneseDictionary(`${out}/japanese`);
 // ONNX Runtime loads these at runtime; MV3 forbids fetching code from a CDN, so ship them.
 for (const f of ['ort-wasm-simd-threaded.jsep.mjs', 'ort-wasm-simd-threaded.jsep.wasm']) {
   cpSync(`node_modules/@huggingface/transformers/dist/${f}`, `${out}/ort/${f}`);

@@ -435,3 +435,48 @@ test('closing from inside the player gives the focus back to the page', async ()
     context.dom.window.close();
   }
 });
+
+test('the voice line is a button that asks for the voice picker, and only that', async () => {
+  const context = fixture({ stored: { settings: { engine: 'kitten', kitten: { model: 'kitten-2-nano', language: 'en', weights: 'int8', voice: 'eleanor' } } } });
+  try {
+    await reading(context);
+    const info = context.root().querySelector('.info');
+    await wait(200); // the status fades back to the voice
+    assert.equal(info.getAttribute('role'), 'button');
+    assert.equal(info.tabIndex, 0);
+    assert.equal(info.title, 'Change voice');
+    assert.ok(info.classList.contains('voice'));
+    assert.match(info.getAttribute('aria-label'), /Change voice$/);
+    const before = context.messages.length;
+    context.click(info);
+    context.key(info, 'Enter');
+    const asked = JSON.stringify(context.messages.slice(before));
+    assert.equal(asked, JSON.stringify([{ type: 'open-voice-picker' }, { type: 'open-voice-picker' }]), 'the request carries nothing else');
+    assert.deepEqual(context.pageKeys.filter((k) => k === 'Enter'), [], 'the key stays in the player');
+  } finally {
+    context.message({ type: 'control', action: 'stop' });
+    context.dom.window.close();
+  }
+});
+
+test('with a problem shown, the line opens its card instead', async () => {
+  const context = fixture();
+  try {
+    await reading(context);
+    context.message({ type: 'tts-event', event: 'error', seq: context.messages.filter((m) => m.type === 'speak').at(-1).seq, message: 'boom', code: 'network' });
+    await wait(50);
+    const info = context.root().querySelector('.info');
+    assert.ok(info.classList.contains('problem'));
+    assert.equal(info.classList.contains('voice'), false);
+    assert.equal(info.hasAttribute('aria-label'), false);
+    const card = context.root().querySelector('.card');
+    const wasOpen = !card.hidden;
+    const before = context.messages.length;
+    context.click(info);
+    assert.equal(card.hidden, wasOpen, 'the line opens or closes the card');
+    assert.equal(context.messages.slice(before).some((m) => m.type === 'open-voice-picker'), false);
+  } finally {
+    context.message({ type: 'control', action: 'stop' });
+    context.dom.window.close();
+  }
+});

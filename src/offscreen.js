@@ -1,5 +1,7 @@
 // Offscreen document: synthesizes and plays audio. Driven by the background service worker.
 import { synthesize, cacheKey, cancelLocalSpeech, hideKey } from './engines.js';
+import { previewText, previewKey, safeSampleUrl } from './previews.js';
+import { failureReason } from './fallback.js';
 import { recognizeKindle, cancelKindle } from './kindle-ocr.js';
 import { LEVEL_BANDS, bandLevels, quietestTime } from './levels.js';
 import { errorCode, httpStatus } from './diagnostics.js';
@@ -86,13 +88,44 @@ for (const [key, action] of Object.entries(MEDIA_ACTIONS)) {
   });
 }
 
+// The voice being read with, and a way to cancel everything synthesizing for it: stopping, or
+// switching to another voice (a settings change, another tab taking over), cancels its requests,
+// unanswered ones and those waiting to retry included, so none is paid for or retried after.
+let session = newSession(null);
+
+function newSession(voice) {
+  return { voice, controller: new AbortController(), pending: new Set() };
+}
+
+function endSession() {
+  const ended = session;
+  session = newSession(null);
+  ended.controller.abort();
+  // Their clips are going: drop them now, so a new request for the same text starts afresh
+  // instead of being handed the cancelled one.
+  for (const key of ended.pending) forget(key);
+}
+
+/** The session for reading with `settings`: the current one, or a new one if the voice changed. */
+function sessionFor(settings) {
+  const voice = cacheKey(settings);
+  if (session.voice !== voice) {
+    endSession();
+    session.voice = voice;
+  }
+  return session;
+}
+
 function getAudio(settings, text, onStatus) {
   const key = keyOf(settings, text);
   let p = cache.get(key);
   if (p) {
     cache.delete(key); // move to the most recent end
   } else {
-    p = synthesize(settings, text, { onStatus });
+    const owner = sessionFor(settings);
+    p = synthesize(settings, text, { onStatus, signal: owner.controller.signal });
+    owner.pending.add(key);
+    p.finally(() => owner.pending.delete(key)).catch(() => {});
     p.then((blob) => {
       if (cache.get(key) !== p) return;
       sizes.set(key, blob.size);
@@ -192,6 +225,8 @@ function stopAudio() {
 // on a sentence inside a cached clip.
 async function speak({ tabId, seq, text, prefetch = [], settings, startAt = 0, title }) {
   stopAudio();
+  stopPreview(); // reading starts: a preview playing gives way
+  sessionFor(settings); // another voice than before: what was synthesizing for the old one stops
   current = { tabId, seq, ahead: prefetch.map((t) => keyOf(settings, t)) };
   const token = current;
   rate = settings.rate;
@@ -255,13 +290,113 @@ async function speak({ tabId, seq, text, prefetch = [], settings, startAt = 0, t
   } catch (e) {
     // Only Narro's own facts about the error go with its message: its code, an HTTP status, a
     // time-out (see diagnostics.js). The player shows the message; a report never includes it.
-    if (current === token) emit(tabId, seq, 'error', { message: hideKey(e.message, settings), detail: hideKey(e.detail, settings), code: errorCode(e), status: httpStatus(e.status), timedOut: e.timedOut === true });
+    if (current === token) emit(tabId, seq, 'error', { message: hideKey(e.message, settings), detail: hideKey(e.detail, settings), code: errorCode(e), status: httpStatus(e.status), timedOut: e.timedOut === true,
+      // `reason`: set when a backup voice could read on (fallback.js); the background decides.
+      reason: failureReason({ code: errorCode(e), status: httpStatus(e.status), timedOut: e.timedOut === true, cancelled: e.cancelled === true }, { engine: settings.engine, online: navigator.onLine }) });
   }
 }
+
+// --- Voice previews (see previews.js) ---------------------------------------------------------------
+// A preview plays on an element of its own, so the reading's clip and position are left alone. It
+// doesn't play over a reading that's audible. Paid and unknown-cost previews are kept across
+// restarts (made once, then free to hear again); free ones only while this document lives.
+
+const previewAudio = new Audio();
+const PREVIEW_CACHE = 'narro-previews-v1';
+const PREVIEW_CACHE_LIMIT = 100;
+const freePreviews = new Map(); // previewKey -> Blob, the most recent last
+let preview = null; // { controller, url }
+
+function stopPreview() {
+  preview?.controller.abort();
+  previewAudio.pause();
+  previewAudio.removeAttribute('src');
+  if (preview?.url) URL.revokeObjectURL(preview.url);
+  preview = null;
+}
+
+async function cacheUrl(key) {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key)));
+  return `https://narro-preview.invalid/${Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('')}`;
+}
+
+async function keptPreview(key) {
+  const cache = await caches.open(PREVIEW_CACHE);
+  const hit = await cache.match(await cacheUrl(key));
+  return hit ? hit.blob() : null;
+}
+
+async function keepPreview(key, blob) {
+  const cache = await caches.open(PREVIEW_CACHE);
+  await cache.put(await cacheUrl(key), new Response(blob, { headers: { 'content-type': blob.type || 'audio/wav' } }));
+  const keys = await cache.keys();
+  for (const old of keys.slice(0, Math.max(0, keys.length - PREVIEW_CACHE_LIMIT))) await cache.delete(old);
+}
+
+// Resolves { ok, kept? } once the preview starts, or { error, code }: 'reading', 'cancelled',
+// 'playback', a synthesis error's code, or with `keptOnly` (settings without a key), 'not-kept' when
+// the preview hasn't been made before.
+async function playPreview({ settings, sampleUrl, persist, keptOnly = false }) {
+  if (current && !audio.paused) return { error: 'Reading is playing.', code: 'reading' };
+  stopPreview();
+  const mine = { controller: new AbortController() };
+  preview = mine;
+  const sample = safeSampleUrl(sampleUrl);
+  let kept = false;
+  if (sample) {
+    previewAudio.src = sample;
+  } else {
+    const text = previewText(settings); // in the voice's language, for Kitten TTS 2
+    const key = previewKey(settings, text);
+    let blob = freePreviews.get(key) || (persist ? await keptPreview(key).catch(() => null) : null);
+    kept = !!blob;
+    if (!blob && keptOnly) {
+      if (preview === mine) preview = null;
+      return { code: 'not-kept' };
+    }
+    if (!blob) {
+      try {
+        blob = await synthesize(settings, text, { signal: mine.controller.signal });
+      } catch (error) {
+        if (preview === mine) preview = null;
+        return { error: error.message, code: error.cancelled ? 'cancelled' : error.code, detail: error.detail };
+      }
+      if (persist) await keepPreview(key, blob).catch(() => {});
+      else {
+        freePreviews.delete(key);
+        freePreviews.set(key, blob);
+        while (freePreviews.size > 20) freePreviews.delete(freePreviews.keys().next().value);
+      }
+    }
+    if (preview !== mine) return { error: 'Preview replaced.', code: 'cancelled' };
+    mine.url = URL.createObjectURL(blob);
+    previewAudio.src = mine.url;
+  }
+  try {
+    await previewAudio.play();
+  } catch (error) {
+    if (preview === mine) stopPreview();
+    return { error: `Couldn't play the preview (${error.message}).`, code: 'playback' };
+  }
+  return { ok: true, kept };
+}
+
+previewAudio.onended = () => {
+  if (preview?.url) URL.revokeObjectURL(preview.url);
+  preview = null;
+  // To Narro's pages, so a Preview button can show it has finished.
+  chrome.runtime.sendMessage({ target: 'pages', type: 'preview-ended' }).catch(() => {});
+};
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg.target !== 'offscreen') return;
   switch (msg.cmd) {
+    case 'preview':
+      playPreview(msg).then(sendResponse, (error) => sendResponse({ error: error.message }));
+      return true;
+    case 'preview-stop':
+      stopPreview();
+      break;
     case 'kindle-cancel':
       cancelKindle(msg);
       break;
@@ -287,6 +422,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     }
     case 'drop-keys':
       prefetchGeneration++;
+      // A Gemini voice someone made belongs to the account whose key made its audio
+      // (gemini-voices.js): after a change of keys, no Gemini audio held here plays again.
+      for (const key of [...cache.keys()]) if (key.startsWith('gemini|')) forget(key);
+      for (const key of [...freePreviews.keys()]) if (key.startsWith('gemini|')) freePreviews.delete(key);
       break;
     case 'pause':
       if (current) current.paused = true;
@@ -319,6 +458,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       // Speech still being made for the stopped reading isn't needed: once it's dropped, an
       // in-browser voice's worker can go idle and free its model.
       cancelLocalSpeech();
+      endSession(); // and what was being made for the stopped reading, cloud voices too
       navigator.mediaSession.metadata = null;
       navigator.mediaSession.setPositionState();
       break;

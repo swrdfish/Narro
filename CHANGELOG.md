@@ -4,6 +4,19 @@ What changed in each version of this fork of [Narro](https://github.com/swrdfish
 to 1.3.1 are the original project's; see its releases for those. [FORK_CHANGES.md](FORK_CHANGES.md)
 explains the fork's changes in more depth.
 
+## Unreleased
+
+- Search voices from the popup, player or settings. Gemini's 30 built-in voices appear first,
+  with Google's extended voice library available using your key. Filter by language and accent
+  where the catalog provides them.
+- Preview voices before choosing one. Free voices can preview automatically. Paid voices and
+  local servers with unknown costs have separate opt-ins for automatic previews.
+- Choose up to three fallback voices. When a voice fails, the player can continue at the same
+  sentence and asks before using a paid or unknown-cost backup by default.
+- Choose Kitten TTS 2 Nano in eight languages or Mini in 16. Both offer 4-bit and 8-bit weights.
+  Mini reads Japanese using a dictionary bundled with the extension. Existing Nano 0.8 voices
+  stay available. Non-English Piper voices use the multilingual phonemizer too.
+
 ## 1.7.0 (3 December 2026)
 
 - If you change voices or switch saved servers while Chrome is asking for access, granting the

@@ -188,7 +188,7 @@ try {
   step('Remember: keys saved encrypted and shown again after a reload');
 
   let before = speechRequests().length;
-  assert.deepEqual(await speak(page), { ok: true });
+  assert.deepEqual(await speak(page), { ok: true, backup: null }); // the main voice reads: no backup
   assert.equal((await nextSpeechRequest(before))?.auth, `Bearer ${KEYS.server}`);
   const offscreen = await current.browser.waitForTarget((target) => target.url().includes('offscreen.html'));
   await heard(await watch(offscreen), 'offscreen document');
@@ -229,7 +229,7 @@ try {
 
   await setSettings(page, { activeLocalProfile: keyless });
   before = speechRequests().length;
-  assert.deepEqual(await speak(page), { ok: true });
+  assert.deepEqual(await speak(page), { ok: true, backup: null }); // the main voice reads: no backup
   assert.equal((await nextSpeechRequest(before))?.auth, null, 'sent without any key');
   step('Locked: a local server without a key still reads');
 
@@ -279,7 +279,7 @@ try {
   await sleep(7000);
   assert.equal((await deadline(page)).at, first, 'opening and reloading pages (reading the status) is not use');
   before = speechRequests().length;
-  assert.deepEqual(await speak(page), { ok: true });
+  assert.deepEqual(await speak(page), { ok: true, backup: null }); // the main voice reads: no backup
   assert.equal((await nextSpeechRequest(before))?.auth, `Bearer ${KEYS.server}`);
   const afterSpeaking = (await deadline(page)).at;
   assert.ok(afterSpeaking >= first + 6000, 'speaking with a key starts the time again');

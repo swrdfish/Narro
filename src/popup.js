@@ -12,7 +12,7 @@ import { watchForNewDay } from './new-day.js';
 import { setUpNowReading } from './now-reading.js';
 import { openVoicePicker } from './voice-picker.js';
 import {
-  describeVoice, chooseVoice, chooseModel, loadElevenLabsVoices, loadOpenRouterModels, loadSystemVoices, loadLocalServerLists,
+  describeVoice, applyChoice, loadElevenLabsVoices, loadOpenRouterModels, loadSystemVoices, loadLocalServerLists,
 } from './voice-lists.js';
 import { CLOUD_ENGINES, ENGINE_NAMES } from './engine-info.js';
 import { requestEngineAccess, hasEngineAccess, serviceName } from './engine-access.js';
@@ -293,11 +293,10 @@ async function save(change) {
   }
 }
 
-function chooseFromPicker({ voice, model, language }) {
+// A choice in the chooser: { voice } | { model } | { language } | { weights } (voice-lists.js applyChoice).
+function chooseFromPicker(change) {
   return save((s) => {
-    if (voice !== undefined) chooseVoice(s, s.engine, voice);
-    if (model !== undefined) chooseModel(s, s.engine, model, sources);
-    if (language !== undefined && s.engine === 'supertonic') s.supertonic.language = language;
+    applyChoice(s, change, sources);
     if (s.engine === 'localServer') updateActiveProfile(s);
     bringUpToDate(s); // never a model that has shut down, even one chosen as it did
   });

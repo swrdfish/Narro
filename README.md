@@ -8,7 +8,7 @@
 
 [Install](#install) · [Features](#features) · [Privacy](#privacy) · [Report an issue](https://github.com/jayjay181818/Narro/issues) · [Changelog](CHANGELOG.md) · [What this fork changes](FORK_CHANGES.md)
 
-[![Tests](https://github.com/jayjay181818/Narro/actions/workflows/test.yml/badge.svg)](https://github.com/jayjay181818/Narro/actions/workflows/test.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-4fb56e.svg)](LICENSE)
+[![Tests](https://github.com/jayjay181818/Narro/actions/workflows/test.yml/badge.svg)](https://github.com/jayjay181818/Narro/actions/workflows/test.yml) · [Licences and third-party notices](THIRD_PARTY_NOTICES.md)
 
 </div>
 
@@ -43,14 +43,23 @@ with no account and no server. It also supports Kindle Online Reader.
 |---|---|---|
 | **Cloud** | OpenAI | `gpt-realtime-2.1-mini` and `gpt-realtime-2.1` (the current models, with style instructions); `gpt-4o-mini-tts` until OpenAI retires it on 6 January 2027 |
 | | ElevenLabs | Eleven v4, v4 Turbo, v3, Multilingual v2 and Flash v2.5. The picker lists the voices available to your account. |
-| | Google Gemini | `gemini-3.8-flash-tts` and `gemini-3.8-flash-lite-tts`, 30 voices |
+| | Google Gemini | The 30 built-in voices appear first. Use your Gemini key to browse Google's extended voice library. |
 | | [OpenRouter](https://openrouter.ai) | One key for speech models from many providers |
 | **In your browser** | Kokoro-82M | 8 voices in English |
 | | Supertonic 2 | 10 voices in English, Spanish, French, Portuguese and Korean |
 | | Piper | Popular [piper-voices](https://huggingface.co/rhasspy/piper-voices) in several languages |
-| | [Kitten TTS Nano](https://huggingface.co/KittenML/kitten-tts-nano-0.8-int8) | 8 voices in English (Jasper, Bella, Luna, Bruno, Rosie, Hugo, Kiki, Leo); the smallest download |
+| | Kitten TTS | Nano 0.8 has eight English voices. Kitten TTS 2 Nano supports eight languages and Mini supports 16, including Japanese. Set the model, language and weights in the voice chooser. |
 | **Other** | Local server | Any OpenAI-compatible `/v1/audio/speech` server, e.g. [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI), on this computer or another on your network; save several servers or models and switch between them |
 | | System voices | Your computer's built-in voices |
+
+Open the chooser from the toolbar popup, the player's voice button or **Settings → Voices**.
+Search by name, language or accent. Available filters follow the voices listed for the engine.
+Free previews can play automatically. Automatic previews for paid voices and servers with unknown
+costs each have their own opt-in. A manual **Preview** on a paid voice can incur a charge.
+
+In **Settings → Fallbacks**, add up to three backup voices in the order you want to try them.
+If a voice fails, reading can continue at the same sentence. By default the player asks before it
+sends that sentence to a paid or unknown-cost backup.
 
 ### What the in-browser voices need
 
@@ -70,6 +79,11 @@ so the next passage can load the model again offline.
 | Piper, medium-quality voice | 63.2–63.5 MB | about 800 MB |
 | Piper, high-quality voice | 113.9–120.8 MB | about 800 MB |
 | Kitten TTS Nano 0.8, CPU | 27.7 MB, all 8 voices | about 500 MB |
+| Kitten TTS 2 Nano, CPU | 10.4–17.5 MB at 4-bit, 18.9–26.0 MB at 8-bit | Varies by language and device |
+| Kitten TTS 2 Mini, CPU | 48.5–56.6 MB at 4-bit, 83.8–91.9 MB at 8-bit | Varies by language and device |
+
+For Kitten TTS 2, each download covers the selected language and weights. The Mini's Japanese
+dictionary comes with the extension. Existing Nano 0.8 selections keep their voice after upgrading.
 
 Download sizes are the model files on Hugging Face. Memory was measured in Chromium on an M1 Pro,
 reading a 12-paragraph article with the model already downloaded, and rounded to 50 MB; expect some
@@ -122,6 +136,10 @@ cd Narro
 npm ci
 npm run build
 ```
+
+The first build also retrieves about 51 MB of pinned dictionary source archives from PyPI and
+checks their hashes. Subsequent builds reuse the checked cache. The installed extension reads the
+Japanese dictionary from its own files.
 
 This creates a `dist` folder inside the `Narro` folder. That folder is the extension. Load it where
 it is: the browser keeps reading from that folder, and every rebuild replaces its contents.
@@ -281,9 +299,12 @@ flowchart LR
 
 ## Licence
 
-Narro's source code is released under the [MIT License](LICENSE).
+Narro's own source files are released under the [MIT License](LICENSE), except
+`src/phonemizer-port.js`, a port of GPL code, which is under the GPL, version 3 or later.
 
 The built extension also includes third-party components under their own licences, including
-**eSpeak NG (GPL-3.0-or-later)** through the phonemizer used by Kokoro, Piper and Kitten TTS. See
+**eSpeak NG (GPL-3.0-or-later)**, used for phonemes by Kokoro, Piper and Kitten TTS. Because
+`dist/local-worker.js` combines GPL code with Narro's, a built copy is redistributed under the GPL's
+terms for those parts. See
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for details, including the licences of models that
 are downloaded at runtime.

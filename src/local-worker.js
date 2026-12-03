@@ -7,8 +7,15 @@ import { phonemize } from 'phonemizer';
 import { workerQueue } from './local-host.js';
 import { downloadProgress } from './progress.js';
 import { KITTEN_REPO, KITTEN_SAMPLE_RATE, KITTEN_TRIM_SAMPLES, KITTEN_VOICE_IDS, kittenChunks, kittenSpeed, kittenStyle, kittenTokens, readNpz } from './kitten.js';
+import { KITTEN2_MODELS, isKitten2, joinKitten2, kitten2Files, kitten2Frontend, kitten2Languages, kitten2Pins, kitten2Style, kitten2Tokens, trimKitten2 } from './kitten2.js';
 import { createVerifiedFetch, pinnedUrl, NO_CACHE } from './model-integrity.js';
-import PINS from './model-pins.json';
+import MODEL_PINS from './model-pins.json';
+import { loadEspeak } from './espeak-engine.js';
+import { plainPhonemes, punctuatedPhonemes } from './espeak-g2p.js';
+import { loadJapanese } from './japanese-dictionary.js';
+
+// The generated pins, plus Kitten TTS 2's from its catalog (the same SHA-256 and size checks).
+const PINS = { ...MODEL_PINS, repos: { ...MODEL_PINS.repos, ...kitten2Pins() } };
 
 const ENGINE_NAMES = { kokoro: 'Kokoro', supertonic: 'Supertonic', piper: 'Piper', kitten: 'Kitten TTS' };
 
@@ -120,19 +127,42 @@ function piperPath(name) {
   return `${lang.split('_')[0]}/${lang}/${speaker}/${quality}/${name}`;
 }
 
-// Punctuation stays as-is: Piper's and Kitten's symbol tables include it and use it for pauses and intonation.
-const PUNCTUATION = /(\s*[;:,.!?¡¿—…"«»“”(){}[\]]+\s*)+/g;
-
-async function espeakPhonemes(text, espeakVoice) {
-  let result = '';
-  let last = 0;
-  for (const match of text.matchAll(PUNCTUATION)) {
-    if (match.index > last) result += (await phonemize(text.slice(last, match.index), espeakVoice)).join(' ');
-    result += match[0].replace(/\s+/g, ' ');
-    last = match.index + match[0].length;
+// eSpeak NG with the other languages Narro speaks (espeak-engine.js), loaded the first time a voice
+// needs one other than English; the `phonemizer` package bundled here has English voices only.
+let espeakNg = null;
+function allLanguagesEspeak() {
+  if (!espeakNg) {
+    espeakNg = loadEspeak(new URL('espeak/espeak-ng.js', import.meta.url).href);
+    espeakNg.catch(() => { espeakNg = null; }); // a failed load is tried again next time
   }
-  if (last < text.length) result += (await phonemize(text.slice(last), espeakVoice)).join(' ');
-  return result.trim();
+  return espeakNg;
+}
+
+// Japanese for Kitten TTS 2 (japanese-dictionary.js): UniDic and misaki's word list, shipped with
+// Narro in japanese/ and checked against their pins as they're read, then kept in memory until a
+// model that isn't reading Japanese is loaded.
+let japaneseG2P = null;
+async function bundledFile(path) {
+  const res = await fetch(new URL(path, import.meta.url));
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.arrayBuffer();
+}
+function japanese() {
+  if (!japaneseG2P) {
+    status('Loading the Japanese dictionary, which takes a few seconds…');
+    const pending = loadJapanese(bundledFile);
+    japaneseG2P = pending;
+    pending.catch(() => { if (japaneseG2P === pending) japaneseG2P = null; });
+  }
+  return japaneseG2P;
+}
+
+// eSpeak phonemes for Piper and Kitten TTS Nano 0.8, punctuation kept in place: English voices
+// through the bundled `phonemizer` (as before), the others through eSpeak NG with every language.
+async function espeakPhonemes(text, espeakVoice) {
+  if (/^en\b/i.test(espeakVoice)) return punctuatedPhonemes(text, async (piece) => (await phonemize(piece, espeakVoice)).join(' '));
+  const espeak = await allLanguagesEspeak();
+  return punctuatedPhonemes(text, async (piece) => plainPhonemes(espeak(piece, espeakVoice)));
 }
 
 async function loadPiper({ voice }) {
@@ -192,23 +222,77 @@ async function loadKitten() {
   };
 }
 
+// --- Kitten TTS 2 Nano and Mini (KittenML; see kitten2.js and kitten2-catalog.js) ----------------
+
+// Every file comes from the model repository at its pinned revision and passes the same verified
+// fetch as the other voices (see model-integrity.js) before it's parsed or kept.
+async function loadKitten2({ model, language = 'en', weights = 'int8' }) {
+  const spec = KITTEN2_MODELS[model];
+  if (!kitten2Languages(model).includes(language)) throw new Error(`${spec.name} can't speak "${language}" in the browser (no phonemizer for it)`);
+  const files = kitten2Files(model, language, weights);
+  const get = (file) => verifiedBytes(pinnedUrl(PINS, spec.repo, file.file));
+  const text = async (file) => JSON.parse(new TextDecoder().decode(await get(file)));
+  const vocab = await text(files.vocab);
+  // English needs the CMUdict lexicon and English eSpeak, Japanese its dictionary, other languages
+  // eSpeak NG in that language.
+  const lexicon = files.lexicon ? await text(files.lexicon) : null;
+  const espeakNg = language === 'en' || language === 'ja' ? null : await allLanguagesEspeak();
+  const japaneseNg = language === 'ja' ? await japanese() : null;
+  const voices = readNpz(await get(files.voices));
+  const bytes = await withProgress(spec.name, () => get(files.model));
+  status(`Loading ${spec.name}…`);
+  const session = await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'] });
+  const frontend = kitten2Frontend(model, {
+    vocab, lexicon, language, espeakNg, japanese: japaneseNg, espeak: async (word) => (await phonemize(word, 'en-us')).join(' '),
+  });
+  return async (input, { voice }) => {
+    const pack = voices[voice];
+    if (!pack) throw new Error(`${spec.name} has no voice "${voice}" in ${language}`);
+    const parts = [];
+    for (const [i, phonemes] of (await frontend(input)).entries()) {
+      const tokens = kitten2Tokens(phonemes, vocab);
+      const output = await session.run({
+        input_ids: new ort.Tensor('int64', BigInt64Array.from(tokens, BigInt), [1, tokens.length]),
+        style: new ort.Tensor('float32', Float32Array.from(kitten2Style(pack, tokens.length)), [1, pack.shape[1]]),
+        speed: new ort.Tensor('float32', Float32Array.from([1]), [1]),
+      });
+      parts.push(trimKitten2(output.waveform.data, output.durations.data, i === 0));
+    }
+    return { samples: joinKitten2(parts, spec.sampleRate), sampleRate: spec.sampleRate };
+  };
+}
+
 // --- Dispatch -----------------------------------------------------------------------------------
 
-const LOADERS = { kokoro: loadKokoro, supertonic: loadSupertonic, piper: loadPiper, kitten: loadKitten };
-// What determines a reload: switching engine, device, or (for Piper) voice.
-const modelKey = (engine, options) => JSON.stringify([engine, options.device, engine === 'piper' ? options.voice : '']);
+const LOADERS = {
+  kokoro: loadKokoro,
+  supertonic: loadSupertonic,
+  piper: loadPiper,
+  // Kitten TTS Nano 0.8 unless a Kitten 2 model is chosen (settings.kitten.model).
+  kitten: (options) => (isKitten2(options.model) ? loadKitten2(options) : loadKitten()),
+};
+// What determines a reload: switching engine, device, (for Piper) voice, or (for Kitten) model,
+// language or weights; Kitten 2 keeps one voice pack per language.
+function modelKey(engine, options) {
+  const which = engine === 'piper' ? options.voice
+    : engine === 'kitten' && isKitten2(options.model) ? [options.model, options.language, options.weights] : '';
+  return JSON.stringify([engine, options.device, which]);
+}
 
 let loaded = null; // { key, generate: Promise<fn> }
 // Requests are handled one at a time; one cancelled before its turn is answered without running.
 self.onmessage = workerQueue(async (data) => {
   const { id, engine, text, options, wasmPaths } = data;
-  const name = ENGINE_NAMES[engine] || engine;
+  // Kitten TTS 2 by its model's name, since its models differ ("Kitten TTS 2 Mini: …").
+  const name = engine === 'kitten' && isKitten2(options?.model) ? KITTEN2_MODELS[options.model].name : ENGINE_NAMES[engine] || engine;
   try {
     kokoroEnv.wasmPaths = wasmPaths; // shared ONNX Runtime settings, also used by Supertonic and Piper
     ort.env.wasm.wasmPaths = wasmPaths;
     const key = modelKey(engine, options);
     if (loaded?.key !== key) {
       status(`Loading ${name}…`);
+      // The Japanese dictionary takes about 120 MB; it's let go with the last model that read Japanese.
+      if (!(engine === 'kitten' && options.language === 'ja')) japaneseG2P = null;
       const generate = LOADERS[engine](options);
       loaded = { key, generate };
       generate.catch(() => { if (loaded?.generate === generate) loaded = null; });
