@@ -30,7 +30,8 @@ describes which behaviours still need a real account.
 
 ## The models
 
-ElevenLabs gained Eleven v4 and v4 Turbo. A saved Turbo v2.5 selection moves to Flash v2.5.
+The ElevenLabs picker includes Eleven v4 and v4 Turbo. A saved Turbo v2.5 selection moves to Flash v2.5.
+ElevenLabs lists both v4 model IDs for Text to Speech in its [November 23 release notes](https://elevenlabs.io/docs/changelog/2026/11/23).
 ElevenLabs bills by character. Its published approximations are about $0.08 per minute for v4
 and $0.04 per minute for v4 Turbo. [ElevenLabs speech models and pricing](https://elevenlabs.io/text-to-speech-api)
 
