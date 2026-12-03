@@ -24,7 +24,7 @@ export const KEY_MODES = {
   },
   passphrase: {
     label: 'Passphrase',
-    note: 'Saved encrypted. Unlock them with your passphrase; they lock again when not in use.',
+    note: 'Saved encrypted. Unlock them with your passphrase; they lock again when the browser closes, or after a time without use if you set one.',
   },
 };
 
