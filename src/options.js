@@ -9,9 +9,12 @@ import { testSpeech } from './engines.js';
 import {
   syncProfiles, updateActiveProfile, switchProfile, addProfile, deleteProfile, renameProfile, profileLabel, activeProfile,
 } from './local-profiles.js';
+import { setUpKeyStorage } from './key-storage.js';
+import { keyVaultAdapter } from './key-vault-adapter.js';
 
 const $ = (sel) => document.querySelector(sel);
 let settings;
+let keyStorage = null; // the "Keep API keys" controls (key-storage.js)
 // The toolbar popup shows the everyday choices; the full settings page also sets up servers.
 const isPopup = location.search.includes('popup');
 
@@ -71,16 +74,17 @@ function fillSelect(select, options, current) {
 const EYE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
 const EYE_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.1M6.6 6.6A17.4 17.4 0 0 0 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
 
-// Adds a show/hide button inside each API key field.
+// Adds a show/hide button inside each API key and passphrase field.
 function addRevealButtons() {
   for (const input of document.querySelectorAll('.secret input')) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'reveal';
+    const secret = input.dataset.secretName || 'API key';
     const render = () => {
       const shown = input.type === 'text';
       button.innerHTML = shown ? EYE_OFF : EYE;
-      button.setAttribute('aria-label', shown ? 'Hide API key' : 'Show API key');
+      button.setAttribute('aria-label', shown ? `Hide ${secret}` : `Show ${secret}`);
       button.setAttribute('aria-pressed', String(shown));
       button.title = button.getAttribute('aria-label');
     };
@@ -515,9 +519,53 @@ function setStatus(text, isError = false) {
   $('#status').classList.toggle('error', isError);
 }
 
+// --- API keys while locked (Passphrase mode; see key-storage.js) ---
+
+const keyInputs = () => [...document.querySelectorAll('.secret input[data-key]')];
+// Whether the popup offers to unlock for the engine in use. Cloud voices always need a key; a local
+// server only might, so it asks only when some key is saved.
+const unlockHelps = (status) => CLOUD_ENGINES.has(settings.engine) || (settings.engine === 'localServer' && !!status?.hasKeys);
+
+// The page holds no key while locked: the fields are emptied and disabled until the keys are unlocked.
+function forgetKeys() {
+  for (const input of keyInputs()) setPath(settings, input.dataset.key, '');
+  for (const profile of settings.localServerProfiles) profile.apiKey = '';
+  refreshInputs();
+}
+
+// After unlocking or a reset: the keys as the vault now has them, saved servers' keys included.
+async function reloadKeys() {
+  const saved = await getSettings();
+  for (const input of keyInputs()) setPath(settings, input.dataset.key, getPath(saved, input.dataset.key) ?? '');
+  for (const profile of settings.localServerProfiles) {
+    profile.apiKey = saved.localServerProfiles?.find((p) => p?.id === profile.id)?.apiKey ?? '';
+  }
+  refreshInputs();
+  loadDynamicVoices();
+}
+
+async function followKeyStatus(status, reason, previous) {
+  for (const input of keyInputs()) {
+    input.dataset.placeholder ??= input.placeholder;
+    const reveal = input.nextElementSibling?.classList.contains('reveal') ? input.nextElementSibling : null;
+    if (status.locked && input.type === 'text') reveal?.click(); // hide a key that was shown
+    input.disabled = status.locked;
+    if (reveal) reveal.disabled = status.locked;
+    input.placeholder = status.locked ? 'Locked. Unlock your keys below.' : input.dataset.placeholder;
+  }
+  if (status.locked && !previous?.locked) forgetKeys();
+  else if ((previous?.locked && !status.locked) || reason === 'reset') await reloadKeys();
+  // In the popup the unlock form goes once it has worked, so say so and offer the read button.
+  if (isPopup && reason === 'unlock') {
+    setStatus('Keys unlocked.');
+    $('#read').focus();
+  }
+}
+
 function showEngine() {
   for (const el of document.querySelectorAll('.engine')) el.classList.toggle('active', el.dataset.engine === settings.engine);
   $('#cloud-disclosure').hidden = !CLOUD_ENGINES.has(settings.engine);
+  keyStorage?.render(); // the popup's unlock form depends on the engine
   loadDynamicVoices();
 }
 
@@ -628,6 +676,12 @@ async function init() {
   fillLocalVoices();
   fillProfiles();
   addRevealButtons();
+  keyStorage = setUpKeyStorage($('#key-storage'), await keyVaultAdapter().catch(() => null), {
+    popup: isPopup,
+    needsKey: unlockHelps,
+    onStatus: followKeyStatus,
+    openSettings: () => chrome.runtime.openOptionsPage(),
+  });
 
   $('#engine').value = settings.engine;
   $('#engine').onchange = async () => {
@@ -707,6 +761,12 @@ async function init() {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!tab || /^(chrome|edge|about|chrome-extension):/.test(tab.url || '')) {
       setStatus("Chrome doesn't allow reading this page.", true);
+      return;
+    }
+    // A cloud voice can't read without its key. (A local server may not need one, so it's left to try.)
+    if (keyStorage?.isLocked() && CLOUD_ENGINES.has(settings.engine)) {
+      setStatus('Unlock your API keys to read with this voice.', true);
+      keyStorage.focusUnlock();
       return;
     }
     if (!await ensureEngineAccess(settings.engine)) return;
