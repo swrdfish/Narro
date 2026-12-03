@@ -1,7 +1,8 @@
 // Kitten TTS (KittenML, StyleTTS 2 architecture): text handling and the voices file, following the
 // reference implementation (kittentts 0.8, onnx_model.py). The model itself runs in local-worker.js.
 
-export const KITTEN_MODEL = 'https://huggingface.co/KittenML/kitten-tts-nano-0.8-int8/resolve/main';
+// Downloaded at the commit pinned in model-pins.json.
+export const KITTEN_REPO = 'KittenML/kitten-tts-nano-0.8-int8';
 export const KITTEN_SAMPLE_RATE = 24000;
 // The model's output ends with a stretch of silence the reference trims.
 export const KITTEN_TRIM_SAMPLES = 5000;

@@ -1,12 +1,14 @@
 // Runs the in-browser voices (Kokoro, Supertonic, Piper, Kitten) off the main thread, so generation never
 // blocks playback or pause/stop. One model is kept loaded at a time.
 import { KokoroTTS, env as kokoroEnv } from 'kokoro-js';
-import { pipeline } from '@huggingface/transformers';
+import { pipeline, env as transformersEnv } from '@huggingface/transformers';
 import * as ort from 'onnxruntime-web';
 import { phonemize } from 'phonemizer';
 import { workerQueue } from './local-host.js';
 import { downloadProgress } from './progress.js';
-import { KITTEN_MODEL, KITTEN_SAMPLE_RATE, KITTEN_TRIM_SAMPLES, KITTEN_VOICE_IDS, kittenChunks, kittenSpeed, kittenStyle, kittenTokens, readNpz } from './kitten.js';
+import { KITTEN_REPO, KITTEN_SAMPLE_RATE, KITTEN_TRIM_SAMPLES, KITTEN_VOICE_IDS, kittenChunks, kittenSpeed, kittenStyle, kittenTokens, readNpz } from './kitten.js';
+import { createVerifiedFetch, pinnedUrl, NO_CACHE } from './model-integrity.js';
+import PINS from './model-pins.json';
 
 const ENGINE_NAMES = { kokoro: 'Kokoro', supertonic: 'Supertonic', piper: 'Piper', kitten: 'Kitten TTS' };
 
@@ -22,22 +24,51 @@ console.warn = (...args) => {
 
 const status = (text) => postMessage({ type: 'status', status: text });
 
+// Every model file comes from its pinned upstream commit and is checked against its SHA-256 before
+// anything parses it (see model-integrity.js). The libraries fetch with the global fetch(), so it's
+// replaced here; their own caches are switched off or given a cache that holds nothing, so a cached
+// copy can't skip the check (the verified fetch keeps its own cache, and checks it too).
+let reportProgress = null; // the download progress of the model being loaded
+const verifiedFetch = createVerifiedFetch({
+  pins: PINS,
+  fetch: self.fetch.bind(self),
+  caches: self.caches,
+  isLocal: (url) => new URL(url, self.location.href).origin === self.location.origin,
+  onProgress: (event) => reportProgress?.(event),
+});
+self.fetch = verifiedFetch;
+Object.defineProperty(self, 'caches', { configurable: true, value: { open: async () => NO_CACHE, has: async () => false, delete: async () => false, keys: async () => [], match: async () => undefined } });
+transformersEnv.useBrowserCache = false;
+transformersEnv.useCustomCache = false;
+transformersEnv.allowLocalModels = false;
+
+const verifiedBytes = async (url) => (await verifiedFetch(url)).arrayBuffer();
+
 async function useWebGpu(device) {
   return device === 'webgpu' || (device === 'auto' && 'gpu' in navigator && !!(await navigator.gpu.requestAdapter()));
 }
 
 const progressReporter = (label) => downloadProgress(label, status);
 
+// Loads a model with `label`'s download progress reported.
+async function withProgress(label, load) {
+  reportProgress = progressReporter(label);
+  try {
+    return await load();
+  } finally {
+    reportProgress = null;
+  }
+}
+
 // --- Kokoro ---------------------------------------------------------------------------------------
 
 async function loadKokoro({ device }) {
   const gpu = await useWebGpu(device);
-  const tts = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX', {
+  const tts = await withProgress('Kokoro model', () => KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX', {
     // q8 is fastest on CPU; WebGPU needs fp32 for correct output.
     dtype: gpu ? 'fp32' : 'q8',
     device: gpu ? 'webgpu' : 'wasm',
-    progress_callback: progressReporter('Kokoro model'),
-  });
+  }));
   return async (text, { voice }) => {
     const audio = await tts.generate(text, { voice });
     return { samples: audio.audio, sampleRate: audio.sampling_rate };
@@ -50,14 +81,13 @@ const SUPERTONIC = 'onnx-community/Supertonic-TTS-2-ONNX';
 
 async function loadSupertonic({ device }) {
   const gpu = await useWebGpu(device);
-  const tts = await pipeline('text-to-speech', SUPERTONIC, {
+  const tts = await withProgress('Supertonic model', () => pipeline('text-to-speech', SUPERTONIC, {
     dtype: 'fp32',
     device: gpu ? 'webgpu' : 'wasm',
-    progress_callback: progressReporter('Supertonic model'),
-  });
+  }));
   return async (text, { voice, language }) => {
     const out = await tts(`<${language}>${text}</${language}>`, {
-      speaker_embeddings: `https://huggingface.co/${SUPERTONIC}/resolve/main/voices/${voice}.bin`,
+      speaker_embeddings: pinnedUrl(PINS, SUPERTONIC, `voices/${voice}.bin`),
       num_inference_steps: 5, // the model card's recommended quality/speed balance
       speed: 1, // playback speed is applied by the player
     });
@@ -67,7 +97,7 @@ async function loadSupertonic({ device }) {
 
 // --- Piper (rhasspy/piper voices: espeak phonemes → VITS model) ----------------------------------
 
-const PIPER_VOICES = 'https://huggingface.co/rhasspy/piper-voices/resolve/main';
+const PIPER_VOICES = 'rhasspy/piper-voices';
 
 // "en_US-lessac-medium" → "en/en_US/lessac/medium/en_US-lessac-medium"
 function piperPath(name) {
@@ -75,31 +105,6 @@ function piperPath(name) {
   const [lang, quality] = [parts[0], parts.at(-1)];
   const speaker = parts.slice(1, -1).join('-');
   return `${lang.split('_')[0]}/${lang}/${speaker}/${quality}/${name}`;
-}
-
-// Fetches a file once and keeps it in the browser's cache, reporting download progress.
-async function cachedFetch(url, onProgress, cacheName = 'narro-piper') {
-  const cache = await caches.open(cacheName);
-  const hit = await cache.match(url);
-  if (hit) return hit.arrayBuffer();
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`couldn't download ${url.split('/').pop()} (HTTP ${res.status})`);
-  const total = Number(res.headers.get('content-length')) || 0;
-  const reader = res.body.getReader();
-  const chunks = [];
-  let loaded = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    loaded += value.length;
-    onProgress?.({ status: 'progress', file: url, loaded, total: total || loaded });
-  }
-  const bytes = new Uint8Array(loaded);
-  let offset = 0;
-  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
-  await cache.put(url, new Response(bytes)).catch(() => {});
-  return bytes.buffer;
 }
 
 // Punctuation stays as-is: Piper's and Kitten's symbol tables include it and use it for pauses and intonation.
@@ -118,10 +123,9 @@ async function espeakPhonemes(text, espeakVoice) {
 }
 
 async function loadPiper({ voice }) {
-  const base = `${PIPER_VOICES}/${piperPath(voice)}`;
-  const report = progressReporter(`Piper voice ${voice}`);
-  const config = JSON.parse(new TextDecoder().decode(await cachedFetch(`${base}.onnx.json`)));
-  const model = await cachedFetch(`${base}.onnx`, report);
+  const path = piperPath(voice);
+  const config = JSON.parse(new TextDecoder().decode(await verifiedBytes(pinnedUrl(PINS, PIPER_VOICES, `${path}.onnx.json`))));
+  const model = await withProgress(`Piper voice ${voice}`, () => verifiedBytes(pinnedUrl(PINS, PIPER_VOICES, `${path}.onnx`)));
   status('Loading Piper voice…');
   const session = await ort.InferenceSession.create(model, { executionProviders: ['wasm'] });
   const ids = config.phoneme_id_map;
@@ -149,9 +153,8 @@ async function loadPiper({ voice }) {
 // --- Kitten TTS Nano (KittenML; espeak phonemes → StyleTTS 2-style model, see kitten.js) ----------
 
 async function loadKitten() {
-  const report = progressReporter('Kitten TTS model');
-  const voices = readNpz(await cachedFetch(`${KITTEN_MODEL}/voices.npz`, null, 'narro-kitten'));
-  const model = await cachedFetch(`${KITTEN_MODEL}/kitten_tts_nano_v0_8.onnx`, report, 'narro-kitten');
+  const voices = readNpz(await verifiedBytes(pinnedUrl(PINS, KITTEN_REPO, 'voices.npz')));
+  const model = await withProgress('Kitten TTS model', () => verifiedBytes(pinnedUrl(PINS, KITTEN_REPO, 'kitten_tts_nano_v0_8.onnx')));
   status('Loading Kitten TTS…');
   const session = await ort.InferenceSession.create(model, { executionProviders: ['wasm'] });
   return async (text, { voice }) => {
