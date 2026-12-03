@@ -32,7 +32,7 @@
       <ul>
         <li><strong>Remember</strong> (the default): encrypted, with a key the browser makes for Narro that can&rsquo;t be copied out of it. This keeps your keys from anything that can only read extension storage, but not from someone with full access to your Chrome profile.</li>
         <li><strong>Session</strong>: kept in memory only, and forgotten when the browser closes or Narro is updated or reloaded.</li>
-        <li><strong>Passphrase</strong>: encrypted with a key made from your passphrase, and locked until you enter it. The passphrase itself is never stored. While your keys are unlocked, the key made from it is kept in memory until you lock them or the browser closes. If you forget the passphrase, you&rsquo;ll need to enter your API keys again.</li>
+        <li><strong>Passphrase</strong>: encrypted with a key made from your passphrase, and locked until you enter it. The passphrase itself is never stored. While your keys are unlocked, the key made from it is kept in memory until you lock them, the browser closes, or Narro is updated or reloaded. If you forget the passphrase, you&rsquo;ll need to enter your API keys again.</li>
       </ul>
       <p>Versions before 1.6 kept API keys in Chrome&rsquo;s local extension storage without this encryption. Version 1.6 moves them into the key store the first time it runs.</p>
 
