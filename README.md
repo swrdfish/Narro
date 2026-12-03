@@ -200,11 +200,14 @@ voice added to the list needs an entry there too.
 ```
 
 The `cost` section holds what each cloud model costs for a minute of speech, shown under the model in
-the picker: the current price, then any later price with the date it starts. Check it against the
-providers' pricing pages when you update the model lists.
+the picker: the current price, then any later price with the date it starts. ElevenLabs bills the text
+rather than the audio, so its prices also give `per1kCharacters`, the rate it bills per 1,000
+characters. Its per-minute figure is ElevenLabs' own estimate, about 1,000 characters a minute, and
+the picker shows the rate and that pace under it. Check the section against the providers' pricing
+pages when you update the model lists.
 
 ```json
-{ "cost": { "openai": { "gpt-realtime-2.1-mini": { "prices": [{ "perMinute": 0.024 }] } } } }
+{ "cost": { "openai": { "gpt-realtime-2.1-mini": { "prices": [{ "perMinute": 0.024 }] } }, "elevenlabs": { "eleven_v4": { "prices": [{ "perMinute": 0.08, "per1kCharacters": 0.08 }], "estimated": true } } } }
 ```
 
 A model that will shut down has its date in `SHUTS_DOWN` in `src/settings.js`. From that day the

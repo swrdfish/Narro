@@ -121,8 +121,9 @@ select, .cs-button {
   border: solid var(--green); border-width: 0 0 2px 2px; transform: rotate(-45deg);
 }
 .cs-option[aria-disabled="true"] { opacity: .5; cursor: default; }
+/* Read in full: a detail keeps its own line breaks (a cost, then what it's based on) and wraps. */
 .cs-detail {
-  display: block; margin-top: 1px; overflow: hidden; text-overflow: ellipsis;
+  display: block; margin-top: 1px; white-space: pre-line; line-height: 1.35;
   font-size: 11.5px; font-weight: 400; color: var(--muted);
 }
 .cs-option[aria-selected="true"]::before { top: 17px; }
