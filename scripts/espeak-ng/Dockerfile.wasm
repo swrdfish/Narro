@@ -1,0 +1,10 @@
+# Compiles eSpeak NG to JavaScript with Emscripten 3.1.71: Echogarden's build of 2024-11-13 matches
+# this release's output, and not that of 3.1.68, 3.1.69 or 3.1.70 (3.1.72 came out after it).
+FROM emscripten/emsdk:3.1.71@sha256:9922c93314b63a1d9ceba2e76f03737f1f9cc4b7350341211e2d3555633ffdd5
+# The image is Ubuntu 22.04; these are the versions in its release archive.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+       autoconf=2.71-2 automake=1:1.16.5-1.3 libtool=2.4.6-15build2 pkg-config=0.29.2-1ubuntu3 \
+    && rm -rf /var/lib/apt/lists/*
+# emscripten/Makefile runs `python`.
+RUN ln -s "$(command -v python3)" /usr/local/bin/python

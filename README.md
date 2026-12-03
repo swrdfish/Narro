@@ -63,8 +63,9 @@ sends that sentence to a paid or unknown-cost backup.
 
 ### What the in-browser voices need
 
-Each model downloads once and then works offline. Memory is what Narro uses in total at its peak
-while reading, as Chrome's Task Manager shows it.
+Models work offline once Chrome has cached their files. If Chrome cannot write its cache, a voice
+can finish reading online and need another download later. This can happen on Windows with a long
+Chrome profile path. The memory figures below are peak measurements from Chrome's Task Manager.
 
 Narro unloads the model after five idle minutes. To change the delay, choose an in-browser voice
 in the full settings page and use **Unload the voice model**. The downloaded files stay cached,
@@ -264,8 +265,10 @@ After a rebuild, reload Narro at `chrome://extensions`, then reload the tab you'
 3. Push the commit and the tag: `git push --follow-tags`.
 
 The tag starts the Release workflow. It tests and packages the extension, then publishes the release
-with the zip, `SHA256SUMS.txt` and a provenance attestation, using the changelog section as the
-notes. It stops if the tag, `package.json` and `manifest.json` disagree, or the changelog has no
+with the extension ZIP and a separate `narro-espeak-source-<version>.tar.gz` containing the source
+and build scripts for the engine under `dist/espeak/`. The workflow rebuilds the engine and compares
+both shipped files byte for byte. Each archive has a checksum in `SHA256SUMS.txt` and a provenance
+attestation. Release notes come from the changelog. It stops if the tag, `package.json` and `manifest.json` disagree, or the changelog has no
 section for the version. To check a release without publishing one, run the workflow by hand from
 the Actions tab.
 

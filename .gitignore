@@ -3,6 +3,7 @@ dist/
 .DS_Store
 site-dist/
 narro-*.zip
+/narro-espeak-source-*.tar.gz
 store-assets/video/out/
 
 # Secrets and machine-specific settings: never commit these.
