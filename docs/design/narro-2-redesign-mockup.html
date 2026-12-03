@@ -430,7 +430,7 @@ table.keys td.act { text-align: right; white-space: nowrap; }
     <div class="why"><strong>The idea in one line</strong><p>The popup becomes a remote control for reading; everything you set once (engines, keys, fallbacks, spending, backups, how reading looks) moves to a full settings page.</p></div>
     <div class="why"><strong>Changed in this revision</strong><ul>
       <li>The position bar is split into the page's paragraphs and jumps to the start of one. Previous and next still step one sentence.</li>
-      <li>Automatic previews of paid voices are off until you turn them on. Previews from your own servers are marked cost unknown, and no single price per preview is promised for every cloud engine.</li>
+      <li>New: previews can play by themselves when you stop on a voice in the picker. That's on for free voices; for paid voices it's off until you turn it on. Previews from your own servers are marked cost unknown and also stay off, and no single price per preview is promised for every cloud engine.</li>
       <li>Fallbacks are settled as the main voice, then up to three, in order.</li>
     </ul></div>
   </div>
@@ -495,7 +495,7 @@ table.keys td.act { text-align: right; white-space: nowrap; }
           <div class="now" data-now>
             <div class="now-top">
               <button type="button" class="link now-text" style="text-decoration:none;text-align:left" data-toast="Goes to the tab that's reading">
-                <span class="now-status" data-now-status>Reading · paragraph 4 of 9</span>
+                <span class="now-status" data-now-status>Reading · sentence 14 of 41</span>
                 <span class="now-title">The Mill on the River</span>
               </button>
               <button type="button" class="round play" data-now-toggle aria-label="Pause reading"><svg class="i f"><use href="#pause"/></svg></button>
@@ -985,9 +985,9 @@ table.keys td.act { text-align: right; white-space: nowrap; }
   const nowStatus = $('[data-now-status]');
   let nowSentence = 13;
   const showNow = () => {
-    const k = nowBar.show(nowSentence);
+    nowBar.show(nowSentence); // the paragraph shows on the bar, and in its labels
     $('[data-seek-now]').textContent = clock(nowBar.timeAt(nowSentence));
-    nowStatus.textContent = `${nowStatus.classList.contains('paused') ? 'Paused' : 'Reading'} · paragraph ${k + 1} of ${NOW_PARAGRAPHS.length}`;
+    nowStatus.textContent = `${nowStatus.classList.contains('paused') ? 'Paused' : 'Reading'} · sentence ${nowSentence + 1} of 41`;
   };
   const nowBar = paragraphBar($('[data-now-pbar]'), NOW_PARAGRAPHS, Array(41).fill(6), (i) => { nowSentence = i; showNow(); });
   $('[data-seek-total]').textContent = clock(nowBar.total);
