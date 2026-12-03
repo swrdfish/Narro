@@ -13,6 +13,8 @@ explains the fork's changes in more depth.
 - Add Eleven v4 and Eleven v4 Turbo. The picker shows their rates of $0.08 and $0.04 per
   1,000 characters alongside estimates per minute based on 1,000 characters of narration.
   Prices and scheduled changes wrap in the picker. Existing Turbo v2.5 selections move to Flash v2.5.
+- The picker updates prices and removes retired models at local midnight or when settings reopen
+  after sleep. It keeps the dropdown open and preserves edits in progress.
 - Move provider and saved-server keys out of speech preferences. Keys can be remembered on this
   device, kept for one browser session, or encrypted with a passphrase.
 - The project website directs readers to the fork's release ZIP and explains unpacked installation.
