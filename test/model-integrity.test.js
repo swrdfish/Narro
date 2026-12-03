@@ -106,6 +106,36 @@ test('a verified cached copy is used without the network', async () => {
   assert.equal(net.calls.length, 0);
 });
 
+test('a matching legacy voice stays available offline when the new cache cannot open', async () => {
+  const name = 'kokoro-voices';
+  const caches = fakeCaches({ [name]: { [MAIN_URL]: good } });
+  const open = caches.open;
+  caches.open = async (key) => {
+    if (key === CACHE_NAME) throw new Error('storage unavailable');
+    return open(key);
+  };
+  const net = fakeNetwork({});
+  const fetch = createVerifiedFetch({ pins, caches, fetch: net.fetch });
+  assert.deepEqual(await bytesOf(await fetch(MAIN_URL)), good);
+  assert.deepEqual(caches.entry(name, MAIN_URL), good);
+  assert.deepEqual(net.calls, []);
+});
+
+test('an unreadable cache entry does not prevent a verified download when eviction also fails', async () => {
+  const caches = fakeCaches();
+  const open = caches.open;
+  caches.open = async (key) => ({
+    ...await open(key),
+    match: async () => ({ arrayBuffer: async () => { throw new Error('read failed'); } }),
+    delete: async () => { throw new Error('read-only'); },
+  });
+  const net = fakeNetwork({ [PINNED_URL]: good });
+  const fetch = createVerifiedFetch({ pins, caches, fetch: net.fetch });
+  assert.deepEqual(await bytesOf(await fetch(MAIN_URL)), good);
+  assert.deepEqual(net.calls, [PINNED_URL]);
+  assert.deepEqual(caches.entry(CACHE_NAME, PINNED_URL), good);
+});
+
 test('a cached copy that no longer matches is evicted and downloaded again, once', async () => {
   const net = fakeNetwork({ [PINNED_URL]: good });
   const caches = fakeCaches({ [CACHE_NAME]: { [PINNED_URL]: evil } });

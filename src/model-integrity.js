@@ -85,6 +85,20 @@ export function createVerifiedFetch({ pins, fetch, caches, isLocal = () => false
     return bytes;
   }
 
+  async function cachedBytes(cache, key, entry) {
+    // A cache can become unavailable between opening it and reading the response body.
+    const hit = await cache?.match(key).catch(() => null);
+    if (!hit) return null;
+    const buffer = await hit.arrayBuffer().catch(() => null);
+    if (buffer) {
+      const bytes = new Uint8Array(buffer);
+      if (await matches(bytes, entry)) return bytes;
+    }
+    // Failure to evict an unreadable file must still allow a verified replacement.
+    await cache.delete(key).catch(() => {});
+    return null;
+  }
+
   async function fromLegacy(cache, url, { repo, path, entry }) {
     const legacyUrl = `https://huggingface.co/${repo}/resolve/main/${path}`;
     for (const name of LEGACY_CACHES) {
@@ -96,18 +110,16 @@ export function createVerifiedFetch({ pins, fetch, caches, isLocal = () => false
         continue;
       }
       for (const key of [url, legacyUrl]) {
-        const hit = await legacy.match(key);
-        if (!hit) continue;
-        const bytes = new Uint8Array(await hit.arrayBuffer());
-        if (await matches(bytes, entry)) {
-          // Keep a valid offline copy if the new cache has insufficient space.
+        const bytes = await cachedBytes(legacy, key, entry);
+        if (!bytes) continue;
+        if (cache) {
+          // Keep the older offline copy until the new cache has taken it.
           try {
             await cache.put(url, new Response(bytes));
             await legacy.delete(key);
           } catch {}
-          return bytes;
         }
-        await legacy.delete(key);
+        return bytes;
       }
     }
     return null;
@@ -118,17 +130,10 @@ export function createVerifiedFetch({ pins, fetch, caches, isLocal = () => false
     try {
       cache = await caches.open(CACHE_NAME);
     } catch {}
-    if (cache) {
-      const hit = await cache.match(url);
-      if (hit) {
-        const bytes = new Uint8Array(await hit.arrayBuffer());
-        if (await matches(bytes, pin.entry)) return bytes;
-        await cache.delete(url); // changed since it was stored: evict, then download once more below
-      } else {
-        const adopted = await fromLegacy(cache, url, pin);
-        if (adopted) return adopted;
-      }
-    }
+    const cached = await cachedBytes(cache, url, pin.entry);
+    if (cached) return cached;
+    const adopted = await fromLegacy(cache, url, pin);
+    if (adopted) return adopted;
     const bytes = await download(url, pin.entry);
     await cache?.put(url, new Response(bytes)).catch(() => {});
     return bytes;
