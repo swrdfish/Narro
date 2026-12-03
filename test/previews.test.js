@@ -6,6 +6,7 @@ import { kitten2Languages } from '../src/kitten2.js';
 import { normaliseTarget, targetSettings, canReadWith, voiceAccess, sameVoice, voiceIdentity, voiceTarget } from '../src/voice-targets.js';
 import { withEngineKey } from '../src/secrets.js';
 import { DEFAULT_SETTINGS, KITTEN2_MODEL_IDS, SUPERTONIC_LANGUAGES } from '../src/settings.js';
+import { setServerCost } from '../src/local-profiles.js';
 
 const models = JSON.parse(readFileSync(new URL('../src/models.json', import.meta.url), 'utf8'));
 const settings = (overrides = {}) => ({ ...structuredClone(DEFAULT_SETTINGS), ...overrides });
@@ -56,8 +57,15 @@ test('Previews: a paid preview costs a fraction of a cent, estimated from the pe
   assert.equal(previewEstimate({ engine: 'localServer', localServer: { model: 'kokoro' } }, models.cost), null, 'a server: cost unknown');
   assert.equal(previewEstimate({ engine: 'kokoro', kokoro: { voice: 'af_heart' } }, models.cost), 0);
   // A server the reader marked free previews by itself like an in-browser voice; marked paid, as paid.
-  const marked = (cost) => ({ engine: 'localServer', activeLocalProfile: 'g', localServerProfiles: [{ id: 'g', baseUrl: 'http://x/v1', cost }], localServer: { baseUrl: 'http://x/v1' } });
+  const marked = (cost) => {
+    const profile = { id: 'g', baseUrl: 'http://x/v1' };
+    if (!setServerCost(profile, cost)) profile.cost = cost;
+    return { engine: 'localServer', activeLocalProfile: 'g', localServerProfiles: [profile], localServer: { baseUrl: 'http://x/v1' } };
+  };
   assert.deepEqual(['free', 'paid', 'other', undefined].map((cost) => previewTier(marked(cost))), ['free', 'paid', 'unknown', 'unknown']);
+  const elsewhere = marked('free');
+  elsewhere.localServer.baseUrl = 'http://y/v1';
+  assert.equal(previewTier(elsewhere), 'unknown', 'free was said of the saved server, and speech would go elsewhere');
 });
 
 test('Previews: ElevenLabs bills the text, so its preview costs the sentence’s characters; a sample costs nothing', () => {

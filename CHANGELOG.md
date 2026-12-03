@@ -6,13 +6,19 @@ explains the fork's changes in more depth.
 
 ## Unreleased
 
+- The player names the fallback voice that is reading, including when fallback notices are turned off.
 - **Usage & spend** in the settings counts the speech each voice made and how much you heard, by
   day and voice, with an estimated cost. Download the counts as CSV, or delete them. Previews a
   voice makes count too.
 - Set a monthly spending limit. When it's reached, Narro can warn you, stop paid voices, or switch
   to a free fallback voice. Paid previews, prefetching and paid backup voices are held to the limit
-  too, and a paid backup the limit would refuse is skipped rather than offered. If the limit can't
+  too, and a paid backup the limit would refuse is skipped rather than offered. Set to stop or
+  switch, the limit holds back saved servers you haven't marked Free as well. If the limit can't
   be checked, nothing is sent to a paid voice, and the player says so with a way to retry.
+- Set what a saved server costs: **Cost** in **Settings → Voices** is Unknown until you choose Free
+  or Paid. Free holds only for the address it was set for; a changed address, whether edited, restored
+  or synced, makes the server Unknown again. A server you add starts Unknown. The cost stays on this
+  computer: backups and Chrome sync never carry it, and can't mark a server free.
 - **Backups & sync**: download your preferences to a file and restore them, or keep them in step
   with Chrome sync. Saved servers go only when you choose. A restore leaves paid previews, asking
   before paid backups and your spending limit as they are unless you tick the box that lists those

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createBackup, backupText, backupFileName, parseBackup, restoreBackup, BackupError, MAX_BACKUP_BYTES } from '../src/backup.js';
 import { readPreferences, preferencePaths, PREFERENCES } from '../src/preferences.js';
-import { serverAddress, serverEndpoint } from '../src/local-profiles.js';
+import { serverAddress, serverEndpoint, serverCost, setServerCost } from '../src/local-profiles.js';
 import { DEFAULT_SETTINGS, ENGINE_ORIGINS, getSettings, updateSettings, saveSettingsChanges } from '../src/settings.js';
 import { createEngineAccess } from '../src/engine-choice.js';
 import { profileSecretId, STORE_KEY, SecretsLockedError } from '../src/secrets.js';
@@ -625,13 +625,29 @@ test('1.8: new backup voices that cost money are restored without a yes only whi
 
 test('1.8: whether a saved server costs money is never taken from outside; "free" goes with a server that moved', async () => {
   const marked = serverSettings();
-  marked.localServerProfiles = marked.localServerProfiles.map((p) => ({ ...p, cost: p.id === 'default' ? 'free' : 'paid' }));
+  marked.localServerProfiles = marked.localServerProfiles.map((p) => {
+    const copy = { ...p };
+    setServerCost(copy, p.id === 'default' ? 'free' : 'paid');
+    return copy;
+  });
   await env.reset(marked);
-  const profiles = env.settings().localServerProfiles.map((p) => ({ id: p.id, name: p.name, baseUrl: p.baseUrl, model: p.model, voice: p.voice, voices: p.voices, cost: 'free' }));
+  const freeAt = byId().default.costAt;
+  assert.equal(freeAt, serverEndpoint(byId().default.baseUrl));
+  // A file saying a server is free, even for its own address, says nothing: only the reader here does.
+  const profiles = env.settings().localServerProfiles.map((p) => ({ id: p.id, name: p.name, baseUrl: p.baseUrl, model: p.model, voice: p.voice, voices: p.voices, cost: 'free', costAt: serverEndpoint(p.baseUrl) }));
   await restoreServers(profiles);
-  assert.deepEqual(Object.values(byId()).map((p) => p.cost), ['free', 'paid'], 'kept, never taken from the file');
+  assert.deepEqual(Object.values(byId()).map((p) => [p.cost, p.costAt]), [['free', freeAt], ['paid', undefined]], 'kept, never taken from the file');
   await restoreServers([server('default', 'http://moved.example/v1'), server('gpu', 'http://moved.example:81/v1')]);
-  assert.deepEqual([byId().default.cost, byId().gpu.cost], [undefined, 'paid'], '"free" was said of the old address; "paid" stays');
+  assert.deepEqual([byId().default.cost, byId().default.costAt, byId().gpu.cost], [undefined, undefined, 'paid'], '"free" was said of the old address; "paid" stays');
+  // Nor can a file make a server of unknown cost free.
+  await restoreServers([{ ...server('default', 'http://moved.example/v1'), cost: 'free', costAt: 'http://moved.example/v1' }]);
+  assert.equal(serverCost(env.settings()), 'unknown');
+  assert.deepEqual([byId().default.cost, byId().default.costAt], [undefined, undefined]);
+  // And no backup carries what a server costs.
+  const here = env.settings();
+  assert.equal(setServerCost(here.localServerProfiles.find((p) => p.id === 'default'), 'free'), true);
+  assert.equal(serverCost(here), 'free');
+  assert.doesNotMatch(backupText(createBackup(here, { servers: true, now: NOW }).backup), /"cost"|costAt/);
 });
 
 test('1.8: a yes covers what the person was shown; anything else that would spend more by then waits', async () => {

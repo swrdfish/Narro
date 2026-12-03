@@ -35,7 +35,7 @@ function draw(panel, page) {
     <div class="group">
       <label class="field"><span>Go back to the first voice</span><select data-pref="goBack"></select></label>
       <label class="switch-row"><span>Tell me when a fallback is used<span class="sub">A short note on the player, which can be dismissed.</span></span><input type="checkbox" role="switch" data-pref="notify"></label>
-      <label class="switch-row"><span>Ask before falling back to a paid voice<span class="sub">So a free voice failing never starts spending. Nothing is sent to it until you agree.</span></span><input type="checkbox" role="switch" data-pref="askPaid"></label>
+      <label class="switch-row"><span>Ask before falling back to a paid voice<span class="sub">So a free voice failing never starts spending. Servers you haven't marked free are asked about too. Nothing is sent to it until you agree.</span></span><input type="checkbox" role="switch" data-pref="askPaid"></label>
     </div>`;
   const goBack = panel.querySelector('[data-pref="goBack"]');
   goBack.append(...GO_BACK.map(([value, text]) => Object.assign(doc.createElement('option'), { value, textContent: text })));

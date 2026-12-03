@@ -57,6 +57,13 @@ test('the spending limit: its own codes and cards, a free voice and Usage & spen
   const reached = recoveryFor('budget-reached', { engine: 'openai', name: 'OpenAI' });
   assert.equal(reached.title, "This month's spending limit is reached");
   assert.deepEqual(reached.actions.map((a) => a.action), ['free-voice', 'usage-settings']);
+  // A server of unknown cost is held back like a paid voice: the card says so, and how to mark it free.
+  const server = recoveryFor('budget-reached', { engine: 'localServer', name: 'your server', serverCost: 'unknown' });
+  assert.match(server.body, /^So your server makes no new speech until next month: Narro can't tell what it costs, so the limit holds it back like a paid voice\. If it runs free, mark it Free under Voices in Settings\./);
+  assert.deepEqual(server.actions.map((a) => [a.action, a.label]), [['settings', 'Set its cost in settings'], ['free-voice', 'Switch to Kokoro (free)'], ['usage-settings', 'Open Usage & spend']]);
+  assert.deepEqual(recoveryFor('budget-reached', { engine: 'localServer', name: 'your server' }).actions.map((a) => a.action), ['settings', 'free-voice', 'usage-settings'], 'not said: unknown');
+  const paidServer = recoveryFor('budget-reached', { engine: 'localServer', name: 'your server', serverCost: 'paid' });
+  assert.match(paidServer.body, /^So your server makes no new speech until next month, as set in Usage & spend\./, 'marked paid: no claim that its cost is unknown');
   const unchecked = recoveryFor('budget-unavailable', { engine: 'gemini', name: 'Gemini' });
   assert.equal(unchecked.title, "Narro couldn't check your spending limit");
   assert.match(unchecked.body, /nothing was sent to Gemini/);

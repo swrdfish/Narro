@@ -212,7 +212,7 @@ try {
   await press('fallback-skip');
   const toServer = await question('Desk is out of credit. Read on with Garage?');
   console.log('  question:', JSON.stringify(toServer));
-  assert.equal(toServer.body, `Garage may cost money: the text would go to 127.0.0.1:${new URL(garage.url).port}, and Narro doesn't know what it charges. Nothing is sent to it unless you choose it.`);
+  assert.equal(toServer.body, `Garage may cost money: the text would go to 127.0.0.1:${new URL(garage.url).port}, and Narro doesn't know what it charges. If it runs free, mark it Free in Settings. Nothing is sent to it unless you choose it.`);
   await sleep(1500);
   assert.equal(speech(garage).length, 0, 'the server got nothing before it was chosen');
   assert.deepEqual(paidSince(mark), [], 'ElevenLabs, declined, got nothing');

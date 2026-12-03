@@ -99,7 +99,7 @@ test('Picker: choosing a free voice previews it after a pause; a paid voice wait
   await wait(800);
   assert.deepEqual(calls.previews, [['Bella', 'auto']], 'no paid preview by itself');
   assert.match($('.vp-chosen').textContent, /paid: press Preview to hear it$/);
-  assert.equal($('.vp-hint span').textContent, 'Free voices preview when you stop on them. Paid voices and your servers (cost unknown) wait for you to press Preview.');
+  assert.equal($('.vp-hint span').textContent, 'Free voices preview when you stop on them. Paid voices and servers of unknown cost wait for you to press Preview.');
 });
 
 test('Picker: arrowing through voices quickly previews none of those passed', async () => {
@@ -178,12 +178,12 @@ test('Picker dialog: resolves the voice chosen with "Use this voice", or null', 
 });
 
 test('Picker: words for automatic previews and for previews that could not play', () => {
-  assert.equal(autoPreviewHint({ autoFree: true, autoPaid: true, autoUnknown: true }), 'Free voices, paid voices and your servers preview when you stop on them.');
-  assert.equal(autoPreviewHint({ autoFree: true, autoPaid: false, autoUnknown: true }), 'Free voices and your servers preview when you stop on them. Paid voices wait for you to press Preview.');
+  assert.equal(autoPreviewHint({ autoFree: true, autoPaid: true, autoUnknown: true }), 'Free voices, paid voices and servers of unknown cost preview when you stop on them.');
+  assert.equal(autoPreviewHint({ autoFree: true, autoPaid: false, autoUnknown: true }), 'Free voices and servers of unknown cost preview when you stop on them. Paid voices wait for you to press Preview.');
   assert.equal(previewProblem({ ok: true }), '');
   assert.equal(previewProblem({ code: 'locked' }), 'Your API keys are locked. Unlock them to hear this voice.');
   assert.equal(previewProblem({ code: 'cancelled' }), '');
-  assert.match(previewProblem({ code: 'budget-reached', error: 'Narro stopped: limit' }), /^This month's spending limit is reached, so paid voices make no new previews/);
+  assert.match(previewProblem({ code: 'budget-reached', error: 'Narro stopped: limit' }), /^This month's spending limit is reached, so paid voices, and servers not marked free, make no new previews/);
   assert.match(previewProblem({ code: 'budget-unavailable', error: 'x' }), /couldn't check your spending limit, so nothing was sent/);
   assert.equal(previewProblem({ error: 'Gemini 500: down' }), "Couldn't play the preview: Gemini 500: down");
 });

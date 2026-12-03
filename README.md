@@ -111,9 +111,15 @@ a small Piper voice needs about as much as Kokoro. Kokoro and Supertonic use Web
   too. Download the counts as CSV, or delete them.
 - **A monthly spending limit**, off until you set one. When it's reached, Narro can just warn you,
   stop paid voices, or switch to a free fallback voice. Reading, prefetching, paid backup voices and
-  previews made by a paid voice all count towards it and stop with it. If Narro can't check the
-  limit, it sends nothing to a paid voice. The figures are estimates from the prices in the
-  extension; they can read low, never high.
+  previews made by a paid voice all count towards it and stop with it. Set to stop or switch, it
+  also holds back saved servers you haven't marked Free, as Narro can't price them. If Narro can't
+  check the limit, it sends nothing to a paid voice. The figures are estimates from the prices in
+  the extension; they can read low, never high.
+- **What a saved server costs.** Narro can't tell whether a server runs free on your own computer or
+  is a paid service, so each saved server's **Cost** is yours to set in **Settings → Voices**:
+  Unknown (the default), Free or Paid. Free holds only for the address it was set for. Change the
+  address, here, in another tab, by a restore or through Chrome sync, and the server is Unknown
+  again. A server you add starts Unknown, even as a copy of a free one.
 - **Backups & sync**: download your preferences to a file and restore them on another computer, or
   keep them in step with Chrome sync, which is off until you turn it on. Saved servers go only when
   you choose. A restore never turns on paid previews, stops asking before a paid backup voice, or
@@ -210,7 +216,9 @@ to keep Narro loaded: it only works while developer mode is on.
   positions, or how your keys are protected. Saved server addresses go only when you choose, without
   user names, passwords or tokens. Sync also leaves out the voice in use, hardware choices, the
   spending limit, your backup voices and anything that agrees to spend money; each computer keeps
-  its own. The [data API](docs/data-api.md) lists every setting and where it may go.
+  its own. What a saved server costs stays on this computer too: it's never in a backup or in Chrome
+  sync, and neither can mark a server free. The [data API](docs/data-api.md) lists every setting and
+  where it may go.
 - **API keys file.** Only when you ask for one, encrypted with your passphrase (PBKDF2 and AES-GCM).
   A saved server's key is imported only for a server at the address it was entered for.
 - **Error reports.** **Copy details** copies the report shown in the player. It includes the extension and browser versions, platform, engine and error category. Custom voice names, page content, URLs, keys and the server's response stay out of the copied report.

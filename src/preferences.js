@@ -20,7 +20,7 @@
 // servers they move change in one hold.
 
 import { ENGINES, SUPERTONIC_LANGUAGES, KITTEN2_MODEL_IDS } from './settings.js';
-import { serverAddress } from './local-profiles.js';
+import { serverAddress, declaredCost } from './local-profiles.js';
 import { MODEL_IDLE_MAX_MINUTES } from './model-idle.js';
 import { GO_BACK, costTier, fallbackPrefs, normaliseFallbacks } from './fallback.js';
 import { normaliseTarget } from './voice-targets.js';
@@ -347,10 +347,12 @@ export function applyServers(settings, { profiles, active }, { replace = false }
   const fromOutside = (restored) => {
     const existing = saved.find((p) => p.id === restored.id);
     const keep = existing && typeof existing.baseUrl === 'string' && restored.baseUrl !== '' && serverAddress(existing.baseUrl) === restored.baseUrl;
-    // Whether the server costs money was said here, and never comes from outside: it stays while the
-    // address does, and "paid" stays whatever the address (the safe side); "free" goes with an address
-    // that changed, as it was said of another server.
-    const cost = existing?.cost === 'paid' || (keep && existing?.cost === 'free') ? { cost: existing.cost } : {};
+    // Whether the server costs money was said here, and never comes from outside (checkServer keeps no
+    // cost): "paid" stays whatever the address (the safe side); "free" stays only while the server is
+    // at the endpoint it was said for (local-profiles.js declaredCost), and goes with an address that
+    // changed, as it was said of another server.
+    const said = declaredCost(existing);
+    const cost = said === 'paid' ? { cost: 'paid' } : keep && said === 'free' ? { cost: 'free', costAt: existing.costAt } : {};
     return { ...restored, baseUrl: keep ? existing.baseUrl : restored.baseUrl, ...cost };
   };
   const merged = replace

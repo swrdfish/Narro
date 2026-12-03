@@ -55,7 +55,7 @@ const accessWords = (needs) => (needs.engine === 'localServer'
 // said as the person would turn it on: each waits for the box under the preview.
 const LOOSER_WORDS = {
   'previews.autoPaid': () => 'paid voices playing previews by themselves',
-  'previews.autoUnknown': () => 'local servers playing previews by themselves',
+  'previews.autoUnknown': () => 'servers of unknown cost playing previews by themselves',
   'fallbackPrefs.askPaid': () => 'backup voices that cost money reading without asking first',
   fallbacks: () => 'new backup voices that may cost money, reading without asking first',
   'budget.monthlyLimit': (value) => (value === 0 ? 'no monthly spending limit' : `a higher monthly spending limit ($${value.toFixed(2)})`),

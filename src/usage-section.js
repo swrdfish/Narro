@@ -108,7 +108,7 @@ export function mountUsage(panel, context, deps = {}) {
 
     x('div', { class: 'group ds-group', role: 'group', 'aria-labelledby': id('limit-title') },
       x('h3', { id: id('limit-title') }, 'Monthly spending limit'),
-      x('p', { class: 'note', id: id('limit-help') }, 'Off unless you set one. It counts this calendar month\'s estimated spend on cloud voices with a known price.'),
+      x('p', { class: 'note', id: id('limit-help') }, 'Off unless you set one. It counts this calendar month\'s estimated spend on cloud voices with a known price. Set to stop or switch, it also holds back your servers unless you\'ve marked them Free under Voices, as Narro can\'t price them.'),
       x('div', { class: 'ds-row' },
         field('Limit a month', x('span', { class: 'ds-money' }, keep('amount', x('input', {
           id: id('limit-amount'), type: 'number', inputmode: 'decimal', min: '0', max: String(MAX_LIMIT), step: '0.5', placeholder: 'No limit',
@@ -371,7 +371,7 @@ export function mountUsage(panel, context, deps = {}) {
     const noFreeFallback = fields.whenReached === 'fallback' && !hasFreeFallback(settings);
     el.actionNote.hidden = !noFreeFallback;
     el.actionNote.textContent = noFreeFallback
-      ? 'None of your fallback voices is free yet, so paid voices stop at the limit until you add a free one in Fallbacks.' : '';
+      ? 'None of your fallback voices is free yet, so paid voices stop at the limit until you add a free one in Fallbacks. A server counts as free once you mark it Free under Voices.' : '';
     const warn = String(fields.warnAt);
     if (![...el.warn.options].some((option) => option.value === warn)) {
       // A value from elsewhere (a restored backup) that isn't one of the choices: shown as it is.
@@ -396,8 +396,8 @@ export function mountUsage(panel, context, deps = {}) {
       under: `${shown} used this month (${percent}%).`,
       warning: `${shown} used this month (${percent}%): nearing the limit.`,
       reached: {
-        stop: `${shown} used this month: limit reached. Paid voices stop until next month.`,
-        fallback: `${shown} used this month: limit reached. Paid voices stop until next month; a free fallback voice reads instead.`,
+        stop: `${shown} used this month: limit reached. Paid voices, and servers not marked free, stop until next month.`,
+        fallback: `${shown} used this month: limit reached. Paid voices, and servers not marked free, stop until next month; a free fallback voice reads instead.`,
       }[status.whenReached] ?? `${shown} used this month: limit reached. Narro keeps reading.`,
     };
     el.limitText.textContent = `${words[status.level]}${status.complete ? '' : ' Voices with no known price aren\'t counted.'}`;
@@ -503,8 +503,8 @@ export function mountUsage(panel, context, deps = {}) {
     try {
       await setBudget('whenReached', el.action.value);
       announce({
-        stop: 'Paid voices will stop at the limit.',
-        fallback: 'At the limit, a free fallback voice will read instead of paid voices.',
+        stop: 'Paid voices, and servers not marked free, will stop at the limit.',
+        fallback: 'At the limit, a free fallback voice will read instead of paid voices and servers not marked free.',
       }[el.action.value] ?? 'Narro will only warn at the limit.');
       await refresh();
     } catch (error) {

@@ -134,7 +134,7 @@ function previewNote(engine, tier, settings, costs, today, download, sampleUrl) 
     return download ? `Free preview; the first one downloads ${download} MB` : 'Free preview';
   }
   const kept = 'kept once made, so hearing it again costs nothing';
-  if (tier === 'unknown') return `Preview made by your server, whose cost Narro can't know; ${kept}`;
+  if (tier === 'unknown') return `Preview made by your server, whose cost Narro can't know until you mark it in Settings; ${kept}`;
   const estimate = previewEstimate({ engine, [engine]: settings?.[engine] }, costs, today, { sampleUrl });
   if (estimate && engine === 'elevenlabs') return `Preview costs about ${money(estimate)}: ${PREVIEW_TEXT.length} characters of your ElevenLabs plan; ${kept}`;
   if (estimate) return `Preview costs about ${money(estimate)}; ${kept}`;

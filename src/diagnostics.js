@@ -113,7 +113,7 @@ const FREE_VOICE_NAMES = { kokoro: 'Kokoro', system: 'the system voice' };
  * it reads mid-sentence ("OpenAI", "your server"). A free voice is offered only when one is (freeVoiceFor) and the voice
  * is at fault.
  */
-export function recoveryFor(category, { engine, name = 'the voice' } = {}) {
+export function recoveryFor(category, { engine, name = 'the voice', serverCost } = {}) {
   const Name = name.charAt(0).toUpperCase() + name.slice(1); // at the start of a sentence
   const free = VOICE_TROUBLE.has(category) ? freeVoiceFor(engine) : null;
   const retry = { action: 'retry', label: 'Try again' };
@@ -137,7 +137,10 @@ export function recoveryFor(category, { engine, name = 'the voice' } = {}) {
     'no-text': ['info', 'Nothing to read here', '', []],
     kindle: ['error', "This Kindle page couldn't be read", '', [retry]],
     disconnected: ['info', 'Narro was updated', "This page's player stopped. Start reading again from Narro's toolbar button.", []],
-    'budget-reached': ['info', "This month's spending limit is reached", `So ${name} makes no new speech until next month, as set in Usage & spend. Switch to a free voice, add one to Fallbacks, or change the limit.`, [switchFree, usage]],
+    // A server (`serverCost`, local-profiles.js) is held back unless it was marked free.
+    'budget-reached': engine === 'localServer' && serverCost !== 'paid'
+      ? ['info', "This month's spending limit is reached", `So ${name} makes no new speech until next month: Narro can't tell what it costs, so the limit holds it back like a paid voice. If it runs free, mark it Free under Voices in Settings. Or switch to a free voice, or change the limit.`, [settings('Set its cost in settings'), switchFree, usage]]
+      : ['info', "This month's spending limit is reached", `So ${name} makes no new speech until next month, as set in Usage & spend. Switch to a free voice, add one to Fallbacks, or change the limit.`, [switchFree, usage]],
     'budget-unavailable': ['error', "Narro couldn't check your spending limit", `So nothing was sent to ${name}. Try again in a moment; if it keeps happening, switch to a free voice or check Usage & spend.`, [retry, switchFree, usage]],
     unknown: ['error', 'Something went wrong', 'Try again. If it keeps happening, copy the details below into a bug report.', [retry, switchFree, settings()]],
   }[ERROR_CATEGORIES.includes(category) ? category : 'unknown'];

@@ -220,7 +220,7 @@ test('the limit: set, shown against this month, changed and turned off, each a c
   assert.equal(env.settings().budget.warnAt, 0.5);
   await type('0.1');
   assert.equal(meter.dataset.level, 'reached');
-  assert.match($('[data-limit-text]').textContent, /limit reached\. Paid voices stop until next month\./);
+  assert.match($('[data-limit-text]').textContent, /limit reached\. Paid voices, and servers not marked free, stop until next month\./);
   await type('');
   assert.equal(env.settings().budget.monthlyLimit, 0);
   assert.equal(meter.hidden, true);

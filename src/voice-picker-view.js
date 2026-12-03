@@ -41,8 +41,9 @@ const listed = (words) => (words.length < 2 ? words.join('') : `${words.slice(0,
 /** What plays by itself, in a sentence, from the preview settings. */
 export function autoPreviewHint(prefs) {
   if (!prefs?.autoFree) return 'Voices preview only when you press Preview.';
-  const own = ['Free voices', prefs.autoPaid && 'paid voices', prefs.autoUnknown && 'your servers'].filter(Boolean);
-  const wait = [!prefs.autoPaid && 'paid voices', !prefs.autoUnknown && 'your servers (cost unknown)'].filter(Boolean);
+  // A server marked free or paid previews as one; the others are of unknown cost.
+  const own = ['Free voices', prefs.autoPaid && 'paid voices', prefs.autoUnknown && 'servers of unknown cost'].filter(Boolean);
+  const wait = [!prefs.autoPaid && 'paid voices', !prefs.autoUnknown && 'servers of unknown cost'].filter(Boolean);
   const rest = listed(wait);
   return `${listed(own)} preview when you stop on them.${rest ? ` ${rest[0].toUpperCase()}${rest.slice(1)} wait for you to press Preview.` : ''}`;
 }
@@ -58,7 +59,7 @@ export function previewProblem(result) {
     'no-access': 'Narro has no access to this voice yet.',
     'unknown-voice': 'That voice is no longer available.',
     // The spending limit (spending.js): a preview a paid voice makes is held to it like reading.
-    'budget-reached': "This month's spending limit is reached, so paid voices make no new previews. Ones you've heard before still play.",
+    'budget-reached': "This month's spending limit is reached, so paid voices, and servers not marked free, make no new previews. Ones you've heard before still play.",
     'budget-unavailable': "Narro couldn't check your spending limit, so nothing was sent. Try again in a moment.",
     cancelled: '',
   };

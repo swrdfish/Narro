@@ -8,6 +8,7 @@ import {
 import { recordUsage, loadUsage, emptyBucket, normaliseRecord, monthOf, CLOUD_ENGINES } from '../src/usage.js';
 import { inProcessLocks } from '../src/locks.js';
 import { DEFAULT_SETTINGS } from '../src/settings.js';
+import { setServerCost } from '../src/local-profiles.js';
 import { fakeArea } from './helpers/fake-storage.js';
 
 const PRICES = JSON.parse(readFileSync(new URL('../src/models.json', import.meta.url), 'utf8')).cost;
@@ -269,10 +270,11 @@ test('the limit can switch to a free fallback: paid voices are refused as for st
 });
 
 test('the spending limit holds paid and unknown-cost servers and permits a confirmed free server', async () => {
-  const server = (cost) => ({
-    engine: 'localServer', activeLocalProfile: 'g', localServer: { baseUrl: 'http://garage.lan:8880/v1' },
-    localServerProfiles: [{ id: 'g', baseUrl: 'http://garage.lan:8880/v1', ...(cost ? { cost } : {}) }],
-  });
+  const server = (cost) => {
+    const profile = { id: 'g', baseUrl: 'http://garage.lan:8880/v1' };
+    if (cost) setServerCost(profile, cost);
+    return { engine: 'localServer', activeLocalProfile: 'g', localServer: { baseUrl: profile.baseUrl }, localServerProfiles: [profile] };
+  };
   assert.equal(requiresBudgetCheck(server('paid')), true);
   assert.equal(requiresBudgetCheck(server('free')), false);
   assert.equal(requiresBudgetCheck(server()), true, 'unclassified server');

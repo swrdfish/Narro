@@ -688,3 +688,38 @@ test('servers edited on a page while a reconcile takes the synced list, then the
   assert.equal(await b.vault().get(profileSecretId('one')), 'key-b-one');
   assert.equal(retryAfter(b.local.data.get(SYNC_STATE_KEY)), null);
 });
+
+test('what a saved server costs is never synced, and a synced server can never be made free', async () => {
+  const sync = sharedSync();
+  const home = { id: 'gpu', name: 'GPU', baseUrl: 'http://10.0.0.5:8000/v1', model: 'kokoro', voice: 'af_sky', voices: '' };
+  const a = await computer({
+    localServer: { baseUrl: home.baseUrl, model: 'kokoro', voice: 'af_sky', voices: '' },
+    localServerProfiles: [{ ...home, cost: 'free', costAt: 'http://10.0.0.5:8000/v1' }],
+    activeLocalProfile: 'gpu',
+  });
+  await on(a, sync, { servers: true });
+  assert.doesNotMatch(JSON.stringify(sync.peek(SYNC_ITEM)), /"cost"|costAt/);
+  // Another Narro (or a hand-edited item) saying it's free, for its own address, says nothing.
+  const item = sync.peek(SYNC_ITEM);
+  item.servers.profiles[0] = { ...item.servers.profiles[0], cost: 'free', costAt: 'http://10.0.0.5:8000/v1' };
+  await sync.set({ [SYNC_ITEM]: item });
+  const b = await computer({
+    localServer: { baseUrl: 'http://192.168.1.20:8880/v1', model: 'kokoro', voice: 'af_heart', voices: '' },
+    localServerProfiles: [{ id: 'desk', name: 'Desk', baseUrl: 'http://192.168.1.20:8880/v1', model: 'kokoro', voice: 'af_heart', voices: '' }],
+    activeLocalProfile: 'desk',
+  });
+  await on(b, sync, { servers: true, prefer: 'synced' });
+  const gpu = b.settings().localServerProfiles.find((p) => p.id === 'gpu');
+  assert.deepEqual([gpu.cost, gpu.costAt], [undefined, undefined]);
+  // a's own mark stays with a, while its server stays where it was said; a move synced from elsewhere takes it.
+  assert.equal(a.settings().localServerProfiles[0].cost, 'free');
+  // b moves the server in use, as its settings page does (the saved server and settings.localServer).
+  await b.change((s) => {
+    s.localServerProfiles.find((p) => p.id === 'gpu').baseUrl = 'http://10.0.0.6:8000/v1';
+    s.localServer.baseUrl = 'http://10.0.0.6:8000/v1';
+  });
+  await step(b, sync);
+  await step(a, sync);
+  const moved = a.settings().localServerProfiles.find((p) => p.id === 'gpu');
+  assert.deepEqual([moved.baseUrl, moved.cost, moved.costAt], ['http://10.0.0.6:8000/v1', undefined, undefined]);
+});

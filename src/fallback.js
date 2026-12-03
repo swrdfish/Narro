@@ -143,14 +143,27 @@ const UNTIL = {
 
 /**
  * The player's note once a backup reads (settings.fallbackPrefs.notify): { title, body, actions }
- * for player.js showNotice. `main`: the main voice's name; `goBack` as in fallbackPrefs.
+ * for player.js showNotice. `main`: the main voice's name; `goBack` as in fallbackPrefs; `mainCost`:
+ * for a main voice that is a saved server, what it was said to cost (local-profiles.js serverCost).
  */
-export function fallbackCard({ from, to, main, reason, goBack }) {
+export function fallbackCard({ from, to, main, reason, goBack, mainCost }) {
   const why = WHY[reason]?.(from);
   const title = why ? `${capital(why)}, so Narro switched to ${to}` : `Narro switched to ${to}`;
   if (reason === 'budget') {
     // The limit holds the main voice back until next month (or a higher limit): the backup reads to
     // the end of this reading, never handing back at a paragraph only to be held back again.
+    if (mainCost !== undefined && mainCost !== 'paid') {
+      // A server not marked paid is held back only because Narro can't price it: say how to mark it.
+      return {
+        title,
+        body: `Reading carries on with ${to} to the end of this reading. ${main || 'Your server'} makes no new speech until next month: Narro can't tell what it costs, so the limit holds it back like a paid voice. If it runs free, mark it Free under Voices in Settings.`,
+        actions: [
+          { action: 'ok', label: 'OK' },
+          { action: 'settings', label: 'Set its cost in settings' },
+          { action: 'usage-settings', label: 'Open Usage & spend' },
+        ],
+      };
+    }
     return {
       title,
       body: `Reading carries on with ${to} to the end of this reading. ${main || 'Your voice'} makes no new speech until next month, unless you raise the limit.`,
@@ -180,7 +193,7 @@ export function fallbackQuestion({ from, to, reason, tier, receiver, price }) {
   const title = why ? `${capital(why)}. Read on with ${to}?` : `Read on with ${to}?`;
   const who = receiver || to;
   const cost = tier === 'unknown'
-    ? `${to} may cost money: the text would go to ${who}, and Narro doesn't know what it charges.`
+    ? `${to} may cost money: the text would go to ${who}, and Narro doesn't know what it charges. If it runs free, mark it Free in Settings.`
     : price
       ? `${to} costs money: the text would go to ${who}, at ${price}.`
       : `${to} costs money: the text would go to ${who}. Narro doesn't know its price.`;

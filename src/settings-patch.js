@@ -17,13 +17,20 @@
 // - choosing another server here chooses it there, if it still exists.
 // So settings.localServer always stays a copy of the saved server in use, and a server's fields never
 // land on another server (its API key, kept by its id in secrets.js, follows the id).
+// - what a server costs (local-profiles.js: `cost`, and `costAt` for "free") goes with it like its
+//   other fields, and once a patch is applied every saved server's cost is made coherent with its
+//   address: "free" said in one tab for an address another tab has changed since is Unknown.
 //
 // API keys are never part of a patch: a field named apiKey is neither compared nor written.
 //
 // Plain data in, plain data out: no storage here, so any settings page can use it.
 
+import { settleServerCost } from './local-profiles.js';
+
 const SERVER_FIELDS = ['baseUrl', 'model', 'voices', 'voice'];
 const PROFILE_FIELDS = ['name', ...SERVER_FIELDS];
+// Kept only when set: a server never said to cost anything has neither.
+const COST_FIELDS = ['cost', 'costAt'];
 const SERVERS = new Set(['localServer', 'localServerProfiles', 'activeLocalProfile']);
 const UNSAFE = new Set(['__proto__', 'constructor', 'prototype', 'apiKey']);
 
@@ -86,10 +93,11 @@ export function settingsPatch(base, current) {
   for (const server of servers) {
     const was = baseServers.get(server.id);
     if (!was) {
-      adds.push({ op: 'add-server', server: { id: server.id, ...Object.fromEntries(PROFILE_FIELDS.map((f) => [f, text(server[f])])) } });
+      const cost = Object.fromEntries(COST_FIELDS.filter((f) => text(server[f])).map((f) => [f, text(server[f])]));
+      adds.push({ op: 'add-server', server: { id: server.id, ...Object.fromEntries(PROFILE_FIELDS.map((f) => [f, text(server[f])])), ...cost } });
       continue;
     }
-    for (const field of PROFILE_FIELDS) {
+    for (const field of [...PROFILE_FIELDS, ...COST_FIELDS]) {
       if (text(server[field]) !== text(was[field])) edits.push({ op: 'edit-server', id: server.id, field, value: text(server[field]) });
     }
   }
@@ -146,6 +154,10 @@ export function applySettingsPatch(settings, patch) {
     if (!isObject(settings.localServer)) settings.localServer = {};
     for (const field of SERVER_FIELDS) settings.localServer[field] = text(server[field]);
   };
+  const setCost = (saved, field, value) => {
+    if (text(value)) saved[field] = text(value);
+    else delete saved[field];
+  };
   for (const op of Array.isArray(patch) ? patch : []) {
     switch (op?.op) {
       case 'set':
@@ -168,13 +180,16 @@ export function applySettingsPatch(settings, patch) {
           servers().push(saved);
         }
         for (const field of PROFILE_FIELDS) saved[field] = text(server[field]);
+        for (const field of COST_FIELDS) setCost(saved, field, server[field]);
         if (saved.id === settings.activeLocalProfile) inUse(saved);
         break;
       }
       case 'edit-server': {
         const saved = find(op.id);
-        if (!saved || !PROFILE_FIELDS.includes(op.field)) break; // deleted elsewhere: stays deleted
-        saved[op.field] = text(op.value);
+        if (!saved) break; // deleted elsewhere: stays deleted
+        if (COST_FIELDS.includes(op.field)) setCost(saved, op.field, op.value);
+        else if (!PROFILE_FIELDS.includes(op.field)) break;
+        else saved[op.field] = text(op.value);
         if (op.id === settings.activeLocalProfile && SERVER_FIELDS.includes(op.field)) inUse(saved);
         break;
       }
@@ -199,6 +214,8 @@ export function applySettingsPatch(settings, patch) {
       }
     }
   }
+  // A cost said for an address that has changed since, here or elsewhere, no longer holds.
+  for (const saved of profilesOf(settings)) settleServerCost(saved);
   return settings;
 }
 

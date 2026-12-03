@@ -11,6 +11,7 @@ import { ENGINES, KITTEN2_MODEL_IDS, KITTEN_MODEL_NAMES, KITTEN_VOICES, KOKORO_V
 import { levelsAt } from './levels.js';
 import { barSegments, layoutKey, paragraphIndexAt, readingFraction, segmentFills, segmentIndexOf, segmentKeyTarget, segmentLabel } from './paragraphs.js';
 import { recoveryFor } from './diagnostics.js';
+import { serverCost } from './local-profiles.js';
 import { anchoredResize, clampPosition, fromStored, isStored, nudge, presetOf, presetSpot, siteKey, storedPlacement, toStored } from './player-placement.js';
 
 const ENGINE_NAMES = {
@@ -24,6 +25,17 @@ const ENGINE_NAMES = {
 const OWN_WORDS = new Set(['no-text', 'kindle']);
 // Problems whose card already says it all: their message isn't shown again.
 const SAID_IN_FULL = new Set(['keys-locked', 'keys-unreadable', 'key-missing', 'disconnected']);
+
+/**
+ * The voice reading now, as the reader's state has it (content.js): a backup while one reads
+ * (`fallback`: its engine and speech options, never a key), else the saved main voice. Only the
+ * label follows it: the settings, and so the voice chooser and the next reading, keep the main voice.
+ */
+export function readingVoice(state) {
+  const backup = state?.fallback;
+  if (!state?.settings || !backup || typeof backup.engine !== 'string') return state?.settings;
+  return { ...state.settings, engine: backup.engine, [backup.engine]: backup.options && typeof backup.options === 'object' ? backup.options : {} };
+}
 
 export function voiceLabel(settings) {
   if (!settings) return '';
@@ -743,7 +755,7 @@ export function createPlayer(h) {
     const s = h.getState();
     if (s.fallback?.notice && s.status !== 'idle') return s.fallback.notice; // "Using backup: …"
     if (s.sourceInfo && s.status !== 'idle') return s.sourceInfo;
-    return voiceLabel(s.settings) || 'Ready';
+    return voiceLabel(readingVoice(s)) || 'Ready';
   }
 
   let infoTimer = null;
@@ -1045,7 +1057,7 @@ export function createPlayer(h) {
     showError({ category, message = '', detail = '' }) {
       const s = h.getState();
       const engine = s.settings?.engine;
-      const advice = recoveryFor(category, { engine, name: ENGINE_NAMES[engine] || 'the voice' });
+      const advice = recoveryFor(category, { engine, name: ENGINE_NAMES[engine] || 'the voice', serverCost: engine === 'localServer' ? serverCost(s.settings) : undefined });
       showCard({ category, message, detail, advice });
     },
     /**

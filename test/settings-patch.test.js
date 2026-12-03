@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { settingsPatch, applySettingsPatch, rebaseSettings } from '../src/settings-patch.js';
+import { serverCost, setServerCost } from '../src/local-profiles.js';
 
 // Settings as a page holds them: three saved servers, the second in use.
 function settings() {
@@ -247,4 +248,89 @@ test('backup voices are one list: a removal in one tab survives another tab savi
   assert.deepEqual(stored.fallbacks, [a, b, c]);
   stored = run((s) => { s.fallbacks = [a, b, c]; }, (s) => { s.fallbacks = [b]; });
   assert.deepEqual(stored.fallbacks, [b]);
+});
+
+// --- What a saved server costs travels with it between pages, and only for its address ---
+
+const freeAt = (s, id) => {
+  const server = s.localServerProfiles.find((p) => p.id === id);
+  setServerCost(server, 'free');
+  return server;
+};
+const costOf = (s, id) => {
+  const server = s.localServerProfiles.find((p) => p.id === id);
+  return [server.cost, server.costAt];
+};
+
+test('cost: marked on one page, it reaches the stored settings and the other page; Unknown stores nothing', () => {
+  const stored = settings();
+  const page = structuredClone(stored);
+  freeAt(page, 'gpu');
+  const other = structuredClone(stored);
+  applySettingsPatch(stored, settingsPatch(settings(), page));
+  assert.deepEqual(costOf(stored, 'gpu'), ['free', 'http://gpu.lan:8000/v1']);
+  assert.equal(serverCost(stored), 'free');
+  const shown = rebaseSettings(settings(), other, stored);
+  assert.equal(serverCost(shown), 'free', 'the other page takes it');
+  // Back to Unknown on the other page: nothing is left of it.
+  setServerCost(shown.localServerProfiles.find((p) => p.id === 'gpu'), 'unknown');
+  applySettingsPatch(stored, settingsPatch(structuredClone(stored), shown));
+  assert.deepEqual(costOf(stored, 'gpu'), [undefined, undefined]);
+  assert.equal(Object.hasOwn(stored.localServerProfiles[1], 'cost'), false);
+});
+
+test('cost: "free" marked on a page for an address another page has changed since is Unknown once saved', () => {
+  const base = settings();
+  const stored = structuredClone(base);
+  // Page B moves the GPU box and saves first.
+  const b = structuredClone(base);
+  b.localServer.baseUrl = 'http://gpu.lan:8001/v1';
+  applySettingsPatch(stored, settingsPatch(base, b));
+  // Page A, still showing the old address, marks it free and saves after.
+  const a = structuredClone(base);
+  freeAt(a, 'gpu');
+  applySettingsPatch(stored, settingsPatch(base, a));
+  assert.equal(stored.localServer.baseUrl, 'http://gpu.lan:8001/v1');
+  assert.deepEqual(costOf(stored, 'gpu'), [undefined, undefined], 'said of the old address: dropped');
+  assert.equal(serverCost(stored), 'unknown');
+  // And page A, moved onto what's stored, shows Unknown too.
+  assert.equal(serverCost(rebaseSettings(base, a, stored)), 'unknown');
+});
+
+test('cost: an address changed on a page after "free" was saved elsewhere takes the free mark with it', () => {
+  const base = settings();
+  freeAt(base, 'gpu');
+  const stored = structuredClone(base);
+  const a = structuredClone(base);
+  a.localServer.baseUrl = 'http://elsewhere.lan:8000/v1';
+  applySettingsPatch(stored, settingsPatch(base, a));
+  assert.deepEqual(costOf(stored, 'gpu'), [undefined, undefined]);
+  // Through an edit of settings.localServer alone too (a page that keeps the saved server as it was).
+  const flatOnly = structuredClone(base);
+  const store2 = structuredClone(base);
+  flatOnly.localServer.baseUrl = 'http://elsewhere.lan:8000/v1';
+  applySettingsPatch(store2, settingsPatch(base, flatOnly));
+  assert.deepEqual([store2.localServerProfiles[1].baseUrl, ...costOf(store2, 'gpu')], ['http://elsewhere.lan:8000/v1', undefined, undefined]);
+  // An edit that leaves the address alone keeps it.
+  const renamed = structuredClone(base);
+  renamed.localServerProfiles[1].name = 'GPU';
+  const store3 = structuredClone(base);
+  applySettingsPatch(store3, settingsPatch(base, renamed));
+  assert.deepEqual(costOf(store3, 'gpu'), ['free', 'http://gpu.lan:8000/v1']);
+});
+
+test('cost: a server added on a page arrives with what it was said to cost; paid stays paid when moved elsewhere', () => {
+  const base = settings();
+  const page = structuredClone(base);
+  page.localServerProfiles.push({ id: 'rented', name: 'Rented', baseUrl: 'https://tts.example/v1', model: 'm', voices: '', voice: 'v', cost: 'paid' });
+  const stored = structuredClone(base);
+  applySettingsPatch(stored, settingsPatch(base, page));
+  assert.deepEqual(costOf(stored, 'rented'), ['paid', undefined]);
+  const moved = structuredClone(stored);
+  moved.localServerProfiles.find((p) => p.id === 'rented').baseUrl = 'https://other.example/v1';
+  applySettingsPatch(stored, settingsPatch(structuredClone(stored), moved));
+  assert.deepEqual(costOf(stored, 'rented'), ['paid', undefined]);
+  // Junk in a patch is never kept as a cost.
+  applySettingsPatch(stored, [{ op: 'edit-server', id: 'desk', field: 'cost', value: 'free' }]);
+  assert.deepEqual(costOf(stored, 'desk'), [undefined, undefined], 'free without the endpoint it was said for');
 });

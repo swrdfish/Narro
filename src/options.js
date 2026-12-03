@@ -18,6 +18,7 @@ import { watchForNewDay } from './new-day.js';
 import { parseVoiceList } from './local-server.js';
 import {
   updateActiveProfile, switchProfile, addProfile, deleteProfile, renameProfile, profileLabel, activeProfile, syncProfiles, serverEndpoint,
+  declaredCost, setServerCost,
 } from './local-profiles.js';
 import { setUpKeyStorage } from './key-storage.js';
 import { keyVaultAdapter } from './key-vault-adapter.js';
@@ -811,6 +812,46 @@ function fillProfiles({ typingName = false } = {}) {
   select.value = settings.activeLocalProfile;
   if (!typingName) $('#local-profile-name').value = activeProfile(settings)?.name ?? '';
   $('#local-delete').disabled = profiles.length < 2;
+  fillServerCost();
+}
+
+// --- What a saved server costs (local-profiles.js): the reader's word, for the address it's at ---
+
+function setCostStatus(text, isError = false) {
+  $('#local-cost-status').textContent = text;
+  $('#local-cost-status').classList.toggle('error', isError);
+}
+
+// The Cost dropdown shows what the saved server in use was said to cost at its address now.
+function fillServerCost() {
+  const select = $('#local-cost');
+  const profile = activeProfile(settings);
+  const cost = declaredCost(profile);
+  if (select.value !== cost) select.value = cost;
+  select.disabled = !profile;
+}
+
+function chooseServerCost(cost) {
+  updateActiveProfile(settings);
+  const profile = activeProfile(settings);
+  if (!profile || !setServerCost(profile, cost)) {
+    setCostStatus('Enter the server\'s address, starting with http:// or https://, before marking it free.', true);
+    fillServerCost();
+    return;
+  }
+  setCostStatus('');
+  fillServerCost();
+  scheduleSave();
+}
+
+// Whether a "free" this page showed for the server in use is gone from the stored settings because
+// its address changed elsewhere (another tab, a restore, Chrome sync), even before this page's
+// choice was saved.
+function freeDropped(before, after) {
+  const was = activeProfile(before);
+  const now = activeProfile(after);
+  return !!was && !!now && was.id === now.id && declaredCost(was) === 'free' && declaredCost(now) !== 'free'
+    && serverEndpoint(was.baseUrl) !== serverEndpoint(now.baseUrl);
 }
 
 // After the server in use changes as a whole (switched, added, deleted, or changed elsewhere):
@@ -822,6 +863,7 @@ function showLocalServer() {
   fillVoices('localServer');
   fillProfiles();
   setTestStatus('');
+  setCostStatus('');
   $('#local-test-play').hidden = true;
   renderSavedKeys();
   if (settings.engine === 'localServer') lookUpLocalServer();
@@ -1061,6 +1103,7 @@ function followOtherChanges() {
     // Settings saved by a version of Narro without saved servers get theirs, as on opening.
     if (syncProfiles(next)) scheduleSave();
     dropMovedKeyEdits(shown, next);
+    const costDropped = freeDropped(shown, next);
     keepKeys(shown, next);
     settings = next;
     if (!drawn || canonical(withoutSecrets(shown)) === canonical(withoutSecrets(next))) return; // nothing new
@@ -1072,6 +1115,7 @@ function followOtherChanges() {
     } else {
       renderSavedKeys();
     }
+    if (costDropped) setCostStatus('This server\'s address changed elsewhere, so its cost is Unknown again. Choose Free again if it runs free at its new address.');
     $('#voice-dialog').dispatchEvent(new Event('refresh'));
     for (const id of mounted) document.getElementById(`section-${id}`)?.dispatchEvent(new Event('refresh'));
   });
@@ -1129,9 +1173,13 @@ function bindFields() {
       if (key === 'supertonic.language') fillVoices('supertonic');
       if (key === 'localServer.voices') fillVoices('localServer');
       if (key.startsWith('localServer.')) {
-        updateActiveProfile(settings);
+        const wasFree = declaredCost(activeProfile(settings)) === 'free';
+        updateActiveProfile(settings); // a free said for the old address goes with it
         fillProfiles();
         if (key === 'localServer.baseUrl') keyEditsFollow();
+        if (wasFree && declaredCost(activeProfile(settings)) !== 'free') {
+          setCostStatus('The address changed, so this server\'s cost is Unknown again. Choose Free again if it runs free at this address.');
+        }
       }
       if (/\.(model|device)$|^piper\.voice$/.test(key)) {
         renderLocalSpecs();
@@ -1206,6 +1254,7 @@ async function init() {
   $('#local-test').onclick = testLocalServer;
   $('#local-test-play').onclick = () => sampleUrl && new Audio(sampleUrl).play().catch(() => {});
   $('#local-profile').onchange = () => useProfile($('#local-profile').value);
+  $('#local-cost').onchange = () => chooseServerCost($('#local-cost').value);
   $('#local-add').onclick = addServer;
   $('#local-delete').onclick = deleteServer;
   $('#local-profile-name').addEventListener('input', () => {

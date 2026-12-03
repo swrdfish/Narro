@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { catalogFor, chosenKey, facetsOf, filterEntries, languageName, regionName, targetFor, targetKey } from '../src/voice-catalog.js';
 import { DEFAULT_SETTINGS, GEMINI_VOICES, KITTEN_VOICES } from '../src/settings.js';
 import { targetSettings } from '../src/voice-targets.js';
+import { setServerCost } from '../src/local-profiles.js';
 import { PREVIEW_TEXT } from '../src/previews.js';
 import { priceEntryInForce } from '../src/cost.js';
 import { kitten2Files, kitten2Voices } from '../src/kitten2.js';
@@ -79,14 +80,20 @@ test('Catalog: what reading costs and what a preview costs are told apart, truth
 });
 
 test('Catalog: a server is free or paid only when marked so; a voice with no rate has no price', () => {
-  const server = (id, cost) => ({ id, name: id, baseUrl: 'http://127.0.0.1:1/v1', model: 'kokoro', voices: 'af_heart', voice: 'af_heart', ...(cost ? { cost } : {}) });
-  const saved = settings({ engine: 'localServer', localServerProfiles: [server('plain'), server('home', 'free'), server('rented', 'paid')], activeLocalProfile: 'plain' });
+  const server = (id, cost) => {
+    const profile = { id, name: id, baseUrl: 'http://127.0.0.1:1/v1', model: 'kokoro', voices: 'af_heart', voice: 'af_heart' };
+    if (cost) setServerCost(profile, cost);
+    return profile;
+  };
+  const moved = { ...server('moved', 'free'), baseUrl: 'http://127.0.0.1:2/v1' };
+  const saved = settings({ engine: 'localServer', localServerProfiles: [server('plain'), server('home', 'free'), server('rented', 'paid'), moved], activeLocalProfile: 'plain' });
   const entries = catalogFor(saved, { engines: ['localServer'], models, today });
   const of = (id) => entries.find((e) => e.target.profile === id);
   assert.deepEqual([of('plain').cost, of('plain').tier, of('plain').costLabel], ['unknown', 'unknown', 'Cost unknown']);
   assert.match(of('plain').previewNote, /can't know/);
   assert.deepEqual([of('home').cost, of('home').tier, of('home').previewNote], ['free', 'free', 'Free preview, made by your server']);
   assert.deepEqual([of('rented').cost, of('rented').tier], ['paid', 'paid']);
+  assert.deepEqual([of('moved').cost, of('moved').tier], ['unknown', 'unknown'], 'free was said of its old address');
   assert.doesNotMatch(of('rented').previewNote, /\$/, 'no rate for a server: no price shown');
   // A provider Narro has no rate for (OpenRouter) is paid, with no price made up.
   const openrouter = catalogFor(settings(), { engines: ['openrouter'], models, today })[0];

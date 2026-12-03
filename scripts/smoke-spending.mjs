@@ -21,6 +21,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import puppeteer from 'puppeteer-core';
 import { startMockServer } from './mock-speech-server.mjs';
+import { setServerCost } from '../src/local-profiles.js';
 
 const executablePath = process.env.CHROME_FOR_TESTING;
 if (!executablePath) throw new Error('Set CHROME_FOR_TESTING to the Chrome for Testing executable.');
@@ -78,7 +79,12 @@ try {
 
   const settingsPage = await browser.newPage();
   await settingsPage.goto(`chrome-extension://${id}/manifest.json`);
-  const server = (sid, name, baseUrl, cost, voice = 'af_heart') => ({ id: sid, name, baseUrl, model: 'kokoro', voices: '', voice, cost });
+  // What each server costs, as the settings page's Cost says it: "free" for that server's endpoint.
+  const server = (sid, name, baseUrl, cost, voice = 'af_heart') => {
+    const profile = { id: sid, name, baseUrl, model: 'kokoro', voices: '', voice };
+    assert.ok(setServerCost(profile, cost), `cost ${cost}`);
+    return profile;
+  };
   const target = (profile) => ({ engine: 'localServer', profile, options: { model: 'kokoro', voice: 'af_heart' } });
   // Each step reads with another of the main server's voices, so no clip comes from the clip cache
   // (a clip played again is already paid for, and is never held back).

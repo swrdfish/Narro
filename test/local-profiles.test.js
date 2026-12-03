@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   syncProfiles, updateActiveProfile, switchProfile, addProfile, deleteProfile, renameProfile, profileLabel, activeProfile, serverFields, hostName,
+  serverCost, setServerCost, declaredCost, settleServerCost, SERVER_COSTS,
 } from '../src/local-profiles.js';
 import { getSettings } from '../src/settings.js';
 
@@ -114,4 +115,106 @@ test("a profile never holds an API key: it's kept by secrets.js under the profil
   assert.equal(switchProfile(settings, 'default'), true);
   assert.equal(settings.localServer.apiKey, 'k1', "switching leaves the page's copy of a key alone; the page loads the profile's key");
   assert.equal(syncProfiles(settings), false, 'a key in the server in use never makes the profiles differ');
+});
+
+// --- What a saved server costs (the settings page's Cost) ---
+
+const at = (baseUrl, cost, extra = {}) => {
+  const profile = { id: 'home', name: 'Home', baseUrl, model: 'kokoro', voices: '', voice: 'af_heart', ...extra };
+  setServerCost(profile, cost);
+  return profile;
+};
+const inUse = (profile, flat = {}) => ({
+  engine: 'localServer', localServerProfiles: [profile], activeLocalProfile: profile.id,
+  localServer: { ...serverFields(profile), ...flat },
+});
+
+test('cost: "free" is said for the endpoint the server is at, and counts only while reading goes there', () => {
+  const home = at('http://user:pw@192.168.1.20:8880/v1/?token=secret', 'free');
+  assert.deepEqual([home.cost, home.costAt], ['free', 'http://192.168.1.20:8880/v1'], 'the endpoint, without user name, password or token');
+  assert.equal(serverCost(inUse(home)), 'free');
+  assert.equal(serverCost(inUse(home, { baseUrl: 'http://192.168.1.20:8880/v1' })), 'free', 'the same endpoint written another way');
+  assert.equal(serverCost(inUse(home, { baseUrl: 'http://192.168.1.20:8881/v1' })), 'unknown', 'speech would go elsewhere: the saved server and the server in use disagree');
+  assert.equal(serverCost(inUse({ ...home, baseUrl: 'http://192.168.1.20:8881/v1' })), 'unknown', 'the saved server moved since');
+  assert.equal(serverCost(inUse({ ...home, costAt: undefined })), 'unknown', 'free without its endpoint');
+  assert.equal(serverCost(inUse({ ...home, cost: 'cheap' })), 'unknown');
+  assert.equal(serverCost({ ...inUse(home), activeLocalProfile: 'gone' }), 'unknown', 'no saved server in use: nothing said');
+  assert.equal(serverCost({ engine: 'localServer', localServer: { baseUrl: home.baseUrl, cost: 'free' } }), 'unknown', 'never on the server in use alone');
+});
+
+test('cost: "paid" counts wherever it is said, whatever the address; Unknown is the default', () => {
+  assert.equal(serverCost(inUse(at('http://rented.example/v1', 'paid'))), 'paid');
+  assert.equal(serverCost(inUse(at('http://rented.example/v1', 'paid'), { baseUrl: 'http://elsewhere/v1' })), 'paid');
+  assert.equal(serverCost(inUse(at('http://home/v1', 'free'), { cost: 'paid' })), 'paid', 'paid on either side wins');
+  assert.equal(serverCost(inUse(at('http://home/v1', 'unknown'))), 'unknown');
+  assert.equal(serverCost(settingsWith(kokoro)), 'unknown', 'settings from before saved servers');
+});
+
+test('cost: serverCost never throws, whatever the settings hold', () => {
+  for (const settings of [undefined, null, 7, 'x', {}, { localServerProfiles: 'x' }, { localServerProfiles: [null, 3, { id: 5 }], activeLocalProfile: 5 },
+    { localServer: null, localServerProfiles: [{ id: 'a', cost: 'free', costAt: null, baseUrl: null }], activeLocalProfile: 'a' }]) {
+    assert.equal(serverCost(settings), 'unknown');
+  }
+});
+
+test('cost: setServerCost says only unknown, free or paid, and free only for a server with an http(s) address', () => {
+  const profile = at('http://home/v1', 'paid');
+  assert.equal(setServerCost(profile, 'cheap'), false);
+  assert.equal(profile.cost, 'paid', 'unchanged');
+  assert.equal(setServerCost(profile, 'unknown'), true);
+  assert.deepEqual([Object.hasOwn(profile, 'cost'), Object.hasOwn(profile, 'costAt')], [false, false], 'Unknown is nothing stored');
+  const noAddress = { id: 'x', baseUrl: 'ftp://home/v1' };
+  assert.equal(setServerCost(noAddress, 'free'), false);
+  assert.equal(declaredCost(noAddress), 'unknown');
+  assert.deepEqual(SERVER_COSTS, ['unknown', 'free', 'paid']);
+});
+
+test('cost: edits, switches, additions and deletes keep each server\'s cost with its own address', () => {
+  const home = at('http://home.lan:8880/v1', 'free');
+  const rented = { ...at('http://rented.example/v1', 'paid'), id: 'rented', name: 'Rented' };
+  const settings = inUse(home);
+  settings.localServerProfiles.push(rented);
+  // Another model on the same server: still free.
+  settings.localServer.model = 'kokoro-v2';
+  updateActiveProfile(settings);
+  assert.equal(serverCost(settings), 'free');
+  // Switching shows each server's own cost, and back again.
+  switchProfile(settings, 'rented');
+  assert.equal(serverCost(settings), 'paid');
+  switchProfile(settings, 'home');
+  assert.equal(serverCost(settings), 'free');
+  // Another address: free was said of the old one.
+  settings.localServer.baseUrl = 'http://home.lan:8881/v1';
+  updateActiveProfile(settings);
+  assert.deepEqual([activeProfile(settings).cost, activeProfile(settings).costAt, serverCost(settings)], [undefined, undefined, 'unknown']);
+  // Back to the old address: still Unknown until said again.
+  settings.localServer.baseUrl = 'http://home.lan:8880/v1';
+  updateActiveProfile(settings);
+  assert.equal(serverCost(settings), 'unknown');
+  // A paid server keeps "paid" when its address changes (the safe side).
+  switchProfile(settings, 'rented');
+  settings.localServer.baseUrl = 'http://rented.example/v2';
+  updateActiveProfile(settings);
+  assert.equal(serverCost(settings), 'paid');
+  // A server added, a copy of the one in use, starts Unknown.
+  switchProfile(settings, 'home');
+  setServerCost(activeProfile(settings), 'free');
+  const copy = addProfile(settings, 'copy');
+  assert.deepEqual([copy.cost, copy.costAt, serverCost(settings)], [undefined, undefined, 'unknown']);
+  // Deleting the server in use: the next one's own cost.
+  deleteProfile(settings, 'copy');
+  assert.equal(serverCost(settings), 'free', 'home again, as said');
+  deleteProfile(settings, 'home');
+  assert.equal(serverCost(settings), 'paid');
+});
+
+test('cost: opening the settings page settles a free said for another address, as an older Narro may have moved the server', () => {
+  const home = at('http://home.lan:8880/v1', 'free');
+  const settings = inUse(home, { baseUrl: 'http://moved.lan:8880/v1' });
+  assert.equal(serverCost(settings), 'unknown', 'conservative before anything is settled');
+  assert.equal(syncProfiles(settings), true);
+  assert.deepEqual([activeProfile(settings).baseUrl, activeProfile(settings).cost], ['http://moved.lan:8880/v1', undefined]);
+  const fine = inUse(at('http://home.lan:8880/v1', 'free'));
+  assert.equal(syncProfiles(fine), false, 'a free still at its address is left alone');
+  assert.equal(settleServerCost(fine.localServerProfiles[0]), false);
 });

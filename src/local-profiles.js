@@ -2,6 +2,13 @@
 // voice; its API key is kept by secrets.js under profileSecretId(profile.id). settings.localServer stays the server in use, so reading needs nothing else; the
 // profiles sit beside it in settings.localServerProfiles, with settings.activeLocalProfile naming
 // the one in use. Only the settings page changes them.
+//
+// What a saved server costs is the reader's word, said on this computer (the settings page's Cost):
+// `cost: 'paid'`, or `cost: 'free'` with `costAt`, the endpoint (serverEndpoint) it was said for.
+// Neither is ever in a backup or Chrome sync. "Free" holds only while the server is at that endpoint
+// and reading goes there: an address changed anywhere (here, another tab, a restore, sync, an older
+// Narro) makes it Unknown again. "Paid" stays whatever the address, as the safe side. A server added
+// here, a copy included, starts Unknown.
 
 const text = (value) => (typeof value === 'string' ? value : '');
 
@@ -69,14 +76,59 @@ export function hostName(baseUrl) {
   }
 }
 
+export const SERVER_COSTS = ['unknown', 'free', 'paid'];
+
+/** What one saved server was said to cost, at its own address: 'free', 'paid' or 'unknown'. */
+export function declaredCost(profile) {
+  if (!profile || typeof profile !== 'object') return 'unknown';
+  if (profile.cost === 'paid') return 'paid';
+  const at = serverEndpoint(profile.baseUrl);
+  return profile.cost === 'free' && at !== null && profile.costAt === at ? 'free' : 'unknown';
+}
+
 /**
- * What reading with the server in use costs, as the reader marked it on the saved server (or on
- * settings.localServer): 'free' or 'paid', else 'unknown'. Narro can't tell on its own: a server may
- * run on this computer or be a paid service behind an OpenAI-compatible address.
+ * Says what saved server `profile` costs ('unknown', 'free' or 'paid'), changing it: "free" is said
+ * for the endpoint it is at now. Returns false, changing nothing, for anything else, or "free" for a
+ * server without an http:// or https:// address. Tests and fixtures declare a server's cost with it too.
+ */
+export function setServerCost(profile, cost) {
+  if (!profile || typeof profile !== 'object' || !SERVER_COSTS.includes(cost)) return false;
+  const at = serverEndpoint(profile.baseUrl);
+  if (cost === 'free' && at === null) return false;
+  delete profile.cost;
+  delete profile.costAt;
+  if (cost === 'paid') profile.cost = 'paid';
+  if (cost === 'free') Object.assign(profile, { cost: 'free', costAt: at });
+  return true;
+}
+
+/**
+ * A saved server's cost made coherent with its address, changing it: a "free" said for another
+ * endpoint (or anything not understood) goes, so the server is Unknown again; "paid" stays. Returns
+ * whether anything changed.
+ */
+export function settleServerCost(profile) {
+  if (!profile || typeof profile !== 'object' || (!Object.hasOwn(profile, 'cost') && !Object.hasOwn(profile, 'costAt'))) return false;
+  const before = [profile.cost, profile.costAt];
+  setServerCost(profile, declaredCost(profile));
+  return before[0] !== profile.cost || before[1] !== profile.costAt;
+}
+
+/**
+ * What reading with the server in `settings` costs: 'free', 'paid' or 'unknown'. Narro can't tell on
+ * its own: a server may run on this computer or be a paid service behind an OpenAI-compatible
+ * address. Speech goes to settings.localServer, so "free" counts only when the saved server in use
+ * (settings.activeLocalProfile) was said free for that very endpoint and is still there; settings
+ * where the two disagree, or with no such saved server, are 'unknown'. "Paid" on either is 'paid'.
+ * Never throws, whatever the settings hold.
  */
 export function serverCost(settings) {
-  const marked = activeProfile(settings || {})?.cost ?? settings?.localServer?.cost;
-  return marked === 'free' || marked === 'paid' ? marked : 'unknown';
+  const flat = settings?.localServer && typeof settings.localServer === 'object' ? settings.localServer : {};
+  const profiles = Array.isArray(settings?.localServerProfiles) ? settings.localServerProfiles : [];
+  const profile = profiles.find((p) => p && typeof p === 'object' && typeof p.id === 'string' && p.id !== '' && p.id === settings?.activeLocalProfile);
+  if (flat.cost === 'paid' || declaredCost(profile) === 'paid') return 'paid';
+  const to = serverEndpoint(flat.baseUrl);
+  return declaredCost(profile) === 'free' && to !== null && to === profile.costAt ? 'free' : 'unknown';
 }
 
 /** What a profile is called in the list: its name, or its server's address while it has none. */
@@ -113,13 +165,17 @@ export function syncProfiles(settings) {
     setServerFields(active, settings.localServer);
     changed = true;
   }
+  for (const profile of profiles) if (settleServerCost(profile)) changed = true;
   return changed;
 }
 
-/** After the server in use is edited: the active profile follows it. */
+/** After the server in use is edited: the active profile follows it, and its cost with its address. */
 export function updateActiveProfile(settings) {
   const active = activeProfile(settings);
-  if (active && settings.localServer) setServerFields(active, settings.localServer);
+  if (active && settings.localServer) {
+    setServerFields(active, settings.localServer);
+    settleServerCost(active);
+  }
 }
 
 /**

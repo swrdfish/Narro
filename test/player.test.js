@@ -480,3 +480,114 @@ test('with a problem shown, the line opens its card instead', async () => {
     context.dom.window.close();
   }
 });
+
+// The service worker's side once a backup reads (background.js backupShown): each 'speak' reply names it.
+function backupAnswers(context, backup) {
+  const send = context.window.chrome.runtime.sendMessage;
+  context.window.chrome.runtime.sendMessage = async (message) => {
+    const answer = await send(message);
+    return message.type === 'speak' ? { ...answer, backup } : answer;
+  };
+}
+
+test('a backup reading with its notice turned off: the voice line names the backup, and the main voice stays the one saved', async () => {
+  const main = { engine: 'openai', openai: { model: 'gpt-realtime-2.1-mini', voice: 'marin' }, fallbackPrefs: { goBack: 'page', notify: false, askPaid: true } };
+  const context = fixture({ stored: { settings: main } });
+  try {
+    await reading(context);
+    const info = context.root().querySelector('.info');
+    await wait(200);
+    assert.equal(info.querySelector('.text').textContent, 'OpenAI · marin');
+    const seq = context.messages.filter((m) => m.type === 'speak').at(-1).seq;
+    // The main voice failed; a free backup reads on (background.js), and the reader asked not to be told.
+    const backup = { voice: { engine: 'kokoro', options: { voice: 'af_sky', device: 'auto' } }, from: 'OpenAI', to: 'Kokoro', main: 'OpenAI', reason: 'credit', notice: 'Using backup: Kokoro (OpenAI is out of credit)' };
+    backupAnswers(context, { ...backup, sticky: false });
+    context.message({ type: 'tts-event', event: 'fallback', seq, ...backup });
+    await wait(50);
+    context.message({ type: 'tts-event', event: 'started', seq: context.messages.filter((m) => m.type === 'speak').at(-1).seq });
+    await wait(200);
+    assert.equal(info.querySelector('.text').textContent, 'Kokoro · Sky', 'the voice reading now, not the main voice');
+    assert.equal(info.getAttribute('aria-label'), 'Kokoro · Sky. Change voice', 'its accessible name too');
+    assert.equal(context.root().querySelector('.card').hidden, true, 'no notice: as the reader chose');
+    assert.deepEqual(context.store.settings, main, 'the main voice stays saved for the next reading');
+    const before = context.messages.length;
+    context.click(info);
+    assert.deepEqual(JSON.parse(JSON.stringify(context.messages.slice(before))), [{ type: 'open-voice-picker' }], 'choosing a voice still starts from the main voice (the settings page opens it)');
+    // Stopped: the next reading starts with the main voice, and the line says so.
+    context.message({ type: 'control', action: 'stop' });
+    await wait(200);
+    assert.equal(info.querySelector('.text').textContent, 'OpenAI · marin');
+  } finally {
+    context.message({ type: 'control', action: 'stop' });
+    context.dom.window.close();
+  }
+});
+
+test('a backup reading with its notice on still shows the notice, then the line says a backup reads', async () => {
+  const main = { engine: 'openai', openai: { model: 'gpt-realtime-2.1-mini', voice: 'marin' } };
+  const context = fixture({ stored: { settings: main } });
+  try {
+    await reading(context);
+    const seq = context.messages.filter((m) => m.type === 'speak').at(-1).seq;
+    const backup = { voice: { engine: 'kokoro', options: { voice: 'af_sky' } }, from: 'OpenAI', to: 'Kokoro', main: 'OpenAI', reason: 'credit', notice: 'Using backup: Kokoro (OpenAI is out of credit)' };
+    backupAnswers(context, { ...backup, sticky: false });
+    context.message({ type: 'tts-event', event: 'fallback', seq, ...backup });
+    await wait(50);
+    context.message({ type: 'tts-event', event: 'started', seq: context.messages.filter((m) => m.type === 'speak').at(-1).seq });
+    await wait(200);
+    // The note says so first; once put away, the line carries it on while the backup reads.
+    const card = context.root().querySelector('.card');
+    assert.equal(card.hidden, false, 'the notice shows: as the reader chose');
+    assert.equal(context.root().querySelector('.info .text').textContent, 'OpenAI is out of credit, so Narro switched to Kokoro');
+    context.click(card.querySelector('button[data-action="ok"]'));
+    await wait(200);
+    assert.equal(context.root().querySelector('.info .text').textContent, 'Using backup: Kokoro (OpenAI is out of credit)');
+  } finally {
+    context.message({ type: 'control', action: 'stop' });
+    context.dom.window.close();
+  }
+});
+
+test('a backup on another saved server: the voice line names its voice, never the server in use', async () => {
+  const { readingVoice, voiceLabel } = await import('../src/player.js');
+  const settings = {
+    engine: 'localServer',
+    localServer: { baseUrl: 'http://desk.test:8880/v1', model: 'kokoro', voices: '', voice: 'af_heart' },
+    localServerProfiles: [
+      { id: 'desk', name: 'Desk', baseUrl: 'http://desk.test:8880/v1', model: 'kokoro', voices: '', voice: 'af_heart' },
+      { id: 'studio', name: 'Studio', baseUrl: 'http://studio.test:8880/v1', model: 'kokoro', voices: '', voice: 'af_sky' },
+    ],
+    activeLocalProfile: 'desk',
+  };
+  assert.equal(voiceLabel(readingVoice({ settings })), 'Local server · af_heart');
+  const backup = { engine: 'localServer', options: { model: 'kokoro', voice: 'af_sky' } };
+  assert.equal(voiceLabel(readingVoice({ settings, fallback: backup })), 'Local server · af_sky');
+  assert.equal(settings.localServer.voice, 'af_heart', 'the saved settings are left as they are');
+});
+
+test('at the limit, a main voice that is a server not marked free: the card says how to mark it free', async () => {
+  const main = {
+    engine: 'localServer',
+    localServer: { baseUrl: 'http://desk.test:8880/v1', model: 'kokoro', voices: '', voice: 'af_heart' },
+    localServerProfiles: [{ id: 'desk', name: 'Desk', baseUrl: 'http://desk.test:8880/v1', model: 'kokoro', voices: '', voice: 'af_heart' }],
+    activeLocalProfile: 'desk',
+  };
+  const context = fixture({ stored: { settings: main } });
+  try {
+    await reading(context);
+    const seq = context.messages.filter((m) => m.type === 'speak').at(-1).seq;
+    const backup = { voice: { engine: 'kokoro', options: { voice: 'af_sky' } }, from: 'Desk', to: 'Kokoro', main: 'Desk', reason: 'budget', notice: "Using backup: Kokoro (this month's spending limit is reached)" };
+    backupAnswers(context, { ...backup, sticky: false });
+    context.message({ type: 'tts-event', event: 'fallback', seq, ...backup });
+    await wait(200);
+    const card = context.root().querySelector('.card');
+    assert.equal(card.hidden, false);
+    assert.match(card.textContent, /Narro can't tell what it costs, so the limit holds it back like a paid voice\. If it runs free, mark it Free under Voices in Settings\./);
+    const before = context.messages.length;
+    context.click(card.querySelector('button[data-action="settings"]'));
+    assert.deepEqual(JSON.parse(JSON.stringify(context.messages.slice(before))), [{ type: 'open-options' }], 'the settings page, where its Cost is');
+  } finally {
+    context.message({ type: 'control', action: 'stop' });
+    context.dom.window.close();
+  }
+});

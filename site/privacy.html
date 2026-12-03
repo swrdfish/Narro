@@ -25,7 +25,7 @@
       <p class="section-lede">Effective December 3, 2026. Narro is an open-source Chrome extension that reads the current webpage aloud. This policy covers the version published at <a href="https://github.com/jayjay181818/Narro">github.com/jayjay181818/Narro</a>, a fork of <a href="https://github.com/swrdfish/Narro">Narro by swrdfish</a>.</p>
 
       <h2>What Narro handles</h2>
-      <p>Narro reads the text on the page you choose to read, along with the page title and URL needed to operate the player and remember your place. It stores your voice settings and up to 200 reading positions in Chrome&rsquo;s local extension storage on your computer.</p>
+      <p>Narro reads the text on the page you choose to read, along with the page title and URL needed to operate the player and remember your place. It stores your voice settings, up to 200 reading positions and counts of the speech it makes (see <a href="#usage">Usage counts</a>) in Chrome&rsquo;s local extension storage on your computer.</p>
       <p>If you move the floating player, Narro also saves its position for that host name on your computer, for up to 100 sites. Choosing <strong>Copy details</strong> after a reading error copies the displayed diagnostic report to your clipboard. The report can include browser and extension versions, platform, a listed voice or model, and the type of error. It excludes page content, addresses, API keys, custom voice names and server responses.</p>
 
       <h2>API keys</h2>
@@ -49,11 +49,23 @@
       <p><strong>Backup voices</strong>, if you choose some, read on from the same sentence when your main voice fails partway through a reading, and the text from there goes to the backup&rsquo;s provider instead. Before a backup that costs money, or may, reads, Narro asks you, unless you turned that question off; until you agree, it sends that voice nothing, not even your key.</p>
       <p><strong>Gemini&rsquo;s extended voice library.</strong> With a Gemini key, Narro asks Google for its list of voices with that key. The request carries none of the text you read. Google&rsquo;s own list is kept on your computer and loaded again after a day. Voices made with your account are kept only until the browser closes, shown only while the same key is in use, and matched to it by a one-way digest of the key, never the key itself.</p>
 
+      <h2 id="usage">Usage counts</h2>
+      <p>Narro counts the speech each voice makes, to show <strong>Usage &amp; spend</strong> in the settings and to apply a monthly spending limit if you set one. For each day, voice engine and, for cloud voices, model, it keeps how many clips were made, how many tries failed, how many characters were sent, how long the audio was, how much of it you heard, and an estimated cost. It never keeps the text, the page, its title or its address. The counts stay in Chrome&rsquo;s local extension storage on your computer for up to 400 days. You can download them as a CSV file or delete them in the settings. They are never in a backup or in Chrome sync.</p>
+
+      <h2>Backups, Chrome sync and the keys file</h2>
+      <p>Each of these is off until you use it.</p>
+      <ul>
+        <li><strong>Download backup</strong> saves your preferences to a file on your computer. Your saved servers&rsquo; names, models and addresses go too only if you choose, and addresses are saved without user names, passwords, query strings or fragments, which can hold tokens. A backup never includes API keys, usage counts, reading or player positions, or how your keys are protected.</li>
+        <li><strong>Chrome sync</strong>, if you turn it on in the settings, stores your synced preferences with Chrome&rsquo;s own sync, in the Google account Chrome is signed in to, and copies them to your other computers that sync. Chrome sync is provided by Google under its terms and privacy policy. Saved servers sync only if you also choose them, again without credentials in their addresses. Sync never carries API keys, usage counts, reading or player positions, the voice in use, hardware choices, the spending limit, backup voices, or any setting that agrees to spend money. Turning sync off can also delete the synced copy.</li>
+        <li><strong>Download encrypted keys</strong> writes your API keys to a file encrypted with a passphrase you choose (PBKDF2 and AES-GCM). The passphrase isn&rsquo;t stored. Saved servers&rsquo; keys go only if you choose, and one is imported only for a server at the address it was entered for.</li>
+      </ul>
+      <p>What a saved server costs to use (Unknown, Free or Paid), which you can set in the settings, stays on this computer. It&rsquo;s never in a backup or in Chrome sync, and neither can mark a server as free.</p>
+
       <h2>Model downloads</h2>
       <p>On-device voices download their model files from Hugging Face on first use and cache them in your browser. These downloads do not include the text you read. Kitten TTS 2 downloads only the files for the model, language and weights you choose, at the versions Narro pins. Japanese for Kitten TTS 2 Mini also reads a dictionary that comes with Narro, so nothing more is downloaded for it.</p>
 
       <h2>Sharing, retention, and security</h2>
-      <p>Narro does not sell, rent, or use your data for advertising. It does not transmit data except as described above to provide the voice you selected. Reading positions remain on your device until removed by Chrome&rsquo;s extension storage or by uninstalling Narro.</p>
+      <p>Narro does not sell, rent, or use your data for advertising. It does not transmit data except as described above: to provide the voice you selected, and to Chrome sync if you turn it on. Reading positions remain on your device until removed by Chrome&rsquo;s extension storage or by uninstalling Narro. Usage counts remain until they&rsquo;re 400 days old, you delete them, or you uninstall Narro.</p>
       <p>The use of information received from Google APIs will adhere to the <a href="https://developer.chrome.com/docs/webstore/program-policies/limited-use/">Chrome Web Store User Data Policy, including the Limited Use requirements</a>.</p>
 
       <h2>This website</h2>
