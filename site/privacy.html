@@ -11,29 +11,30 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Lato:ital,wght@0,400;0,700;1,400&family=Montserrat:wght@600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
-  <!-- Google Analytics (same property as swrdfish.github.io); counts visits to this site, not the extension. -->
-  <script async src="https://www.googletagmanager.com/gtag/js?id=G-EPPPPZ13QG"></script>
-  <script>
-    window.dataLayer = window.dataLayer || [];
-    function gtag(){dataLayer.push(arguments);}
-    gtag('js', new Date());
-    gtag('config', 'G-EPPPPZ13QG');
-  </script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
   <header class="top">
     <a class="brand" href="./" aria-label="Narro home"><img src="narro.svg" width="28" height="28" alt=""><span>Narro</span></a>
-    <nav aria-label="Page links"><a href="./">Home</a><a href="https://github.com/swrdfish/Narro">Source code</a></nav>
+    <nav aria-label="Page links"><a href="./">Home</a><a href="https://github.com/jayjay181818/Narro">Source code</a></nav>
   </header>
 
   <main id="main">
     <section class="section policy">
       <h1>Privacy policy</h1>
-      <p class="section-lede">Effective October 24, 2026. Narro is an open-source Chrome extension that reads the current webpage aloud.</p>
+      <p class="section-lede">Effective December 3, 2026. Narro is an open-source Chrome extension that reads the current webpage aloud. This policy covers the version published at <a href="https://github.com/jayjay181818/Narro">github.com/jayjay181818/Narro</a>, a fork of <a href="https://github.com/swrdfish/Narro">Narro by swrdfish</a>.</p>
 
       <h2>What Narro handles</h2>
-      <p>Narro reads the text on the page you choose to read, along with the page title and URL needed to operate the player and remember your place. It stores your voice settings, API keys, and up to 200 reading positions in Chrome&rsquo;s local extension storage on your computer. API keys are not synced.</p>
+      <p>Narro reads the text on the page you choose to read, along with the page title and URL needed to operate the player and remember your place. It stores your voice settings and up to 200 reading positions in Chrome&rsquo;s local extension storage on your computer.</p>
+
+      <h2>API keys</h2>
+      <p>API keys are kept on your computer, apart from your settings, where the pages Narro reads can&rsquo;t reach them. They are never synced. You choose how they&rsquo;re kept:</p>
+      <ul>
+        <li><strong>Remember</strong> (the default): encrypted, with a key the browser makes for Narro that can&rsquo;t be copied out of it. This keeps your keys from anything that can only read extension storage, but not from someone with full access to your Chrome profile.</li>
+        <li><strong>Session</strong>: kept in memory only, and forgotten when the browser closes or Narro is updated or reloaded.</li>
+        <li><strong>Passphrase</strong>: encrypted with a key made from your passphrase, and locked until you enter it. The passphrase itself is never stored. While your keys are unlocked, the key made from it is kept in memory until you lock them, the browser closes, or Narro is updated or reloaded. If you forget the passphrase, you&rsquo;ll need to enter your API keys again.</li>
+      </ul>
+      <p>Versions before 1.6 kept API keys in Chrome&rsquo;s local extension storage without this encryption. Version 1.6 moves them into the key store the first time it runs.</p>
 
       <h2>When text leaves your computer</h2>
       <p>By default, Narro uses an in-browser voice. In-browser voices, system voices, and Kindle OCR process text on your computer; Narro does not operate its own servers or collect analytics.</p>
@@ -51,8 +52,11 @@
       <p>Narro does not sell, rent, or use your data for advertising. It does not transmit data except as described above to provide the voice you selected. Reading positions remain on your device until removed by Chrome&rsquo;s extension storage or by uninstalling Narro.</p>
       <p>The use of information received from Google APIs will adhere to the <a href="https://developer.chrome.com/docs/webstore/program-policies/limited-use/">Chrome Web Store User Data Policy, including the Limited Use requirements</a>.</p>
 
+      <h2>This website</h2>
+      <p>This website has no analytics and sets no cookies. It loads its fonts from Google Fonts, and the home page loads its GitHub star count from GitHub through jsDelivr, so those services receive your IP address when you visit.</p>
+
       <h2>Contact and changes</h2>
-      <p>For questions or privacy requests, open an issue at <a href="https://github.com/swrdfish/Narro/issues">github.com/swrdfish/Narro/issues</a>. If this policy changes, the updated version will be published at this URL with a new effective date.</p>
+      <p>For questions or privacy requests, open an issue at <a href="https://github.com/jayjay181818/Narro/issues">github.com/jayjay181818/Narro/issues</a>. If this policy changes, the updated version will be published at this URL with a new effective date.</p>
     </section>
   </main>
 

@@ -39,6 +39,10 @@ export function enhanceSelect(select) {
     button.setAttribute('aria-labelledby', `${label.id} ${valueText.id}`);
     list.setAttribute('aria-labelledby', label.id);
   }
+  // The native select is hidden from assistive technology, so its description (a note under the
+  // field) goes to the button, which is what has focus.
+  const description = select.getAttribute('aria-describedby');
+  if (description) button.setAttribute('aria-describedby', description);
 
   select.before(wrapper);
   // The button comes first so that clicking the field's label opens this dropdown.

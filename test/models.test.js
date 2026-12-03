@@ -30,7 +30,7 @@ test('Piper voice ids follow piper-voices naming (lang-speaker-quality)', () => 
 
 test('models.json gives every current cloud speech model a cost per minute', () => {
   assert.ok(models.cost, 'the "cost" section is missing');
-  for (const engine of ['openai', 'gemini']) {
+  for (const engine of ['openai', 'gemini', 'elevenlabs']) {
     for (const id of Object.keys(models[engine])) {
       const entry = models.cost[engine]?.[id];
       assert.ok(entry, `cost.${engine}["${id}"] is missing`);
@@ -38,6 +38,47 @@ test('models.json gives every current cloud speech model a cost per minute', () 
       for (const price of entry.prices) {
         assert.ok(Number.isFinite(price.perMinute) && price.perMinute > 0, `cost.${engine}["${id}"]: perMinute`);
         if (price.from) assert.match(price.from, /^\d{4}-\d{2}-\d{2}$/, `cost.${engine}["${id}"]: from`);
+      }
+    }
+  }
+});
+
+test('ElevenLabs offers Eleven v4 and v4 Turbo, and not the deprecated Turbo models', () => {
+  // elevenlabs.io/docs/overview/models: eleven_v4 and eleven_v4_turbo are current; eleven_turbo_v2_5
+  // and eleven_turbo_v2 are deprecated in favour of Flash. Per-minute costs from elevenlabs.io/pricing/api.
+  assert.ok('eleven_v4' in models.elevenlabs);
+  assert.ok('eleven_v4_turbo' in models.elevenlabs);
+  assert.equal('eleven_turbo_v2_5' in models.elevenlabs, false);
+  assert.equal('eleven_turbo_v2' in models.elevenlabs, false);
+  assert.equal(models.cost.elevenlabs.eleven_v4.prices[0].perMinute, 0.08);
+  assert.equal(models.cost.elevenlabs.eleven_v4_turbo.prices[0].perMinute, 0.04);
+  for (const entry of Object.values(models.cost.elevenlabs)) assert.equal(entry.estimated, true, 'ElevenLabs bills per character');
+});
+
+test('every ElevenLabs price gives the rate it bills per 1,000 characters, for working out spending', () => {
+  // elevenlabs.io/pricing/api, 3 December 2026: $0.08 for v4, v3 and Multilingual v2; $0.04 for v4 Turbo and Flash.
+  const billed = { eleven_v4: 0.08, eleven_v4_turbo: 0.04, eleven_v3: 0.08, eleven_multilingual_v2: 0.08, eleven_flash_v2_5: 0.04 };
+  for (const id of Object.keys(models.elevenlabs)) {
+    const prices = models.cost.elevenlabs[id]?.prices;
+    assert.ok(Array.isArray(prices) && prices.length > 0, `cost.elevenlabs["${id}"].prices`);
+    for (const price of prices) {
+      assert.ok(Number.isFinite(price.per1kCharacters) && price.per1kCharacters > 0, `cost.elevenlabs["${id}"]: per1kCharacters`);
+      // perMinute is ElevenLabs' own approximation, about 1,000 characters a minute; the picker shows that pace.
+      assert.equal(Math.round((1000 * price.perMinute) / price.per1kCharacters), 1000, `cost.elevenlabs["${id}"]: about 1,000 characters a minute`);
+    }
+    if (id in billed) assert.equal(prices[0].per1kCharacters, billed[id], `cost.elevenlabs["${id}"]: ElevenLabs' published rate`);
+  }
+});
+
+test('every price in the cost section has a rate: a positive perMinute or per1kCharacters', () => {
+  for (const [engine, entries] of Object.entries(models.cost)) {
+    if (engine.startsWith('_')) continue;
+    for (const [id, entry] of Object.entries(entries)) {
+      if (id.startsWith('_')) continue;
+      for (const price of entry.prices) {
+        const rates = ['perMinute', 'per1kCharacters'].filter((unit) => unit in price);
+        assert.ok(rates.length > 0, `cost.${engine}["${id}"]: a price needs perMinute or per1kCharacters`);
+        for (const unit of rates) assert.ok(Number.isFinite(price[unit]) && price[unit] > 0, `cost.${engine}["${id}"]: ${unit}`);
       }
     }
   }

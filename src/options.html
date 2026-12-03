@@ -147,6 +147,95 @@
       <div class="engine" data-engine="system">
         <label class="field"><span>Voice</span><select data-key="system.voiceName" id="system-voices"></select></label>
       </div>
+
+      <!-- In-browser voices only (model-idle.js). Shown under their own fields, and nowhere near the
+           API key lock: unloading frees memory and never locks anything. -->
+      <div class="model-idle full-only" id="model-idle" hidden>
+        <label class="field"><span>Unload the voice model</span>
+          <select id="model-idle-minutes" data-key="modelIdleMinutes" data-type="number" aria-describedby="model-idle-note"></select></label>
+        <p class="note" id="model-idle-note">The voice keeps its model in memory so reading starts quickly. Unloading frees that memory once Narro has had nothing to read for this long. The next reading loads the model again from this computer, with no new download, which takes a moment. In-browser voices use no API key, so this never locks anything.</p>
+      </div>
+    </section>
+
+    <!-- How API keys are kept (key-storage.js). Hidden until the key vault answers; in the popup,
+         only the unlock form shows, and only while the keys are locked. None of these fields has a
+         data-key: they talk to the vault, never to the saved settings. -->
+    <section class="key-storage" id="key-storage" hidden>
+      <fieldset class="key-modes full-only" id="key-modes">
+        <legend>Keep API keys</legend>
+        <label class="key-mode"><input type="radio" name="key-mode" value="remember" aria-describedby="key-mode-remember-note">
+          <span class="key-mode-name">Remember</span>
+          <span class="key-mode-note" id="key-mode-remember-note">Saved on this computer until you delete them. Anyone using this Chrome profile can use them.</span></label>
+        <label class="key-mode"><input type="radio" name="key-mode" value="session" aria-describedby="key-mode-session-note">
+          <span class="key-mode-name">Until the browser closes</span>
+          <span class="key-mode-note" id="key-mode-session-note">Kept in memory only, never saved to disk. Enter them again each time Chrome starts.</span></label>
+        <label class="key-mode"><input type="radio" name="key-mode" value="passphrase" aria-describedby="key-mode-passphrase-note">
+          <span class="key-mode-name">Passphrase</span>
+          <span class="key-mode-note" id="key-mode-passphrase-note">Saved encrypted. Unlock them with your passphrase; they lock again when the browser closes, or after a time without use if you set one.</span></label>
+        <p class="note" id="key-modes-locked" hidden>Unlock your keys to change how they're kept.</p>
+      </fieldset>
+
+      <!-- Choosing Passphrase: nothing changes until a passphrase is set. -->
+      <div class="key-panel full-only" id="key-setup" role="group" aria-labelledby="key-setup-title" hidden>
+        <p class="key-panel-title" id="key-setup-title">Set a passphrase</p>
+        <div class="field"><label for="key-new">New passphrase</label>
+          <div class="secret"><input id="key-new" type="password" data-secret-name="passphrase" autocomplete="new-password" spellcheck="false" aria-describedby="key-setup-hint key-setup-error"></div></div>
+        <div class="field"><label for="key-confirm">Type it again</label>
+          <div class="secret"><input id="key-confirm" type="password" data-secret-name="passphrase" autocomplete="new-password" spellcheck="false" aria-describedby="key-setup-error"></div></div>
+        <p class="note" id="key-setup-hint">At least 8 characters. Narro can't recover a forgotten passphrase: you would reset and enter your keys again.</p>
+        <p class="key-error" id="key-setup-error" role="alert"></p>
+        <div class="button-row">
+          <button type="button" class="primary" id="key-setup-save">Set passphrase</button>
+          <button type="button" class="secondary" id="key-setup-cancel">Cancel</button>
+        </div>
+      </div>
+
+      <!-- Leaving Passphrase for another mode. -->
+      <div class="key-panel full-only" id="key-off" role="group" aria-labelledby="key-off-title" hidden>
+        <p class="key-panel-title" id="key-off-title">Turn off the passphrase?</p>
+        <p class="note" id="key-off-text"></p>
+        <div class="button-row">
+          <button type="button" class="primary" id="key-off-confirm">Turn off passphrase</button>
+          <button type="button" class="secondary" id="key-off-cancel">Cancel</button>
+        </div>
+      </div>
+
+      <!-- Passphrase mode: locked or unlocked. The only part the popup shows. -->
+      <div class="key-lock" id="key-lock" hidden>
+        <p class="key-state" id="key-state">
+          <svg class="icon-locked" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+          <svg class="icon-unlocked" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.7-1.5"/></svg>
+          <span id="key-state-text"></span>
+        </p>
+        <form class="key-unlock" id="key-unlock" hidden>
+          <div class="field"><label for="key-passphrase">Passphrase</label>
+            <div class="key-unlock-row">
+              <div class="secret"><input id="key-passphrase" type="password" data-secret-name="passphrase" autocomplete="current-password" spellcheck="false" aria-describedby="key-unlock-error"></div>
+              <button type="submit" class="primary" id="key-unlock-button">Unlock</button>
+            </div></div>
+          <p class="key-error" id="key-unlock-error" role="alert"></p>
+        </form>
+        <div class="button-row full-only" id="key-unlocked-actions">
+          <button type="button" class="secondary" id="key-lock-now">Lock now</button>
+        </div>
+        <label class="field full-only" id="key-idle-field"><span>Lock again</span>
+          <select id="key-idle" aria-describedby="key-idle-note"></select></label>
+        <p class="note full-only" id="key-idle-note">Reading aloud counts as use, so keys don't lock while Narro is reading.</p>
+        <button type="button" class="link-button key-forgot" id="key-forgot">Forgot your passphrase?</button>
+      </div>
+
+      <!-- Reset: deletes the saved keys and the passphrase, only with the box ticked. -->
+      <div class="key-panel key-reset full-only" id="key-reset" role="group" aria-labelledby="key-reset-title" hidden>
+        <p class="key-panel-title" id="key-reset-title">Reset your keys</p>
+        <p class="note">Without the passphrase, the saved keys can't be decrypted. Resetting deletes the passphrase and every API key Narro has saved: OpenAI, ElevenLabs, Google Gemini, OpenRouter and your local servers. Keys you enter afterwards are kept with Remember until you choose otherwise. This can't be undone.</p>
+        <label class="consent"><input type="checkbox" id="key-reset-consent"> Delete my saved API keys and passphrase</label>
+        <div class="button-row">
+          <button type="button" class="danger" id="key-reset-confirm" disabled>Reset keys</button>
+          <button type="button" class="secondary" id="key-reset-cancel">Cancel</button>
+        </div>
+      </div>
+
+      <p class="note" id="key-status" role="status" aria-live="polite"></p>
     </section>
 
     <section>

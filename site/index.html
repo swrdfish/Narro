@@ -12,25 +12,18 @@
   <meta property="og:type" content="website">
   <meta property="og:title" content="Narro: read any web page aloud">
   <meta property="og:description" content="Natural AI voices, sentence highlighting, and voices that run entirely in your browser. Free and open source.">
-  <meta property="og:url" content="https://swrdfish.github.io/Narro/">
-  <meta property="og:image" content="https://swrdfish.github.io/Narro/social-preview.png">
+  <!-- This site isn't published yet: the links point at the repository until it is. -->
+  <meta property="og:url" content="https://github.com/jayjay181818/Narro">
+  <meta property="og:image" content="https://raw.githubusercontent.com/jayjay181818/Narro/master/docs/social-preview.png">
   <meta property="og:image:width" content="1280">
   <meta property="og:image:height" content="640">
   <meta property="og:image:alt" content="Narro: hear any page. Natural AI voices read web pages aloud, highlighting each sentence.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:image" content="https://swrdfish.github.io/Narro/social-preview.png">
+  <meta name="twitter:image" content="https://raw.githubusercontent.com/jayjay181818/Narro/master/docs/social-preview.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Lato:ital,wght@0,400;0,700;1,400&family=Montserrat:wght@600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
-  <!-- Google Analytics (same property as swrdfish.github.io); counts visits to this site, not the extension. -->
-  <script async src="https://www.googletagmanager.com/gtag/js?id=G-EPPPPZ13QG"></script>
-  <script>
-    window.dataLayer = window.dataLayer || [];
-    function gtag(){dataLayer.push(arguments);}
-    gtag('js', new Date());
-    gtag('config', 'G-EPPPPZ13QG');
-  </script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -47,8 +40,8 @@
       <a href="privacy.html">Privacy</a>
       <!-- GitHub's Star button with the live count, from buttons.github.io (github-buttons). -->
       <span class="gh">
-        <a class="github-button" href="https://github.com/swrdfish/Narro" data-icon="octicon-mark-github" data-show-count="true" data-size="large"
-           data-color-scheme="no-preference: light; light: light; dark: dark;" aria-label="Star swrdfish/Narro on GitHub">Star</a>
+        <a class="github-button" href="https://github.com/jayjay181818/Narro" data-icon="octicon-mark-github" data-show-count="true" data-size="large"
+           data-color-scheme="no-preference: light; light: light; dark: dark;" aria-label="Star jayjay181818/Narro on GitHub">Star</a>
       </span>
     </nav>
   </header>
@@ -59,10 +52,10 @@
         <h1>Hear any page, read&nbsp;aloud.</h1>
         <p class="lede">Narro is a Chrome extension that reads the page you're on in a natural AI voice, highlighting each sentence as it goes. It can use a cloud voice with your own key, or a local model that runs entirely in your browser. Narro also supports Kindle Reader.</p>
         <div class="actions">
-          <a class="button primary" href="https://chromewebstore.google.com/detail/lhkhhmceefdlfikeoojjihjclmjhkjko"><svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11H19V7c0-1.1-.9-2-2-2h-4V3.5C13 2.12 11.88 1 10.5 1S8 2.12 8 3.5V5H4c-1.1 0-1.99.9-1.99 2v3.8H3.5c1.49 0 2.7 1.21 2.7 2.7s-1.21 2.7-2.7 2.7H2V20c0 1.1.9 2 2 2h3.8v-1.5c0-1.49 1.21-2.7 2.7-2.7 1.49 0 2.7 1.21 2.7 2.7V22H17c1.1 0 2-.9 2-2v-4h1.5c1.38 0 2.5-1.12 2.5-2.5S21.88 11 20.5 11z"/></svg>Add to Chrome</a>
-          <a class="button" href="https://github.com/swrdfish/Narro">View on GitHub</a>
+          <a class="button primary" href="https://github.com/jayjay181818/Narro/releases/latest"><svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11H19V7c0-1.1-.9-2-2-2h-4V3.5C13 2.12 11.88 1 10.5 1S8 2.12 8 3.5V5H4c-1.1 0-1.99.9-1.99 2v3.8H3.5c1.49 0 2.7 1.21 2.7 2.7s-1.21 2.7-2.7 2.7H2V20c0 1.1.9 2 2 2h3.8v-1.5c0-1.49 1.21-2.7 2.7-2.7 1.49 0 2.7 1.21 2.7 2.7V22H17c1.1 0 2-.9 2-2v-4h1.5c1.38 0 2.5-1.12 2.5-2.5S21.88 11 20.5 11z"/></svg>Download for Chrome</a>
+          <a class="button" href="https://github.com/jayjay181818/Narro">View on GitHub</a>
         </div>
-        <p class="fine">Free and open source · MIT licence</p>
+        <p class="fine">Free and open source · MIT licence · Based on <a href="https://github.com/swrdfish/Narro">Narro by swrdfish</a></p>
       </div>
 
       <figure class="demo">
@@ -150,7 +143,7 @@
       <ul>
         <li>With an in-browser voice, nothing you read leaves your computer.</li>
         <li>With a cloud voice, the text goes only to the provider you chose, under your own account.</li>
-        <li>API keys stay in your browser and are never synced.</li>
+        <li>API keys stay on your computer and are never synced. Keep them encrypted, for the browser session only, or locked with a passphrase.</li>
         <li>No analytics, no accounts, no servers of our own.</li>
       </ul>
       <p><a href="privacy.html">Read the full privacy policy</a>.</p>
@@ -158,34 +151,43 @@
 
     <section id="install" class="section install">
       <h2>Install Narro</h2>
-      <p class="section-lede">Narro is free on the Chrome Web Store. Add it to Chrome, then click the Narro icon on any page and press <strong>Read this page</strong>.</p>
-      <div class="actions"><a class="button primary" href="https://chromewebstore.google.com/detail/lhkhhmceefdlfikeoojjihjclmjhkjko"><svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11H19V7c0-1.1-.9-2-2-2h-4V3.5C13 2.12 11.88 1 10.5 1S8 2.12 8 3.5V5H4c-1.1 0-1.99.9-1.99 2v3.8H3.5c1.49 0 2.7 1.21 2.7 2.7s-1.21 2.7-2.7 2.7H2V20c0 1.1.9 2 2 2h3.8v-1.5c0-1.49 1.21-2.7 2.7-2.7 1.49 0 2.7 1.21 2.7 2.7V22H17c1.1 0 2-.9 2-2v-4h1.5c1.38 0 2.5-1.12 2.5-2.5S21.88 11 20.5 11z"/></svg>Add to Chrome</a></div>
+      <p class="section-lede">This version of Narro isn't on the Chrome Web Store. Download it from GitHub and load it into Chrome yourself; it takes a couple of minutes, and works in Edge and Brave too.</p>
+      <div class="actions"><a class="button primary" href="https://github.com/jayjay181818/Narro/releases/latest"><svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11H19V7c0-1.1-.9-2-2-2h-4V3.5C13 2.12 11.88 1 10.5 1S8 2.12 8 3.5V5H4c-1.1 0-1.99.9-1.99 2v3.8H3.5c1.49 0 2.7 1.21 2.7 2.7s-1.21 2.7-2.7 2.7H2V20c0 1.1.9 2 2 2h3.8v-1.5c0-1.49 1.21-2.7 2.7-2.7 1.49 0 2.7 1.21 2.7 2.7V22H17c1.1 0 2-.9 2-2v-4h1.5c1.38 0 2.5-1.12 2.5-2.5S21.88 11 20.5 11z"/></svg>Download the latest release</a></div>
+      <ol class="steps">
+        <li><p>Download <code>narro-&lt;version&gt;.zip</code> from the <a href="https://github.com/jayjay181818/Narro/releases/latest">latest release</a>.</p></li>
+        <li><p>Unzip it into a folder you'll keep, such as <code>Documents/Narro</code>: the folder with <code>manifest.json</code> in it. Chrome reads Narro from that folder, so don't move or delete it.</p></li>
+        <li><p>Open <code>chrome://extensions</code> and turn on <strong>Developer mode</strong>.</p></li>
+        <li><p>Click <strong>Load unpacked</strong> and choose that folder.</p></li>
+        <li><p>Click the Narro icon on any page and press <strong>Read this page</strong>.</p></li>
+      </ol>
+      <p class="fine">To update, unzip the new release over the same folder, then click the reload icon on Narro's card in <code>chrome://extensions</code>. Your settings, and keys you remember or lock with a passphrase, stay in your Chrome profile. Reloading clears keys kept for the session only, and locks passphrase-protected keys until you enter the passphrase again. If Chrome asks to turn off developer-mode extensions when it starts, choose <strong>Cancel</strong> to keep Narro.</p>
       <h3>Or build it from source</h3>
-      <p>To try the latest changes before they reach the store. Building takes about a minute.</p>
+      <p>To try the latest changes before they're released. Building takes about a minute.</p>
       <ol class="steps">
         <li>
-          <p>Get the code and build it (needs <a href="https://nodejs.org">Node.js</a>):</p>
-          <pre><code>git clone https://github.com/swrdfish/Narro.git
+          <p>Get the code and build it (needs <a href="https://nodejs.org">Node.js</a> 24 or later):</p>
+          <pre><code>git clone https://github.com/jayjay181818/Narro.git
 cd Narro
-npm install
+npm ci
 npm run build</code></pre>
         </li>
         <li><p>Open <code>chrome://extensions</code> and turn on <strong>Developer mode</strong>.</p></li>
         <li><p>Click <strong>Load unpacked</strong> and choose the <code>dist</code> folder.</p></li>
         <li><p>Click the Narro icon on any page and press <strong>Read this page</strong>.</p></li>
       </ol>
+      <p class="fine">This is a fork of <a href="https://github.com/swrdfish/Narro">Narro by swrdfish</a>, with its own releases. The original's Chrome Web Store listing installs the original version, without this fork's changes.</p>
     </section>
   </main>
 
   <footer class="bottom">
     <a class="brand small" href="./"><img src="narro.svg" width="20" height="20" alt=""><span>Narro</span></a>
     <nav aria-label="Project links">
-      <a href="https://chromewebstore.google.com/detail/lhkhhmceefdlfikeoojjihjclmjhkjko">Chrome Web Store</a>
-      <a href="https://github.com/swrdfish/Narro">Source code</a>
-      <a href="https://github.com/swrdfish/Narro/issues">Report an issue</a>
+      <a href="https://github.com/jayjay181818/Narro/releases">Releases</a>
+      <a href="https://github.com/jayjay181818/Narro">Source code</a>
+      <a href="https://github.com/jayjay181818/Narro/issues">Report an issue</a>
       <a href="privacy.html">Privacy policy</a>
-      <a href="https://github.com/swrdfish/Narro/blob/master/LICENSE">MIT licence</a>
-      <a href="https://swrdfish.github.io/projects/narro/">Why I built it</a>
+      <a href="https://github.com/jayjay181818/Narro/blob/master/LICENSE">MIT licence</a>
+      <a href="https://github.com/swrdfish/Narro">Original Narro by swrdfish</a>
     </nav>
   </footer>
 

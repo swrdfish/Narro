@@ -7,9 +7,9 @@ been shut down. The original project is unchanged by any of this. Problems with 
 in [this fork's issues](https://github.com/jayjay181818/Narro/issues); everything else belongs
 upstream.
 
-Everything here was checked against OpenAI's and Google's documentation on 1 December 2026 and is
-covered by unit tests, 142 in all. No request was made to either provider while writing it, because
-that needs an API key. [Not verified](#not-verified) lists what that leaves open.
+The OpenAI and Gemini changes were checked against the providers' documentation on 1 December
+2026. The automated tests use synthetic data. [Cloud verification limits](#not-verified)
+describes which behaviours still need a real account.
 
 ## Summary
 
@@ -29,6 +29,16 @@ that needs an API key. [Not verified](#not-verified) lists what that leaves open
 | No store button or badge | This fork isn't on the Chrome Web Store. The README's "Add to Chrome" button and store badge are removed, and [Install](README.md#install) explains how to load the built `dist` folder as an unpacked extension. They return if a version is published. |
 
 ## The models
+
+The ElevenLabs picker includes Eleven v4 and v4 Turbo. A saved Turbo v2.5 selection moves to Flash v2.5.
+ElevenLabs lists both v4 model IDs for Text to Speech in its [November 23 release notes](https://elevenlabs.io/docs/changelog/2026/11/23).
+ElevenLabs bills by character. Its published approximations are about $0.08 per minute for v4
+and $0.04 per minute for v4 Turbo. [ElevenLabs speech models and pricing](https://elevenlabs.io/text-to-speech-api)
+
+The four in-browser engines use a file manifest with pinned upstream revisions, byte sizes and
+SHA-256 checksums. An idle worker releases the loaded model while preserving the download cache.
+Cloud and saved-server credentials have their own encrypted or session-only storage. During an
+upgrade, Narro migrates existing credentials and continues to use the selected engine and voice.
 
 | Engine | Model | Status on 1 December 2026 |
 |---|---|---|
@@ -102,11 +112,26 @@ starts, and the picker shows the one in force:
 | Gemini 3.8 Flash TTS | $0.0135 | $0.81 |
 | `gpt-4o-mini-tts` | about $0.0144, an estimate | about $0.86 |
 | `gpt-realtime-2.1-mini` | $0.024 | $1.44 |
+| ElevenLabs v4 Turbo, Flash v2.5 | about $0.04, an estimate | about $2.40 |
 | `gpt-realtime-2.1` | $0.0768 | $4.61 |
+| ElevenLabs v4, v3, Multilingual v2 | about $0.08, an estimate | about $4.80 |
 
 Both Gemini prices double on 1 January 2027. OpenAI publishes no per-minute rate for
 `gpt-4o-mini-tts`, so its figure applies the Realtime rate of 20 audio tokens a second, and says so.
 Google lists both Gemini models as free of charge on its free tier, within that tier's limits.
+
+ElevenLabs bills the text sent, not the audio: $0.08 per 1,000 characters for v4, v3 and
+Multilingual v2, and $0.04 for v4 Turbo and Flash v2.5. Its own pages put 1,000 characters at about
+a minute of speech, so the picker shows that figure as an estimate, with the rate and the pace on a
+second line:
+
+> About $0.08 a minute ($4.80 an hour), an estimate<br>
+> $0.08 per 1,000 characters, at about 1,000 a minute
+
+Each ElevenLabs price in `models.json` keeps both figures: `perMinute`, the estimate shown, and
+`per1kCharacters`, the rate billed, which is the one to use for working out what was spent. A price
+with only `per1kCharacters` shows just the rate; the picker never works out a figure a minute that
+the file doesn't give, and a price with neither shows nothing.
 
 ## Retirement dates
 
@@ -218,7 +243,8 @@ keys in the tests (`sk-test`, `sk-or-test`) are not real.
 ## Adding a model or changing a price
 
 - Add the model to its engine in `src/models.json`, and a cost entry under `cost` in the same file.
-  A price that starts later gets a `from` date.
+  A price that starts later gets a `from` date. A provider that bills per character, like
+  ElevenLabs, gets `per1kCharacters` beside its `perMinute` estimate.
 - If the model needs a voice the others lack, add it in `src/settings.js`; `openaiVoicesFor` decides
   which voices a model has.
 - If the provider gives a shutdown date, add it to `SHUTS_DOWN`.
@@ -233,3 +259,6 @@ keys in the tests (`sk-test`, `sk-or-test`) are not real.
 - [Gemini API: deprecations](https://ai.google.dev/gemini-api/docs/deprecations)
 - [Gemini API: speech generation](https://ai.google.dev/gemini-api/docs/speech-generation)
 - [Gemini API: pricing](https://ai.google.dev/gemini-api/docs/pricing)
+- [ElevenLabs: API pricing](https://elevenlabs.io/pricing/api)
+- [ElevenLabs: Text to Speech API](https://elevenlabs.io/text-to-speech-api), for its approximation a minute
+- [ElevenLabs: models](https://elevenlabs.io/docs/overview/models)

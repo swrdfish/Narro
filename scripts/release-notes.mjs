@@ -27,7 +27,7 @@ export function releaseNotes(changelog, version, { repository, tag = `v${version
 2. Open \`chrome://extensions\` (or \`edge://extensions\`, \`brave://extensions\`) and turn on **Developer mode**.
 3. Choose **Load unpacked** and select that folder.
 
-Updating from an earlier version: unzip over the same folder and click the reload icon on Narro's card. Settings and API keys are kept. Full instructions are in the [README](${base}#install).
+To update, unzip over the same folder and click the reload icon on Narro's card. Your preferences and saved keys carry over. Reloading clears session-only keys and locks passphrase-protected keys. Full instructions are in the [README](${base}#install).
 
 To check the download was built by GitHub from this repository's code: \`gh attestation verify narro-${version}.zip --repo ${repository}\`. \`SHA256SUMS.txt\` has its checksum.
 `;

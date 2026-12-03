@@ -6,20 +6,28 @@
   },
   "elevenlabs": {
     "eleven_flash_v2_5": "Flash v2.5 · lowest latency",
-    "eleven_turbo_v2_5": "Turbo v2.5 · fast, higher quality",
+    "eleven_v4_turbo": "v4 Turbo · expressive, low latency",
+    "eleven_v4": "v4 · most expressive",
     "eleven_multilingual_v2": "Multilingual v2 · most natural",
-    "eleven_v3": "v3 · most expressive"
+    "eleven_v3": "v3 · expressive"
   },
   "gemini": {
     "gemini-3.8-flash-tts": "Gemini 3.8 Flash TTS · newest, most expressive",
     "gemini-3.8-flash-lite-tts": "Gemini 3.8 Flash-Lite TTS · newest, fastest, lowest cost"
   },
   "cost": {
-    "_about": "What each cloud model costs for a minute of generated speech, in US dollars on the provider's standard paid tier, taken from their pricing pages on 1 December 2026 and shown under the model in the picker. It covers the audio alone: the text sent adds well under a cent an hour. OpenAI bills Realtime audio at 20 tokens a second and Google at 25; A price without a from date is the current one; each price takes effect on its from date. OpenAI publishes no per-minute rate for gpt-4o-mini-tts, so its figure is an estimate on the same 20-tokens-a-second basis.",
+    "_about": "What each cloud model costs for a minute of generated speech, in US dollars on the provider's standard paid tier, taken from their pricing pages (OpenAI and Google on 1 December 2026, ElevenLabs on 3 December 2026) and shown under the model in the picker. It covers the audio alone: the text sent adds well under a cent an hour. OpenAI bills Realtime audio at 20 tokens a second and Google at 25; A price without a from date is the current one; each price takes effect on its from date. OpenAI publishes no per-minute rate for gpt-4o-mini-tts, so its figure is an estimate on the same 20-tokens-a-second basis. ElevenLabs bills the text sent, not the audio: per1kCharacters is its rate in US dollars per 1,000 characters ($0.08 for v4, v3 and Multilingual v2; $0.04 for v4 Turbo and Flash, from elevenlabs.io/pricing/api), the figure to use for spending. Its perMinute is ElevenLabs' own approximation of a minute's worth (elevenlabs.io/text-to-speech-api: about 1,000 characters a minute), so it's marked as an estimate, and the picker shows the rate and that pace under it. A price with only per1kCharacters shows the rate alone.",
     "openai": {
       "gpt-realtime-2.1-mini": { "prices": [{ "perMinute": 0.024 }] },
       "gpt-realtime-2.1": { "prices": [{ "perMinute": 0.0768 }] },
       "gpt-4o-mini-tts": { "prices": [{ "perMinute": 0.0144 }], "estimated": true }
+    },
+    "elevenlabs": {
+      "eleven_flash_v2_5": { "prices": [{ "perMinute": 0.04, "per1kCharacters": 0.04 }], "estimated": true },
+      "eleven_v4_turbo": { "prices": [{ "perMinute": 0.04, "per1kCharacters": 0.04 }], "estimated": true },
+      "eleven_v4": { "prices": [{ "perMinute": 0.08, "per1kCharacters": 0.08 }], "estimated": true },
+      "eleven_multilingual_v2": { "prices": [{ "perMinute": 0.08, "per1kCharacters": 0.08 }], "estimated": true },
+      "eleven_v3": { "prices": [{ "perMinute": 0.08, "per1kCharacters": 0.08 }], "estimated": true }
     },
     "gemini": {
       "gemini-3.8-flash-tts": { "prices": [{ "perMinute": 0.0135 }, { "from": "2027-01-01", "perMinute": 0.027 }] },

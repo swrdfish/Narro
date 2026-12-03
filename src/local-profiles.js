@@ -1,5 +1,5 @@
-// Saved local servers ("profiles"). Each holds a server's address, API key, model, voice list and
-// chosen voice. settings.localServer stays the server in use, so reading needs nothing else; the
+// Saved local servers ("profiles"). Each holds a server's address, model, voice list and chosen
+// voice; its API key is kept by secrets.js under profileSecretId(profile.id). settings.localServer stays the server in use, so reading needs nothing else; the
 // profiles sit beside it in settings.localServerProfiles, with settings.activeLocalProfile naming
 // the one in use. Only the settings page changes them.
 
@@ -9,7 +9,6 @@ const text = (value) => (typeof value === 'string' ? value : '');
 export function serverFields(source) {
   return {
     baseUrl: text(source?.baseUrl),
-    apiKey: text(source?.apiKey),
     model: text(source?.model),
     voices: text(source?.voices),
     voice: text(source?.voice),
@@ -19,7 +18,6 @@ export function serverFields(source) {
 function setServerFields(target, source) {
   const fields = serverFields(source);
   target.baseUrl = fields.baseUrl;
-  target.apiKey = fields.apiKey;
   target.model = fields.model;
   target.voices = fields.voices;
   target.voice = fields.voice;
@@ -28,7 +26,7 @@ function setServerFields(target, source) {
 const sameServer = (a, b) => {
   const x = serverFields(a);
   const y = serverFields(b);
-  return x.baseUrl === y.baseUrl && x.apiKey === y.apiKey && x.model === y.model && x.voices === y.voices && x.voice === y.voice;
+  return x.baseUrl === y.baseUrl && x.model === y.model && x.voices === y.voices && x.voice === y.voice;
 };
 
 /** A name for a server from its address: its host and port, such as "192.168.1.20:8880". */
@@ -98,7 +96,8 @@ export function switchProfile(settings, id) {
 
 /**
  * Adds a profile copied from the server in use (the same server with another model, say, is a
- * change of one field), names it uniquely, and makes it the one in use. Returns it.
+ * change of one field), names it uniquely, and makes it the one in use. Returns it. The caller copies
+ * the API key (secrets.copy).
  */
 export function addProfile(settings, id = crypto.randomUUID()) {
   updateActiveProfile(settings);
@@ -115,7 +114,7 @@ export function addProfile(settings, id = crypto.randomUUID()) {
 
 /**
  * Deletes profile `id`, unless it's the only one. Deleting the one in use switches to the first
- * that's left. Returns whether it was deleted.
+ * that's left. Returns whether it was deleted. The caller deletes its API key (secrets.delete).
  */
 export function deleteProfile(settings, id) {
   const profiles = settings.localServerProfiles;

@@ -1,6 +1,6 @@
 {
   "name": "narro",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Chrome extension that reads web pages aloud with AI voices, in the cloud or entirely in your browser.",
   "license": "MIT",
   "keywords": [
@@ -12,13 +12,13 @@
     "piper",
     "accessibility"
   ],
-  "homepage": "https://github.com/swrdfish/Narro",
+  "homepage": "https://github.com/jayjay181818/Narro",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/swrdfish/Narro.git"
+    "url": "git+https://github.com/jayjay181818/Narro.git"
   },
   "bugs": {
-    "url": "https://github.com/swrdfish/Narro/issues"
+    "url": "https://github.com/jayjay181818/Narro/issues"
   },
   "private": true,
   "type": "module",
