@@ -16,14 +16,19 @@ try {
   });
   const id = await browser.installExtension(resolve(process.argv[2] || 'dist'));
   const page = await browser.newPage();
+  // Seed a pre-vault configuration, then open settings to migrate it on a normal entry point.
+  await page.goto(`chrome-extension://${id}/manifest.json`);
+  await page.evaluate(baseUrl => chrome.storage.local.set({ settings: {
+    engine: 'localServer', localServer: {
+      baseUrl, apiKey: 'local-test-credential', model: 'kokoro', voice: 'af_heart',
+    },
+  } }), server.url);
   await page.goto(`chrome-extension://${id}/options.html`);
-  // Exercise the production offscreen engine, decoding and playback rather than a fetch stub.
-  await page.evaluate(async () => {
-    await chrome.offscreen.createDocument({
-      url: 'offscreen.html', reasons: ['AUDIO_PLAYBACK'], justification: 'Test local speech playback',
-    });
+  await page.waitForFunction(async () => {
+    const { settings, secretStore } = await chrome.storage.local.get(['settings', 'secretStore']);
+    return secretStore?.mode === 'remember' && !Object.hasOwn(settings.localServer, 'apiKey');
   });
-  const events = await page.evaluate(async (baseUrl) => {
+  const events = await page.evaluate(async () => {
     const tabId = (await chrome.tabs.getCurrent()).id;
     const seq = 123;
     return new Promise((resolve, reject) => {
@@ -42,18 +47,14 @@ try {
         if (message.event === 'ended') finish();
       }
       chrome.runtime.onMessage.addListener(handle);
-      chrome.runtime.sendMessage({
-        target: 'offscreen', cmd: 'speak', seq, tabId, text: 'A short sample.', settings: {
-          engine: 'localServer', rate: 1, localServer: {
-            baseUrl, apiKey: 'local-test-credential', model: 'kokoro', voice: 'af_heart',
-          },
-        },
-      }).catch(finish);
+      // The service worker must retrieve the migrated key and open the offscreen player itself.
+      chrome.runtime.sendMessage({ type: 'speak', seq, text: 'A short sample.' })
+        .then(reply => { if (reply?.error) finish(new Error(reply.error)); }, finish);
     });
-  }, server.url);
+  });
   assert.ok(events.includes('started'));
   assert.equal(server.requests.filter(r => r.method === 'POST' && r.path === '/v1/audio/speech').length, 1);
-  console.log('PASS: unpacked extension synthesised, decoded and finished the sample in Chrome.');
+  console.log('PASS: the migrated server credential authenticated speech and playback finished in Chrome.');
 } finally {
   try { await browser?.close(); } finally { await server.close(); }
 }
