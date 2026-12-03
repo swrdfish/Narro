@@ -1,0 +1,1454 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Narro redesign mockup</title>
+<!-- A design mockup for approval, not part of the extension. Self-contained: no fonts, images,
+     scripts or requests from anywhere else. All data in it is made up for illustration. -->
+<style>
+:root {
+  --ink: #1a1917; --light: #f7f6f2; --green: #4fb56e; --green-text: #2c7a44;
+  --bg: #ffffff; --canvas: #efede7; --fg: var(--ink); --muted: #625f59; --field: var(--light);
+  --border: #e4e1d9; --border-strong: #cfcbc1; --track: #e4e1d9; --ring: rgba(79, 181, 110, .35);
+  --primary-bg: var(--ink); --primary-fg: var(--light); --primary-hover: #33312d;
+  --error: #b93d0b; --error-bg: #fff3ec; --warn-bg: #fff8e1; --info-bg: #eef7f1;
+  --hl: #ffe066; --hl-block: rgba(255, 224, 102, .24); --note: #fffbe8; --note-border: #eadfae;
+  --shadow: 0 12px 32px rgba(26, 25, 23, .14); --shadow-sm: 0 1px 2px rgba(26, 25, 23, .12);
+  --page: #fbfaf7;
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --bg: #1a1917; --canvas: #121110; --fg: var(--light); --muted: #a8a49c; --field: #24221f;
+  --border: #34312d; --border-strong: #4a4640; --track: #3a3732; --green-text: #7fd39a;
+  --primary-bg: var(--light); --primary-fg: var(--ink); --primary-hover: #e6e4dd;
+  --error: #fb923c; --error-bg: #2c1d14; --warn-bg: #2a2513; --info-bg: #17261c;
+  --note: #24221a; --note-border: #4a4430; --page: #201f1c;
+  --shadow: 0 12px 32px rgba(0, 0, 0, .45);
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #1a1917; --canvas: #121110; --fg: var(--light); --muted: #a8a49c; --field: #24221f;
+    --border: #34312d; --border-strong: #4a4640; --track: #3a3732; --green-text: #7fd39a;
+    --primary-bg: var(--light); --primary-fg: var(--ink); --primary-hover: #e6e4dd;
+    --error: #fb923c; --error-bg: #2c1d14; --warn-bg: #2a2513; --info-bg: #17261c;
+    --note: #24221a; --note-border: #4a4430; --page: #201f1c;
+    --shadow: 0 12px 32px rgba(0, 0, 0, .45);
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--canvas); color: var(--fg); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+[hidden] { display: none !important; }
+h1, h2, h3, h4 { line-height: 1.2; margin: 0; }
+p { margin: 0; }
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+svg.f { fill: currentColor; stroke: none; }
+
+/* --- The document around the mockups --- */
+.skip { position: absolute; left: 16px; top: -40px; padding: 8px 12px; background: var(--primary-bg); color: var(--primary-fg); border-radius: 8px; z-index: 50; }
+.skip:focus { top: 12px; }
+.doc-head { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--canvas) 88%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border); }
+.doc-head-in { max-width: 1240px; margin: 0 auto; padding: 10px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 650; letter-spacing: -0.02em; font-size: 17px; }
+.brand small { font-weight: 500; color: var(--muted); letter-spacing: 0; font-size: 13px; }
+.toc { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; }
+.toc a { color: var(--fg); text-decoration: none; padding: 4px 8px; border-radius: 6px; font-size: 13px; }
+.toc a:hover { background: var(--bg); }
+.seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; background: var(--bg); }
+.seg button { border: 0; background: none; padding: 5px 10px; cursor: pointer; font-size: 13px; }
+.seg button[aria-pressed="true"] { background: var(--primary-bg); color: var(--primary-fg); }
+main.doc { max-width: 1240px; margin: 0 auto; padding: 24px 16px 80px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; }
+.intro { display: grid; gap: 10px; max-width: 820px; }
+.intro h1 { font-size: 28px; letter-spacing: -0.02em; }
+.intro p { color: var(--muted); font-size: 15px; }
+.board { background: var(--bg); border: 1px solid var(--border); border-radius: 16px; padding: 22px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; scroll-margin-top: 70px; }
+.board-head { display: grid; gap: 6px; max-width: 820px; }
+.board-head h2 { font-size: 20px; letter-spacing: -0.01em; display: flex; align-items: baseline; gap: 10px; }
+.board-head h2 .num { font-size: 13px; color: var(--muted); font-weight: 600; }
+.board-head p { color: var(--muted); }
+.why { background: var(--note); border: 1px solid var(--note-border); border-radius: 10px; padding: 10px 12px; font-size: 13px; display: grid; gap: 4px; }
+.why strong { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+.why ul { margin: 0; padding-left: 18px; }
+.frames { display: flex; flex-wrap: wrap; gap: 22px; align-items: flex-start; }
+.frames > div { min-width: 0; max-width: 100%; }
+.frame-label { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 8px; text-transform: uppercase; letter-spacing: .04em; }
+
+/* --- Shared controls, as in Narro today --- */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border-strong); background: transparent; cursor: pointer; font-weight: 600; white-space: nowrap; }
+.btn:hover { background: var(--field); }
+.btn.primary { background: var(--primary-bg); color: var(--primary-fg); border-color: var(--primary-bg); }
+.btn.primary:hover { background: var(--primary-hover); }
+.btn.big { min-height: 44px; font-size: 15px; border-radius: 10px; }
+.btn.small { min-height: 28px; padding: 0 8px; font-size: 12.5px; border-radius: 7px; }
+.btn.danger { background: var(--error); border-color: var(--error); color: var(--bg); }
+.btn.ghost { border-color: transparent; }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.icon-btn { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--fg); cursor: pointer; }
+.icon-btn:hover { background: var(--field); }
+.round { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border-radius: 50%; border: 1px solid var(--border-strong); background: transparent; color: var(--fg); cursor: pointer; }
+.round.play { background: var(--green); border-color: var(--green); color: var(--ink); width: 42px; height: 42px; }
+.round.play:hover { filter: brightness(1.06); }
+.field { display: grid; gap: 6px; }
+.field > span, .field > label, .label { font-weight: 600; font-size: 12.5px; }
+.hint { color: var(--muted); font-size: 12.5px; }
+input[type=text], input[type=search], input[type=password], input[type=number], select, textarea {
+  width: 100%; min-height: 36px; padding: 7px 10px; background: var(--field); border: 1px solid var(--border); border-radius: 8px;
+}
+input:focus-visible, select:focus-visible, textarea:focus-visible { outline: none; border-color: var(--green); box-shadow: 0 0 0 3px var(--ring); }
+input[type=range] { --fill: 50%; appearance: none; width: 100%; height: 20px; margin: 0; background: transparent; cursor: pointer; }
+input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 999px; background: linear-gradient(to right, var(--green) var(--fill), var(--track) var(--fill)); }
+input[type=range]::-moz-range-track { height: 6px; border-radius: 999px; background: var(--track); }
+input[type=range]::-moz-range-progress { height: 6px; border-radius: 999px; background: var(--green); }
+input[type=range]::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; margin-top: -5px; border-radius: 50%; background: #fff; border: 1px solid var(--border-strong); box-shadow: var(--shadow-sm); }
+input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 1px solid var(--border-strong); }
+input[type=range]:focus-visible { outline: none; }
+input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--ring); border-color: var(--green); }
+.switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; cursor: pointer; }
+.switch-row .sub { display: block; font-size: 12.5px; color: var(--muted); }
+input[role=switch] { appearance: none; flex: none; position: relative; width: 34px; height: 20px; margin: 0; border-radius: 999px; background: var(--track); cursor: pointer; transition: background .15s; }
+input[role=switch]::before { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: var(--shadow-sm); transition: transform .15s; }
+input[role=switch]:checked { background: var(--green); }
+input[role=switch]:checked::before { transform: translateX(14px); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { min-height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--bg); cursor: pointer; font-size: 12.5px; font-weight: 600; }
+.chip[aria-pressed="true"] { background: var(--primary-bg); color: var(--primary-fg); border-color: var(--primary-bg); }
+.tag { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: 999px; font-size: 11.5px; font-weight: 600; background: var(--field); border: 1px solid var(--border); color: var(--muted); white-space: nowrap; }
+.tag.free { color: var(--green-text); border-color: color-mix(in srgb, var(--green) 45%, var(--border)); }
+.tag.paid { color: var(--fg); }
+kbd { min-width: 20px; padding: 1px 5px; font: 500 11px/16px system-ui, sans-serif; background: var(--field); border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 5px; }
+
+/* --- 1. Popup --- */
+.popup { width: 360px; max-width: 100%; background: var(--bg); border: 1px solid var(--border-strong); border-radius: 12px; box-shadow: var(--shadow); padding: 14px; display: grid; gap: 12px; position: relative; }
+.popup-top { display: flex; align-items: center; justify-content: space-between; }
+.wordmark { display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 19px; letter-spacing: -0.03em; }
+.read-actions { display: grid; gap: 6px; }
+.read-actions .row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.sel-note { font-size: 12.5px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+.now { display: grid; gap: 8px; padding: 10px 12px; background: var(--field); border: 1px solid var(--border); border-radius: 12px; }
+.now-top { display: flex; align-items: center; gap: 8px; }
+.now-text { flex: 1; min-width: 0; }
+.now-status { font-size: 11.5px; font-weight: 600; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.now-status::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: #e5484d; }
+.now-status.paused::before { background: var(--muted); }
+.now-title { font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.seek { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.setting-row { display: grid; gap: 6px; }
+.voice-button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; text-align: left; background: var(--field); border: 1px solid var(--border); border-radius: 10px; cursor: pointer; }
+.voice-button:hover { border-color: var(--border-strong); }
+.voice-button .vb-text { flex: 1; min-width: 0; display: grid; }
+.voice-button .vb-name { font-weight: 600; }
+.voice-button .vb-sub { font-size: 12px; color: var(--muted); }
+.avatar { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: var(--ink); color: var(--green); flex: none; }
+.speed { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; }
+.speed output { font-weight: 650; font-variant-numeric: tabular-nums; min-width: 40px; text-align: right; }
+.popup-foot { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--border); padding-top: 10px; font-size: 12.5px; }
+.link { background: none; border: 0; padding: 0; color: var(--fg); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.banner { display: flex; gap: 10px; align-items: flex-start; padding: 9px 10px; border-radius: 10px; font-size: 13px; }
+.banner.lock { background: var(--warn-bg); border: 1px solid var(--note-border); }
+.banner.info { background: var(--info-bg); border: 1px solid color-mix(in srgb, var(--green) 40%, var(--border)); }
+.banner .b-body { flex: 1; display: grid; gap: 6px; }
+.unlock-row { display: flex; gap: 6px; }
+.unlock-row input { flex: 1; min-width: 0; }
+.toast { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); background: var(--primary-bg); color: var(--primary-fg); padding: 7px 12px; border-radius: 8px; font-size: 12.5px; box-shadow: var(--shadow); white-space: nowrap; }
+
+/* --- 2. Engine cards --- */
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+.card { position: relative; display: grid; gap: 10px; align-content: start; padding: 14px; background: var(--bg); border: 1px solid var(--border); border-radius: 12px; cursor: pointer; }
+.card:hover { border-color: var(--border-strong); }
+.card:has(input:checked) { border-color: var(--green); box-shadow: inset 0 0 0 1px var(--green); }
+.card:has(input:focus-visible) { outline: 2px solid var(--green); outline-offset: 2px; }
+.card input { position: absolute; opacity: 0; pointer-events: none; }
+.card-head { display: flex; align-items: center; gap: 10px; }
+.card-name { font-weight: 650; }
+.card-kind { font-size: 12px; color: var(--muted); }
+.card .tick { margin-left: auto; width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--border-strong); display: grid; place-items: center; color: transparent; }
+.card:has(input:checked) .tick { background: var(--green); border-color: var(--green); color: var(--ink); }
+.facts { display: grid; gap: 6px; margin: 0; }
+.facts div { display: grid; grid-template-columns: 22px 1fr; gap: 6px; align-items: start; font-size: 13px; }
+.facts dt { color: var(--muted); padding-top: 1px; }
+.facts dd { margin: 0; }
+.facts .later { display: block; font-size: 12px; color: var(--muted); }
+.card .card-foot { display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* --- 3. Voice picker --- */
+.picker { display: grid; gap: 10px; width: 100%; max-width: 520px; }
+.picker-search { position: relative; }
+.picker-search svg { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--muted); }
+.picker-search input { padding-left: 34px; }
+.voice-list { list-style: none; margin: 0; padding: 4px; max-height: 340px; overflow: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); }
+.voice-group { padding: 8px 8px 4px; font-size: 11.5px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.voice { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 8px; border-radius: 8px; }
+.voice:hover { background: var(--field); }
+.voice label { flex: 1; min-width: 0; display: grid; grid-template-columns: auto 1fr; column-gap: 10px; align-items: center; cursor: pointer; padding: 4px 0; }
+.voice input { grid-row: span 2; accent-color: var(--green); width: 16px; height: 16px; margin: 0; }
+.voice .v-name { font-weight: 600; }
+.voice .v-desc { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.voice:has(input:checked) { background: color-mix(in srgb, var(--green) 12%, transparent); }
+.preview { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--bg); cursor: pointer; font-size: 12px; font-weight: 600; flex: none; }
+.preview[aria-pressed="true"] { border-color: var(--green); color: var(--green-text); }
+.wave { display: inline-flex; gap: 2px; align-items: center; height: 12px; }
+.wave i { display: block; width: 2px; height: 4px; border-radius: 2px; background: currentColor; }
+.preview[aria-pressed="true"] .wave i { animation: wave .9s ease-in-out infinite; }
+.wave i:nth-child(2) { animation-delay: .15s !important; } .wave i:nth-child(3) { animation-delay: .3s !important; } .wave i:nth-child(4) { animation-delay: .45s !important; }
+@keyframes wave { 0%, 100% { height: 3px; } 50% { height: 12px; } }
+.picker-foot { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; color: var(--muted); gap: 10px; }
+dialog { border: 1px solid var(--border-strong); border-radius: 14px; padding: 16px; background: var(--bg); color: var(--fg); box-shadow: var(--shadow); width: min(560px, calc(100vw - 32px)); }
+dialog::backdrop { background: rgba(26, 25, 23, .45); }
+.dialog-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+
+/* --- 4. Player --- */
+.stage { position: relative; height: 470px; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: var(--page); }
+.stage-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--bg); font-size: 12px; color: var(--muted); }
+.stage-bar .dots { display: flex; gap: 5px; } .stage-bar .dots i { width: 9px; height: 9px; border-radius: 50%; background: var(--border-strong); }
+.stage-bar .url { flex: 1; background: var(--field); border-radius: 6px; padding: 3px 10px; }
+.article { padding: 26px 40px 140px; max-width: 760px; margin: 0 auto; font-family: Georgia, "Times New Roman", serif; font-size: 17px; line-height: 1.75; color: var(--fg); height: calc(100% - 37px); overflow: auto; }
+.article h3 { font-family: system-ui, sans-serif; font-size: 26px; letter-spacing: -0.02em; margin-bottom: 4px; }
+.article .byline { font-family: system-ui, sans-serif; font-size: 13px; color: var(--muted); margin-bottom: 18px; }
+.article p { margin: 0 0 16px; }
+.article .s.current { background: var(--hl); color: #111; border-radius: 2px; }
+.article .s.word-on .w.now { text-decoration: underline 2px; text-underline-offset: 3px; }
+.article.hl-green .s.current { background: #b9f0c9; } .article.hl-blue .s.current { background: #c9e2ff; } .article.hl-pink .s.current { background: #ffd1e3; }
+.article.hl-underline .s.current { background: none; color: inherit; text-decoration: underline 3px var(--green); text-underline-offset: 4px; }
+.article.dim p .s:not(.current) { opacity: .55; }
+.player { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 3; touch-action: none; }
+.player.placed { transform: none; }
+.player-full { display: grid; gap: 6px; width: min(620px, calc(100vw - 80px)); padding: 8px 12px 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 18px; box-shadow: var(--shadow); font-family: system-ui, sans-serif; font-size: 13px; }
+.player-row { display: flex; align-items: center; gap: 6px; }
+.grip { cursor: grab; color: var(--muted); }
+.grip:active { cursor: grabbing; }
+.player .sep { width: 1px; height: 22px; background: var(--border); margin: 0 4px; }
+.player .spd { font-weight: 650; font-variant-numeric: tabular-nums; min-width: 38px; text-align: center; }
+.player .who { color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; flex: 1; min-width: 0; }
+.player .seek { padding: 0 4px; }
+.player-mini { display: flex; align-items: center; gap: 4px; padding: 5px; background: var(--bg); border: 1px solid var(--border); border-radius: 999px; box-shadow: var(--shadow); }
+.ring { --p: 0%; position: relative; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: conic-gradient(var(--green) var(--p), var(--track) 0); border: 0; cursor: pointer; padding: 0; color: var(--ink); }
+.ring::before { content: ''; position: absolute; inset: 4px; border-radius: 50%; background: var(--green); }
+.ring svg { position: relative; }
+.player-help { position: absolute; left: 12px; top: 48px; z-index: 2; max-width: 290px; font-size: 12px; background: var(--note); border: 1px solid var(--note-border); border-radius: 8px; padding: 8px 10px; font-family: system-ui, sans-serif; }
+.place-menu { display: flex; gap: 6px; align-items: center; }
+.place-menu select { width: auto; min-height: 30px; padding: 3px 8px; font-size: 12.5px; }
+
+/* --- 5. Errors --- */
+.error-stage { position: relative; height: 380px; }
+.error-card { position: absolute; left: 50%; bottom: 92px; transform: translateX(-50%); width: min(520px, calc(100% - 32px)); z-index: 4; background: var(--bg); border: 1px solid var(--border-strong); border-left: 4px solid var(--error); border-radius: 12px; box-shadow: var(--shadow); padding: 14px; display: grid; gap: 10px; font-family: system-ui, sans-serif; font-size: 13.5px; }
+.error-card.soft { border-left-color: var(--green); }
+.error-card.lockish { border-left-color: #c79a00; }
+.err-head { display: flex; gap: 10px; align-items: flex-start; }
+.err-head h4 { font-size: 15px; }
+.err-icon { color: var(--error); margin-top: 1px; }
+.error-card.soft .err-icon { color: var(--green-text); }
+.error-card.lockish .err-icon { color: #a87f00; }
+.err-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.error-card details { border-top: 1px solid var(--border); padding-top: 8px; }
+.error-card summary { cursor: pointer; font-weight: 600; font-size: 12.5px; }
+.error-card pre { margin: 8px 0 0; padding: 8px 10px; background: var(--field); border-radius: 8px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.error-stage .player { bottom: 18px; }
+
+/* --- 6. Settings --- */
+.settings { display: grid; grid-template-columns: 210px 1fr; min-height: 600px; border: 1px solid var(--border-strong); border-radius: 12px; overflow: hidden; background: var(--bg); box-shadow: var(--shadow); }
+.side { background: var(--field); border-right: 1px solid var(--border); padding: 14px 10px; display: grid; align-content: start; gap: 2px; }
+.side-tabs { display: grid; gap: 2px; }
+.side .wordmark { padding: 4px 8px 14px; font-size: 17px; }
+.side [role=tab] { display: flex; align-items: center; gap: 10px; text-align: left; border: 0; background: none; padding: 8px 10px; border-radius: 8px; cursor: pointer; color: var(--fg); }
+.side [role=tab]:hover { background: var(--bg); }
+.side [role=tab][aria-selected="true"] { background: var(--bg); font-weight: 650; box-shadow: var(--shadow-sm); }
+.side .side-sep { height: 1px; background: var(--border); margin: 8px 6px; }
+.side .badge { margin-left: auto; font-size: 11px; color: var(--muted); font-weight: 600; }
+.panel { padding: 22px 26px; display: grid; gap: 18px; align-content: start; overflow: auto; }
+.panel h3 { font-size: 19px; }
+.panel .lead { color: var(--muted); max-width: 640px; }
+.group { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--border); border-radius: 12px; }
+.group h4 { font-size: 14px; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.kpi { padding: 12px; border: 1px solid var(--border); border-radius: 10px; display: grid; gap: 2px; }
+.kpi .k-label { font-size: 12px; color: var(--muted); }
+.kpi .k-value { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.kpi .k-sub { font-size: 12px; color: var(--muted); }
+.bars { display: grid; gap: 8px; }
+.bar-row { display: grid; grid-template-columns: minmax(150px, 220px) 1fr 120px; gap: 10px; align-items: center; font-size: 13px; }
+.bar-track { height: 10px; border-radius: 999px; background: var(--track); overflow: hidden; }
+.bar-fill { height: 100%; border-radius: 999px; background: var(--green); }
+.bar-fill.free { background: repeating-linear-gradient(135deg, var(--green) 0 6px, color-mix(in srgb, var(--green) 55%, var(--bg)) 6px 12px); }
+.bar-row .num { text-align: right; font-variant-numeric: tabular-nums; }
+.meter { height: 12px; border-radius: 999px; background: var(--track); overflow: hidden; }
+.meter i { display: block; height: 100%; background: var(--green); border-radius: 999px; }
+.meter.warn i { background: #d39b00; }
+.meter.over i { background: var(--error); }
+.inline { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.inline .field { min-width: 160px; }
+.money { position: relative; } .money::before { content: '$'; position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--muted); } .money input { padding-left: 22px; }
+.check-row { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.check-row input { width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--green); flex: none; }
+.check-row .sub { display: block; font-size: 12.5px; color: var(--muted); }
+.drop { display: grid; place-items: center; gap: 6px; padding: 22px; border: 1.5px dashed var(--border-strong); border-radius: 12px; text-align: center; color: var(--muted); }
+.modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; border: 0; padding: 0; margin: 0; min-width: 0; }
+.modes legend { font-weight: 600; font-size: 12.5px; margin-bottom: 8px; padding: 0; }
+.mode { display: grid; gap: 4px; padding: 12px; background: var(--field); border: 1px solid var(--border); border-radius: 10px; cursor: pointer; }
+.mode:has(input:checked) { border-color: var(--green); box-shadow: inset 0 0 0 1px var(--green); }
+.mode .m-top { display: flex; gap: 8px; align-items: center; font-weight: 650; }
+.mode input { accent-color: var(--green); margin: 0; }
+.mode .m-note { font-size: 12.5px; color: var(--muted); }
+.lockline { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; padding: 10px 12px; border-radius: 10px; background: var(--info-bg); }
+.lockline.locked { background: var(--warn-bg); }
+.lockline .state { display: flex; gap: 8px; align-items: center; font-weight: 600; }
+table.keys { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.keys th, table.keys td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+table.keys th { font-size: 12px; color: var(--muted); font-weight: 600; }
+table.keys td.act { text-align: right; white-space: nowrap; }
+.status-dot { display: inline-flex; align-items: center; gap: 6px; }
+.status-dot::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
+.status-dot.none::before { background: var(--border-strong); }
+.chain { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; counter-reset: chain; }
+.chain li { display: grid; grid-template-columns: 34px 1fr auto; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); }
+.chain li.primary-voice { background: var(--field); }
+.chain .pos { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--primary-bg); color: var(--primary-fg); font-weight: 700; font-size: 13px; }
+.chain li.primary-voice .pos { background: var(--green); color: var(--ink); }
+.chain .c-name { font-weight: 600; }
+.chain .c-sub { font-size: 12.5px; color: var(--muted); display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.chain .c-acts { display: flex; gap: 4px; }
+.chain li.empty .c-name { color: var(--muted); font-weight: 500; }
+.chain li.moved { animation: moved .6s ease-out; }
+@keyframes moved { from { background: color-mix(in srgb, var(--green) 22%, var(--bg)); } }
+.swatches { display: flex; flex-wrap: wrap; gap: 8px; border: 0; padding: 0; margin: 0; }
+.swatches legend { font-weight: 600; font-size: 12.5px; margin-bottom: 8px; padding: 0; }
+.swatch { display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px 6px; border: 1px solid var(--border); border-radius: 999px; cursor: pointer; font-size: 13px; }
+.swatch:has(input:checked) { border-color: var(--green); box-shadow: inset 0 0 0 1px var(--green); }
+.swatch:has(input:focus-visible) { outline: 2px solid var(--green); outline-offset: 2px; }
+.swatch input { position: absolute; opacity: 0; pointer-events: none; }
+.swatch .sw { width: 22px; height: 22px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, .12); }
+.preview-box { border: 1px solid var(--border); border-radius: 10px; background: var(--page); }
+.preview-box .article { height: auto; padding: 16px 18px; font-size: 16px; }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+
+/* --- 7. Decisions --- */
+.decisions { display: grid; gap: 10px; }
+.decision { display: grid; grid-template-columns: auto 1fr; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
+.decision input { width: 18px; height: 18px; accent-color: var(--green); margin: 1px 0 0; }
+.decision .d-q { font-weight: 600; }
+.decision .d-note { font-size: 13px; color: var(--muted); }
+.copy-status { font-size: 13px; color: var(--green-text); }
+
+@media (max-width: 860px) {
+  .settings { grid-template-columns: 1fr; }
+  .side { border-right: 0; border-bottom: 1px solid var(--border); padding: 8px; }
+  .side-tabs { grid-auto-flow: column; grid-auto-columns: max-content; overflow-x: auto; }
+  .side .wordmark, .side .side-sep { display: none; }
+  .modes { grid-template-columns: 1fr; }
+  .bar-row { grid-template-columns: 1fr; gap: 4px; }
+  .bar-row .num { text-align: left; }
+  .article { padding: 20px 18px 150px; }
+}
+@media (max-width: 520px) {
+  .doc-head { position: static; }
+  .board { padding: 16px; }
+  .panel { padding: 16px; }
+  /* On a phone the player keeps play, sentence steps, speed shown, minimise and close; speed is changed from the popup. */
+  .player .who, .player .sep, .player [data-slower], .player [data-faster] { display: none; }
+  .player-full { width: calc(100vw - 72px); }
+  .player .icon-btn { width: 30px; }
+  .error-stage { height: 560px; }
+  .error-card { bottom: 84px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#content">Skip to the mockups</a>
+
+<!-- Icons, drawn once and used by reference. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="logo" viewBox="0 0 100 100"><rect width="100" height="100" rx="24" fill="#1a1917"/><g fill="#4fb56e"><rect x="18" y="35" width="10" height="30" rx="5"/><rect x="36" y="22" width="10" height="56" rx="5"/><rect x="54" y="30" width="10" height="40" rx="5"/><rect x="72" y="40" width="10" height="20" rx="5"/></g></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></symbol>
+  <symbol id="pause" viewBox="0 0 24 24"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></symbol>
+  <symbol id="stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+  <symbol id="prev" viewBox="0 0 24 24"><path d="M6 5h2v14H6zm3.5 7L18 18V6z"/></symbol>
+  <symbol id="next" viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM6 6v12l8.5-6z"/></symbol>
+  <symbol id="gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+  <symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="unlock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.7-1.5"/></symbol>
+  <symbol id="min" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="expand" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></symbol>
+  <symbol id="close" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="grip" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.4"/><circle cx="15" cy="6" r="1.4"/><circle cx="9" cy="12" r="1.4"/><circle cx="15" cy="12" r="1.4"/><circle cx="9" cy="18" r="1.4"/><circle cx="15" cy="18" r="1.4"/></symbol>
+  <symbol id="warn" viewBox="0 0 24 24"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="cloud" viewBox="0 0 24 24"><path d="M17.5 19H8a5 5 0 1 1 .9-9.9A6 6 0 0 1 20 11.5a4 4 0 0 1-2.5 7.5z"/></symbol>
+  <symbol id="offline" viewBox="0 0 24 24"><path d="M5 12.6a10 10 0 0 1 14 0M8.5 16.1a5 5 0 0 1 7 0M12 19.5h.01"/></symbol>
+  <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 19h16"/></symbol>
+  <symbol id="coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15 9.5c-.5-1-1.6-1.5-3-1.5-1.7 0-3 .8-3 2s1.3 1.7 3 2 3 .8 3 2-1.3 2-3 2c-1.4 0-2.5-.5-3-1.5M12 6.5v11"/></symbol>
+  <symbol id="key" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.3-9.3M16 7l3 3M14 9l2 2"/></symbol>
+  <symbol id="server" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></symbol>
+  <symbol id="chip" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol>
+  <symbol id="up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="voice" viewBox="0 0 24 24"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/></symbol>
+  <symbol id="move" viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M12 2 9 5M12 2l3 3M12 22l-3-3M12 22l3-3M2 12l3-3M2 12l3 3M22 12l-3-3M22 12l-3 3"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></symbol>
+  <symbol id="chart" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol>
+  <symbol id="box" viewBox="0 0 24 24"><path d="M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"/></symbol>
+  <symbol id="layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5"/></symbol>
+  <symbol id="eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+</svg>
+
+<header class="doc-head">
+  <div class="doc-head-in">
+    <div class="brand"><svg width="26" height="26" aria-hidden="true"><use href="#logo"/></svg> Narro <small>Redesign mockup · for approval · 3 December 2026</small></div>
+    <nav class="toc" aria-label="Mockup sections">
+      <a href="#popup">1 Popup</a><a href="#engines">2 Engines</a><a href="#picker">3 Voice picker</a><a href="#player">4 Player</a><a href="#errors">5 Errors</a><a href="#settings">6 Settings</a><a href="#decide">7 Decisions</a>
+    </nav>
+    <div class="seg" role="group" aria-label="Colour scheme">
+      <button type="button" data-theme-choice="auto" aria-pressed="true">Auto</button>
+      <button type="button" data-theme-choice="light" aria-pressed="false">Light</button>
+      <button type="button" data-theme-choice="dark" aria-pressed="false">Dark</button>
+    </div>
+  </div>
+</header>
+
+<main class="doc" id="content">
+  <div class="intro">
+    <h1>Narro 2.0: a proposal for the next look</h1>
+    <p>This page is a working mockup for the owner to approve before any of it is built. Everything here can be clicked, typed into and moved, but nothing is saved, nothing is sent anywhere, and every name, price-tag total and figure of use is made up for illustration (per-minute prices are the ones Narro lists today). Section 7 lists the decisions needed.</p>
+    <div class="why"><strong>The idea in one line</strong><p>The popup becomes a remote control for reading; everything you set once (engines, keys, fallbacks, spending, backups, how reading looks) moves to a full settings page.</p></div>
+  </div>
+
+  <!-- ============================== 1. POPUP ============================== -->
+  <section class="board" id="popup" aria-labelledby="popup-h">
+    <div class="board-head">
+      <h2 id="popup-h"><span class="num">1</span> The popup: a remote control</h2>
+      <p>Only what's needed while reading: read the selection or the page, what's playing now, speed, voice, and which saved server. Engine set-up, keys and model choices move to Settings.</p>
+    </div>
+    <div class="frames">
+      <div>
+        <p class="frame-label" id="pa-l">A · Text selected on the page</p>
+        <div class="popup" role="region" aria-labelledby="pa-l">
+          <div class="popup-top">
+            <div class="wordmark"><svg width="26" height="26" aria-hidden="true"><use href="#logo"/></svg> Narro</div>
+            <button type="button" class="icon-btn" aria-label="All settings" title="All settings" data-toast="Opens Settings in a tab"><svg class="i"><use href="#gear"/></svg></button>
+          </div>
+          <div class="read-actions">
+            <button type="button" class="btn primary big" data-toast="Starts reading the selection"><svg class="i f"><use href="#play"/></svg> Read selection</button>
+            <p class="sel-note"><svg class="i"><use href="#check"/></svg> 86 words selected · about 35 seconds</p>
+            <div class="row">
+              <button type="button" class="btn" data-toast="Reads the whole page">Read whole page</button>
+              <button type="button" class="btn" data-toast="Click any sentence on the page to start there">Start from…</button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <span class="label" id="pa-voice-l">Voice</span>
+            <button type="button" class="voice-button" data-open-picker aria-describedby="pa-voice-l">
+              <span class="avatar"><svg class="i"><use href="#voice"/></svg></span>
+              <span class="vb-text"><span class="vb-name" data-voice-name>Heart</span><span class="vb-sub" data-voice-sub>Kokoro · US English · free, offline</span></span>
+              <svg class="i"><use href="#down"/></svg>
+            </button>
+          </div>
+          <div class="setting-row">
+            <label class="label" for="pa-speed">Speed</label>
+            <div class="speed" data-speed>
+              <button type="button" class="icon-btn" data-step="-0.1" aria-label="Slower">−</button>
+              <input id="pa-speed" type="range" min="0.5" max="3" step="0.1" value="1.2">
+              <button type="button" class="icon-btn" data-step="0.1" aria-label="Faster">+</button>
+            </div>
+            <div class="chips" role="group" aria-label="Speed presets" data-presets>
+              <button type="button" class="chip" aria-pressed="false" data-preset="1">1×</button>
+              <button type="button" class="chip" aria-pressed="true" data-preset="1.2">1.2×</button>
+              <button type="button" class="chip" aria-pressed="false" data-preset="1.5">1.5×</button>
+              <button type="button" class="chip" aria-pressed="false" data-preset="2">2×</button>
+              <output class="hint" for="pa-speed" style="margin-left:auto;align-self:center" data-speed-out>1.2×</output>
+            </div>
+          </div>
+          <div class="popup-foot"><span class="hint">Alt + click a sentence to jump</span><button type="button" class="link" data-toast="Opens Settings in a tab">All settings</button></div>
+          <div class="toast" role="status" hidden></div>
+        </div>
+      </div>
+
+      <div>
+        <p class="frame-label" id="pb-l">B · While reading</p>
+        <div class="popup" role="region" aria-labelledby="pb-l">
+          <div class="popup-top">
+            <div class="wordmark"><svg width="26" height="26" aria-hidden="true"><use href="#logo"/></svg> Narro</div>
+            <button type="button" class="icon-btn" aria-label="All settings" title="All settings" data-toast="Opens Settings in a tab"><svg class="i"><use href="#gear"/></svg></button>
+          </div>
+          <div class="now" data-now>
+            <div class="now-top">
+              <button type="button" class="link now-text" style="text-decoration:none;text-align:left" data-toast="Goes to the tab that's reading">
+                <span class="now-status" data-now-status>Reading · sentence 14 of 41</span>
+                <span class="now-title">The Mill on the River</span>
+              </button>
+              <button type="button" class="round play" data-now-toggle aria-label="Pause reading"><svg class="i f"><use href="#pause"/></svg></button>
+              <button type="button" class="round" aria-label="Stop reading" data-toast="Stops reading"><svg class="i f"><use href="#stop"/></svg></button>
+            </div>
+            <div class="seek">
+              <span data-seek-now>1:24</span>
+              <input type="range" min="0" max="40" value="13" aria-label="Position in the page" aria-valuetext="Sentence 14 of 41, 1:24 of 4:06" data-seek>
+              <span>4:06</span>
+            </div>
+          </div>
+          <div class="setting-row">
+            <span class="label" id="pb-voice-l">Voice</span>
+            <button type="button" class="voice-button" data-open-picker aria-describedby="pb-voice-l">
+              <span class="avatar"><svg class="i"><use href="#voice"/></svg></span>
+              <span class="vb-text"><span class="vb-name" data-voice-name>Heart</span><span class="vb-sub" data-voice-sub>Kokoro · US English · free, offline</span></span>
+              <svg class="i"><use href="#down"/></svg>
+            </button>
+          </div>
+          <div class="setting-row">
+            <label class="label" for="pb-speed">Speed</label>
+            <div class="speed" data-speed>
+              <button type="button" class="icon-btn" data-step="-0.1" aria-label="Slower">−</button>
+              <input id="pb-speed" type="range" min="0.5" max="3" step="0.1" value="1">
+              <output for="pb-speed" data-speed-out>1.0×</output>
+            </div>
+          </div>
+          <p class="hint">A change of voice or speed applies from the next sentence.</p>
+          <div class="toast" role="status" hidden></div>
+        </div>
+      </div>
+
+      <div>
+        <p class="frame-label" id="pc-l">C · Local server, keys locked</p>
+        <div class="popup" role="region" aria-labelledby="pc-l">
+          <div class="popup-top">
+            <div class="wordmark"><svg width="26" height="26" aria-hidden="true"><use href="#logo"/></svg> Narro</div>
+            <button type="button" class="icon-btn" aria-label="All settings" title="All settings" data-toast="Opens Settings in a tab"><svg class="i"><use href="#gear"/></svg></button>
+          </div>
+          <div class="banner lock" data-lock-banner>
+            <svg class="i" style="margin-top:2px"><use href="#lock"/></svg>
+            <form class="b-body" data-unlock-form>
+              <span><strong>Your API keys are locked.</strong> This server needs its key.</span>
+              <label class="sr-only" for="pc-pass">Passphrase</label>
+              <div class="unlock-row"><input id="pc-pass" type="password" autocomplete="off" placeholder="Passphrase (try: demo)"><button type="submit" class="btn primary">Unlock</button></div>
+              <span class="hint" data-unlock-msg role="alert"></span>
+            </form>
+          </div>
+          <div class="read-actions">
+            <button type="button" class="btn primary big" data-toast="Starts reading the page"><svg class="i f"><use href="#play"/></svg> Read this page</button>
+            <div class="row">
+              <button type="button" class="btn" data-toast="Click any sentence on the page to start there">Start from…</button>
+              <button type="button" class="btn" data-toast="Reads from the saved position" title="Continue from 1:24">Continue</button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="pc-server">Saved server</label>
+            <select id="pc-server">
+              <option>Kokoro on the desktop</option>
+              <option>Orpheus on the home server</option>
+              <option>Kokoro, blended voices</option>
+            </select>
+          </div>
+          <div class="setting-row">
+            <span class="label" id="pc-voice-l">Voice</span>
+            <button type="button" class="voice-button" data-open-picker aria-describedby="pc-voice-l">
+              <span class="avatar"><svg class="i"><use href="#server"/></svg></span>
+              <span class="vb-text"><span class="vb-name">af_bella+af_sky</span><span class="vb-sub">Your server · 4 voices listed</span></span>
+              <svg class="i"><use href="#down"/></svg>
+            </button>
+          </div>
+          <div class="popup-foot"><span class="hint">Servers are added in Settings</span><button type="button" class="link" data-toast="Opens Settings › Voices">Manage servers</button></div>
+          <div class="toast" role="status" hidden></div>
+        </div>
+      </div>
+    </div>
+    <div class="why"><strong>Why</strong><ul>
+      <li>Today the popup is also the settings form, so it grows with every engine. Reading is the frequent task; set-up is rare.</li>
+      <li>The main button follows what's on the page: <em>Read selection</em> with text selected, <em>Read this page</em> otherwise, with the count and time shown so it's clear what will be read.</li>
+      <li>The position bar in "Now reading" can be dragged or moved with the arrow keys; screen readers hear the sentence and time.</li>
+    </ul></div>
+  </section>
+
+  <!-- ============================== 2. ENGINES ============================== -->
+  <section class="board" id="engines" aria-labelledby="engines-h">
+    <div class="board-head">
+      <h2 id="engines-h"><span class="num">2</span> Engine cards (Settings › Voices)</h2>
+      <p>The engine dropdown becomes cards that answer the three questions people ask before choosing: what does it cost, does it work offline, and what has to download. Prices are those Narro shows today; Google's double on 1 January 2027.</p>
+    </div>
+    <div class="chips" role="group" aria-label="Show engines" data-engine-filter>
+      <button type="button" class="chip" aria-pressed="true" data-filter="all">All</button>
+      <button type="button" class="chip" aria-pressed="false" data-filter="free">Free</button>
+      <button type="button" class="chip" aria-pressed="false" data-filter="offline">Works offline</button>
+      <button type="button" class="chip" aria-pressed="false" data-filter="cloud">Cloud</button>
+    </div>
+    <div class="cards" role="radiogroup" aria-label="Voice engine" data-cards></div>
+    <p class="hint" role="status" data-engine-status></p>
+  </section>
+
+  <!-- ============================== 3. VOICE PICKER ============================== -->
+  <section class="board" id="picker" aria-labelledby="picker-h">
+    <div class="board-head">
+      <h2 id="picker-h"><span class="num">3</span> Searchable voice picker, with previews</h2>
+      <p>One picker for every engine, opened from the popup, the player and Settings. Type to search by name, accent or language; filter; press <em>Preview</em> to hear a short sample before choosing.</p>
+    </div>
+    <div class="two">
+      <div data-picker-inline></div>
+      <div class="why" style="align-self:start"><strong>How it behaves</strong><ul>
+        <li>Arrow keys move through the voices (they're radio buttons); <kbd>Tab</kbd> reaches each Preview.</li>
+        <li>A preview reads one fixed sentence. Cloud previews are kept after the first play, so each costs once, a fraction of a cent.</li>
+        <li>Voices that need a download say how big it is before the first preview.</li>
+        <li>Engines that can't list their voices (some local servers) show the names you typed in Settings.</li>
+      </ul></div>
+    </div>
+  </section>
+
+  <!-- ============================== 4. PLAYER ============================== -->
+  <section class="board" id="player" aria-labelledby="player-h">
+    <div class="board-head">
+      <h2 id="player-h"><span class="num">4</span> The on-page player: movable, minimisable, seekable</h2>
+      <p>Drag it by its handle, or move it without a mouse: focus the handle and use the arrow keys, or choose a place from <em>Position</em>. Minimise it to a small round button that still shows progress. The bar under the controls jumps to any sentence.</p>
+    </div>
+    <div class="place-menu">
+      <label for="place" class="label">Position</label>
+      <select id="place" data-place>
+        <option value="bc">Bottom centre</option>
+        <option value="bl">Bottom left</option>
+        <option value="br">Bottom right</option>
+        <option value="tr">Top right</option>
+        <option value="tl">Top left</option>
+      </select>
+      <span class="hint">Remembered per site, so it never covers the same part of a page twice.</span>
+    </div>
+    <div class="stage" data-stage>
+      <div class="stage-bar" aria-hidden="true"><span class="dots"><i></i><i></i><i></i></span><span class="url">example.org/stories/the-mill-on-the-river</span></div>
+      <article class="article" data-article aria-label="Example page being read">
+        <h3>The Mill on the River</h3>
+        <p class="byline">A short story · 4 min read</p>
+        <p><span class="s">The river bent twice before it reached the old mill.</span> <span class="s">Nobody in the village remembered who had built it, and the records that might have told them burned long ago.</span> <span class="s">Each spring the water rose and covered the lower steps.</span></p>
+        <p><span class="s">Children dared each other to touch the rusted wheel.</span> <span class="s">Their parents warned them, but the warnings never worked.</span> <span class="s">One summer a stranger arrived with a box of tools.</span> <span class="s">He said he could make the wheel turn again by autumn.</span></p>
+        <p><span class="s">Most people laughed, though a few brought him bread.</span> <span class="s">By August the wheel creaked; by September it turned.</span> <span class="s">On the first cold morning, the mill ground flour for the first time in a hundred years.</span></p>
+      </article>
+      <div class="player" data-player>
+        <div class="player-full" data-player-full role="region" aria-label="Narro player">
+          <div class="player-row">
+            <button type="button" class="icon-btn grip" data-grip aria-label="Move player" aria-describedby="grip-help" title="Drag, or use the arrow keys"><svg class="i f"><use href="#grip"/></svg></button>
+            <span id="grip-help" class="sr-only">Use the arrow keys to move the player. Hold Shift for bigger steps.</span>
+            <button type="button" class="icon-btn" data-prev aria-label="Previous sentence"><svg class="i f"><use href="#prev"/></svg></button>
+            <button type="button" class="round play" data-toggle aria-label="Play"><svg class="i f"><use href="#play"/></svg></button>
+            <button type="button" class="icon-btn" data-next aria-label="Next sentence"><svg class="i f"><use href="#next"/></svg></button>
+            <span class="sep"></span>
+            <button type="button" class="icon-btn" data-slower aria-label="Slower">−</button>
+            <span class="spd" data-spd aria-live="polite">1.0×</span>
+            <button type="button" class="icon-btn" data-faster aria-label="Faster">+</button>
+            <span class="sep"></span>
+            <button type="button" class="link who" style="text-decoration:none;text-align:left" data-open-picker title="Change voice"><span data-voice-short>Kokoro · Heart</span></button>
+            <button type="button" class="icon-btn" data-min aria-label="Minimise player" title="Minimise"><svg class="i"><use href="#min"/></svg></button>
+            <button type="button" class="icon-btn" aria-label="Close player" data-close title="Close"><svg class="i"><use href="#close"/></svg></button>
+          </div>
+          <div class="seek">
+            <span data-p-now>0:00</span>
+            <input type="range" min="0" max="9" value="0" data-p-seek aria-label="Position in the page">
+            <span data-p-total>1:00</span>
+          </div>
+        </div>
+        <div class="player-mini" data-player-mini hidden>
+          <button type="button" class="ring" data-mini-toggle aria-label="Play"><svg class="i f"><use href="#play"/></svg></button>
+          <button type="button" class="icon-btn grip" data-grip aria-label="Move player" title="Drag, or use the arrow keys"><svg class="i f"><use href="#grip"/></svg></button>
+          <button type="button" class="icon-btn" data-expand aria-label="Show full player" title="Show full player"><svg class="i"><use href="#expand"/></svg></button>
+        </div>
+      </div>
+      <button type="button" class="btn small" data-reopen style="position:absolute;right:12px;top:48px" hidden>Show the player again</button>
+    </div>
+  </section>
+
+  <!-- ============================== 5. ERRORS ============================== -->
+  <section class="board" id="errors" aria-labelledby="errors-h">
+    <div class="board-head">
+      <h2 id="errors-h"><span class="num">5</span> Error panel</h2>
+      <p>When a voice fails, the player says what happened in plain words, what Narro already did about it, and what you can do, with the provider's own message one click away for a bug report.</p>
+    </div>
+    <div class="chips" role="group" aria-label="Example errors" data-err-tabs>
+      <button type="button" class="chip" aria-pressed="true" data-err="quota">Out of credit</button>
+      <button type="button" class="chip" aria-pressed="false" data-err="offline">Offline: fallback used</button>
+      <button type="button" class="chip" aria-pressed="false" data-err="locked">Keys locked</button>
+      <button type="button" class="chip" aria-pressed="false" data-err="server">Server unreachable</button>
+    </div>
+    <div class="stage error-stage">
+      <div class="stage-bar" aria-hidden="true"><span class="dots"><i></i><i></i><i></i></span><span class="url">example.org/stories/the-mill-on-the-river</span></div>
+      <div class="article" aria-hidden="true" style="opacity:.6"><p>The river bent twice before it reached the old mill. Nobody in the village remembered who had built it, and the records that might have told them burned long ago. <span style="background:var(--hl);color:#111">Each spring the water rose and covered the lower steps.</span></p></div>
+      <div class="error-card" role="alert" data-err-card></div>
+      <div class="player">
+        <div class="player-full" aria-hidden="true">
+          <div class="player-row">
+            <span class="icon-btn grip"><svg class="i f"><use href="#grip"/></svg></span>
+            <span class="icon-btn"><svg class="i f"><use href="#prev"/></svg></span>
+            <span class="round play" style="display:grid"><svg class="i f"><use href="#play"/></svg></span>
+            <span class="icon-btn"><svg class="i f"><use href="#next"/></svg></span>
+            <span class="sep"></span><span class="spd">1.0×</span><span class="sep"></span>
+            <span class="who" data-err-who>OpenAI · marin</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================== 6. SETTINGS ============================== -->
+  <section class="board" id="settings" aria-labelledby="settings-h">
+    <div class="board-head">
+      <h2 id="settings-h"><span class="num">6</span> Settings, on the desktop only</h2>
+      <p>A full page with its own sections. None of these appear in the popup: they're set once and checked now and then.</p>
+    </div>
+    <div class="settings">
+      <div class="side">
+        <div class="wordmark"><svg width="24" height="24" aria-hidden="true"><use href="#logo"/></svg> Settings</div>
+        <div class="side-tabs" role="tablist" aria-label="Settings sections" aria-orientation="vertical" data-side>
+        <button type="button" role="tab" id="t-usage" aria-controls="s-usage" aria-selected="true"><svg class="i"><use href="#chart"/></svg> Usage &amp; spend</button>
+        <button type="button" role="tab" id="t-fallback" aria-controls="s-fallback" aria-selected="false" tabindex="-1"><svg class="i"><use href="#layers"/></svg> Fallbacks</button>
+        <button type="button" role="tab" id="t-display" aria-controls="s-display" aria-selected="false" tabindex="-1"><svg class="i"><use href="#eye"/></svg> Reading display</button>
+        <button type="button" role="tab" id="t-keys" aria-controls="s-keys" aria-selected="false" tabindex="-1"><svg class="i"><use href="#key"/></svg> API keys <span class="badge">Unlocked</span></button>
+        <button type="button" role="tab" id="t-backup" aria-controls="s-backup" aria-selected="false" tabindex="-1"><svg class="i"><use href="#box"/></svg> Backups</button>
+        <div class="side-sep" role="presentation"></div>
+        <button type="button" role="tab" id="t-voices" aria-controls="s-voices" aria-selected="false" tabindex="-1"><svg class="i"><use href="#voice"/></svg> Voices</button>
+        </div>
+      </div>
+
+      <!-- Usage & spend -->
+      <div class="panel" role="tabpanel" id="s-usage" aria-labelledby="t-usage">
+        <div class="inline" style="justify-content:space-between;align-items:center">
+          <h3>Usage &amp; spend</h3>
+          <label class="field" style="min-width:0"><span class="sr-only">Period</span>
+            <select data-period style="width:auto"><option value="month">December 2026 (so far)</option><option value="last">November 2026</option><option value="year">Last 12 months</option></select></label>
+        </div>
+        <p class="lead">An estimate from the audio Narro has made and each provider's published price per minute. Your provider's bill is the final word. These figures never leave this computer.</p>
+        <div class="kpis" data-kpis></div>
+        <div class="group">
+          <h4>By voice</h4>
+          <div class="bars" data-bars></div>
+          <p class="hint">Striped: free voices, counted for minutes only.</p>
+        </div>
+        <div class="group">
+          <h4>Monthly limit</h4>
+          <div class="meter" data-meter role="img"><i></i></div>
+          <p class="hint" data-meter-text></p>
+          <div class="inline">
+            <label class="field" style="max-width:160px"><span>Limit per month</span><span class="money"><input type="number" min="0" step="0.5" value="5" data-limit></span></label>
+            <label class="field"><span>When it's reached</span>
+              <select><option>Switch to the first free fallback</option><option>Pause and ask me</option><option>Only warn me</option></select></label>
+          </div>
+          <label class="switch-row">Warn me at 80% of the limit <input type="checkbox" role="switch" checked></label>
+        </div>
+      </div>
+
+      <!-- Fallbacks -->
+      <div class="panel" role="tabpanel" id="s-fallback" aria-labelledby="t-fallback" hidden>
+        <h3>Fallbacks</h3>
+        <p class="lead">If the voice in use fails (no credit, offline, a server that doesn't answer, locked keys), Narro carries on with the next voice here, in order, and tells you. Up to three.</p>
+        <ol class="chain" data-chain aria-label="Voices, in the order Narro tries them"></ol>
+        <p class="sr-only" role="status" data-chain-status></p>
+        <div class="group">
+          <label class="field"><span>Go back to the first voice</span>
+            <select><option>At the next paragraph</option><option selected>At the next page</option><option>Only when I choose</option></select></label>
+          <label class="switch-row"><span>Tell me when a fallback is used<span class="sub">A short note on the player, which can be dismissed.</span></span><input type="checkbox" role="switch" checked></label>
+          <label class="switch-row"><span>Ask before falling back to a paid voice<span class="sub">So a free voice failing never starts spending.</span></span><input type="checkbox" role="switch" checked></label>
+        </div>
+      </div>
+
+      <!-- Reading display -->
+      <div class="panel" role="tabpanel" id="s-display" aria-labelledby="t-display" hidden>
+        <h3>Reading display</h3>
+        <p class="lead">How the page looks while Narro reads it.</p>
+        <div class="two">
+          <div class="group">
+            <fieldset class="swatches" data-hl>
+              <legend>Highlight the sentence being read</legend>
+              <label class="swatch"><input type="radio" name="hl" value="yellow" checked><span class="sw" style="background:#ffe066"></span> Yellow</label>
+              <label class="swatch"><input type="radio" name="hl" value="green"><span class="sw" style="background:#b9f0c9"></span> Green</label>
+              <label class="swatch"><input type="radio" name="hl" value="blue"><span class="sw" style="background:#c9e2ff"></span> Blue</label>
+              <label class="swatch"><input type="radio" name="hl" value="pink"><span class="sw" style="background:#ffd1e3"></span> Pink</label>
+              <label class="swatch"><input type="radio" name="hl" value="underline"><span class="sw" style="background:linear-gradient(transparent 60%, #4fb56e 60% 75%, transparent 75%)"></span> Underline only</label>
+            </fieldset>
+            <label class="switch-row"><span>Underline each word as it's spoken<span class="sub">Voices that report word timings: Kokoro, Piper, System.</span></span><input type="checkbox" role="switch" data-words></label>
+            <label class="switch-row"><span>Fade the rest of the page<span class="sub">Keeps the eye on the sentence being read.</span></span><input type="checkbox" role="switch" data-dim></label>
+            <label class="switch-row">Scroll to follow the reading <input type="checkbox" role="switch" checked></label>
+            <label class="field"><span>Player size</span>
+              <select><option>Compact</option><option selected>Standard</option><option>Large (bigger buttons)</option></select></label>
+            <label class="switch-row">Show the position bar on the player <input type="checkbox" role="switch" checked></label>
+          </div>
+          <div>
+            <p class="label" style="margin-bottom:6px">Preview</p>
+            <div class="preview-box"><div class="article" data-display-preview><p><span class="s">The river bent twice before it reached the old mill.</span> <span class="s current"><span class="w">Nobody</span> <span class="w now">in</span> <span class="w">the</span> <span class="w">village</span> <span class="w">remembered</span> <span class="w">who</span> <span class="w">had</span> <span class="w">built</span> <span class="w">it.</span></span> <span class="s">Each spring the water rose and covered the lower steps.</span></p></div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- API keys -->
+      <div class="panel" role="tabpanel" id="s-keys" aria-labelledby="t-keys" hidden>
+        <h3>API keys</h3>
+        <p class="lead">The 1.6 key controls, laid out for the wider page, with every saved key in one list.</p>
+        <fieldset class="modes" data-modes>
+          <legend>Keep API keys</legend>
+          <label class="mode"><span class="m-top"><input type="radio" name="km" value="remember"> Remember</span><span class="m-note">Saved on this computer until you delete them.</span></label>
+          <label class="mode"><span class="m-top"><input type="radio" name="km" value="session"> Until the browser closes</span><span class="m-note">Kept in memory only; enter them again each time Chrome starts.</span></label>
+          <label class="mode"><span class="m-top"><input type="radio" name="km" value="passphrase" checked> Passphrase</span><span class="m-note">Saved encrypted; locks again after a while without use.</span></label>
+        </fieldset>
+        <div class="lockline" data-lockline>
+          <span class="state"><svg class="i"><use href="#unlock"/></svg> <span data-lock-text>Unlocked. Locks again after 5 minutes without use.</span></span>
+          <span class="inline" style="align-items:center">
+            <label class="sr-only" for="lock-after">Lock again</label>
+            <select id="lock-after" style="width:auto"><option>After 1 minute without use</option><option selected>After 5 minutes without use</option><option>After 15 minutes without use</option><option>After 1 hour without use</option><option>Only when the browser closes</option></select>
+            <button type="button" class="btn" data-lock-toggle>Lock now</button>
+          </span>
+        </div>
+        <table class="keys">
+          <caption class="sr-only">Saved API keys</caption>
+          <thead><tr><th scope="col">Service</th><th scope="col">Key</th><th scope="col">Last used</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+          <tbody data-keys-body>
+            <tr><td>OpenAI</td><td><span class="status-dot">Saved</span></td><td>Today</td><td class="act"><button type="button" class="btn small">Test</button> <button type="button" class="btn small">Replace</button> <button type="button" class="btn small ghost">Delete</button></td></tr>
+            <tr><td>Google Gemini</td><td><span class="status-dot">Saved</span></td><td>2 days ago</td><td class="act"><button type="button" class="btn small">Test</button> <button type="button" class="btn small">Replace</button> <button type="button" class="btn small ghost">Delete</button></td></tr>
+            <tr><td>ElevenLabs</td><td><span class="status-dot none">Not set</span></td><td>—</td><td class="act"><button type="button" class="btn small">Add key</button></td></tr>
+            <tr><td>OpenRouter</td><td><span class="status-dot none">Not set</span></td><td>—</td><td class="act"><button type="button" class="btn small">Add key</button></td></tr>
+            <tr><td>Orpheus on the home server</td><td><span class="status-dot">Saved</span></td><td>Last week</td><td class="act"><button type="button" class="btn small">Test</button> <button type="button" class="btn small">Replace</button> <button type="button" class="btn small ghost">Delete</button></td></tr>
+          </tbody>
+        </table>
+        <p class="hint">Forgot the passphrase? <button type="button" class="link">Reset keys…</button> asks you to tick a box first, then deletes them all.</p>
+      </div>
+
+      <!-- Backups -->
+      <div class="panel" role="tabpanel" id="s-backup" aria-labelledby="t-backup" hidden>
+        <h3>Backups</h3>
+        <p class="lead">A backup is a file you keep. Use it to move Narro to another computer or to undo a change. Last downloaded: 14 November 2026.</p>
+        <div class="group">
+          <h4>Download a backup</h4>
+          <label class="check-row"><input type="checkbox" checked> <span>Settings and voices<span class="sub">Engines, models, voices, speed, reading display, fallbacks, spending limit.</span></span></label>
+          <label class="check-row"><input type="checkbox" checked> <span>Saved servers<span class="sub">Names, addresses, models and voice lists.</span></span></label>
+          <label class="check-row"><input type="checkbox" checked> <span>Reading positions<span class="sub">Where you stopped on each page.</span></span></label>
+          <label class="check-row"><input type="checkbox" data-include-keys> <span>API keys, encrypted<span class="sub">Off by default. The file can only be opened with a passphrase you set now.</span></span></label>
+          <div class="field" data-backup-pass hidden style="max-width:320px"><label for="bk-pass">Passphrase for this file</label><input id="bk-pass" type="password" autocomplete="new-password"></div>
+          <div><button type="button" class="btn primary"><svg class="i"><use href="#download"/></svg> Download backup</button></div>
+        </div>
+        <div class="group">
+          <h4>Restore</h4>
+          <div class="drop"><svg class="i" style="width:22px;height:22px"><use href="#box"/></svg><span>Drop a Narro backup here, or <button type="button" class="link">choose a file</button></span><span class="hint">Nothing changes until you've seen what the file contains and pressed Restore.</span></div>
+        </div>
+      </div>
+
+      <!-- Voices (pointer to section 2) -->
+      <div class="panel" role="tabpanel" id="s-voices" aria-labelledby="t-voices" hidden>
+        <h3>Voices</h3>
+        <p class="lead">The engine cards (section 2), the voice picker (section 3), model choice, and each engine's own settings: saved servers, device, style instructions. Shown above rather than repeated here.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================== 7. DECISIONS ============================== -->
+  <section class="board" id="decide" aria-labelledby="decide-h">
+    <div class="board-head">
+      <h2 id="decide-h"><span class="num">7</span> Decisions for the owner</h2>
+      <p>Tick what's approved and add notes, then copy the summary to send back. Nothing is built from this mockup until it's approved.</p>
+    </div>
+    <div class="decisions" data-decisions>
+      <label class="decision"><input type="checkbox" data-d="Popup as a remote control; set-up moves to Settings"><span><span class="d-q">1 · Popup as a remote control</span><br><span class="d-note">Engine set-up, keys and models leave the popup. Only voice, speed and saved server remain.</span></span></label>
+      <label class="decision"><input type="checkbox" data-d="Engine cards with price, offline and download"><span><span class="d-q">2 · Engine cards</span><br><span class="d-note">Replace the engine dropdown with cards. Prices come from models.json, as today.</span></span></label>
+      <label class="decision"><input type="checkbox" data-d="One searchable voice picker with previews"><span><span class="d-q">3 · Voice picker with previews</span><br><span class="d-note">Cloud previews cost a fraction of a cent once each. Approve paid previews, or limit previews to free voices?</span></span></label>
+      <label class="decision"><input type="checkbox" data-d="Movable, minimisable, seekable player"><span><span class="d-q">4 · Player</span><br><span class="d-note">Position remembered per site. Seeking moves by sentence, not by second, so it never starts mid-word.</span></span></label>
+      <label class="decision"><input type="checkbox" data-d="Error panel with actions and details"><span><span class="d-q">5 · Error panel</span><br><span class="d-note">Plain words first, the provider's message under Details, Copy for bug reports (keys are never included).</span></span></label>
+      <label class="decision"><input type="checkbox" data-d="Fallbacks: three ordered slots after the main voice"><span><span class="d-q">6 · Fallbacks: three slots after the main voice</span><br><span class="d-note">Read here as the main voice plus up to three fallbacks. If "three" should include the main voice, it becomes two fallbacks.</span></span></label>
+      <label class="decision"><input type="checkbox" data-d="Usage and spend, estimated locally, with a monthly limit"><span><span class="d-q">7 · Usage and spend</span><br><span class="d-note">Counted on this computer only; no provider account access. A limit can switch to a free voice.</span></span></label>
+      <label class="decision"><input type="checkbox" data-d="Backups as files; keys only when chosen and encrypted"><span><span class="d-q">8 · Backups</span><br><span class="d-note">No Chrome sync in this proposal; it would need its own decision about keys.</span></span></label>
+    </div>
+    <label class="field"><span>Notes</span><textarea rows="3" data-notes placeholder="Anything to change before approval"></textarea></label>
+    <div class="inline" style="align-items:center"><button type="button" class="btn primary" data-copy><svg class="i"><use href="#copy"/></svg> Copy summary</button><span class="copy-status" role="status" data-copy-status></span></div>
+  </section>
+</main>
+
+<dialog data-picker-dialog aria-labelledby="dlg-h">
+  <div class="dialog-head"><h2 id="dlg-h" style="font-size:17px" data-dialog-title>Choose a voice</h2><button type="button" class="icon-btn" data-close-dialog aria-label="Close"><svg class="i"><use href="#close"/></svg></button></div>
+  <div data-picker-dialog-body></div>
+  <div style="display:flex;justify-content:flex-end;gap:6px;margin-top:12px"><button type="button" class="btn" data-cancel-dialog>Cancel</button><button type="button" class="btn primary" data-done-dialog>Done</button></div>
+</dialog>
+
+<script>
+(() => {
+  'use strict';
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+  const icon = (id, filled) => `<svg class="i${filled ? ' f' : ''}" aria-hidden="true"><use href="#${id}"/></svg>`;
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // --- Colour scheme (remembered in this browser only) ---
+  function setTheme(choice) {
+    if (choice === 'auto') document.documentElement.removeAttribute('data-theme');
+    else document.documentElement.dataset.theme = choice;
+    for (const b of $$('[data-theme-choice]')) b.setAttribute('aria-pressed', String(b.dataset.themeChoice === choice));
+    try { localStorage.setItem('narro-mockup-theme', choice); } catch { /* private window */ }
+  }
+  for (const b of $$('[data-theme-choice]')) b.addEventListener('click', () => setTheme(b.dataset.themeChoice));
+  try { const saved = localStorage.getItem('narro-mockup-theme'); if (saved) setTheme(saved); } catch { /* ignore */ }
+
+  // --- Popup: toasts stand in for what each button would do ---
+  for (const el of $$('[data-toast]')) {
+    el.addEventListener('click', () => {
+      const toast = $('.toast', el.closest('.popup'));
+      if (!toast) return;
+      toast.textContent = `Mockup: ${el.dataset.toast}`;
+      toast.hidden = false;
+      clearTimeout(toast.timer);
+      toast.timer = setTimeout(() => { toast.hidden = true; }, 1800);
+    });
+  }
+  const fill = (range) => range.style.setProperty('--fill', `${((range.value - range.min) / (range.max - range.min)) * 100}%`);
+  for (const box of $$('[data-speed]')) {
+    const popup = box.closest('.popup');
+    const range = $('input[type=range]', box);
+    const out = $('[data-speed-out]', popup);
+    const presets = $$('[data-preset]', popup);
+    const show = () => {
+      out.textContent = `${Number(range.value).toFixed(1)}×`;
+      range.setAttribute('aria-valuetext', `${Number(range.value).toFixed(1)} times`);
+      for (const p of presets) p.setAttribute('aria-pressed', String(Math.abs(p.dataset.preset - range.value) < 0.01));
+      fill(range);
+    };
+    range.addEventListener('input', show);
+    for (const b of $$('[data-step]', box)) b.addEventListener('click', () => { range.value = (Number(range.value) + Number(b.dataset.step)).toFixed(1); show(); });
+    for (const p of presets) p.addEventListener('click', () => { range.value = p.dataset.preset; show(); });
+    show();
+  }
+  // "Now reading" in frame B.
+  const nowToggle = $('[data-now-toggle]');
+  nowToggle.addEventListener('click', () => {
+    const playing = nowToggle.getAttribute('aria-label') === 'Pause reading';
+    nowToggle.setAttribute('aria-label', playing ? 'Resume reading' : 'Pause reading');
+    nowToggle.innerHTML = icon(playing ? 'play' : 'pause', true);
+    const status = $('[data-now-status]');
+    status.classList.toggle('paused', playing);
+    status.textContent = `${playing ? 'Paused' : 'Reading'} · sentence ${Number($('[data-seek]').value) + 1} of 41`;
+  });
+  const clock = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+  const popupSeek = $('[data-seek]');
+  const showPopupSeek = () => {
+    const i = Number(popupSeek.value);
+    const t = Math.round((i / 41) * 246);
+    $('[data-seek-now]').textContent = clock(t);
+    popupSeek.setAttribute('aria-valuetext', `Sentence ${i + 1} of 41, ${clock(t)} of 4:06`);
+    const status = $('[data-now-status]');
+    status.textContent = `${status.classList.contains('paused') ? 'Paused' : 'Reading'} · sentence ${i + 1} of 41`;
+    fill(popupSeek);
+  };
+  popupSeek.addEventListener('input', showPopupSeek);
+  showPopupSeek();
+  // Frame C: unlocking.
+  $('[data-unlock-form]').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const input = $('#pc-pass');
+    const msg = $('[data-unlock-msg]');
+    if (input.value !== 'demo') {
+      msg.textContent = "That passphrase isn't right.";
+      input.setAttribute('aria-invalid', 'true');
+      input.select();
+      return;
+    }
+    const banner = $('[data-lock-banner]');
+    banner.className = 'banner info';
+    banner.innerHTML = `${icon('unlock')}<span class="b-body"><span><strong>Keys unlocked.</strong> They lock again after 5 minutes without use.</span></span>`;
+  });
+
+  // --- Engines (prices and sizes from Narro's models.json, 1 December 2026) ---
+  const ENGINES = [
+    { id: 'openai', name: 'OpenAI', kind: 'Cloud · needs an API key', icon: 'cloud', price: '$0.024 a minute ($1.44 an hour)', later: 'gpt-realtime-2.1-mini; gpt-realtime-2.1 is $0.0768', offline: false, download: 'Nothing', tags: ['cloud'] },
+    { id: 'gemini', name: 'Google Gemini', kind: 'Cloud · needs an API key', icon: 'cloud', price: 'From $0.009 a minute', later: 'Doubles to $0.018 on 1 Jan 2027 (Flash-Lite)', offline: false, download: 'Nothing', tags: ['cloud'] },
+    { id: 'elevenlabs', name: 'ElevenLabs', kind: 'Cloud · needs an API key', icon: 'cloud', price: 'Depends on your plan', later: 'Billed by ElevenLabs in characters', offline: false, download: 'Nothing', tags: ['cloud'] },
+    { id: 'openrouter', name: 'OpenRouter', kind: 'Cloud · one key, many providers', icon: 'cloud', price: 'Priced per model', later: 'Shown when you pick a model', offline: false, download: 'Nothing', tags: ['cloud'] },
+    { id: 'kokoro', name: 'Kokoro', kind: 'In your browser', icon: 'chip', price: 'Free', offline: true, download: '92 MB once', downloadLater: '326 MB with WebGPU', tags: ['free', 'offline'] },
+    { id: 'piper', name: 'Piper', kind: 'In your browser · 17 voices', icon: 'chip', price: 'Free', offline: true, download: '63–121 MB per voice', tags: ['free', 'offline'] },
+    { id: 'supertonic', name: 'Supertonic', kind: 'In your browser · 5 languages', icon: 'chip', price: 'Free', offline: true, download: '263 MB once', tags: ['free', 'offline'] },
+    { id: 'kitten', name: 'Kitten TTS Nano', kind: 'In your browser · smallest', icon: 'chip', price: 'Free', offline: true, download: '28 MB once', tags: ['free', 'offline'] },
+    { id: 'server', name: 'Your server', kind: 'On your computer or network', icon: 'server', price: 'Free (your hardware)', offline: true, offlineText: 'Works without the internet, on your network', download: 'Nothing in Chrome', tags: ['free', 'offline'] },
+    { id: 'system', name: 'System voices', kind: 'Built into your computer', icon: 'voice', price: 'Free', offline: true, offlineText: 'Mostly; some system voices are online', download: 'Nothing', tags: ['free', 'offline'] },
+  ];
+  const cards = $('[data-cards]');
+  cards.innerHTML = ENGINES.map((e) => `
+    <label class="card" data-tags="${e.tags.join(' ')}">
+      <input type="radio" name="engine" value="${e.id}"${e.id === 'kokoro' ? ' checked' : ''}>
+      <span class="card-head"><span class="avatar">${icon(e.icon)}</span><span><span class="card-name">${e.name}</span><br><span class="card-kind">${e.kind}</span></span><span class="tick">${icon('check')}</span></span>
+      <dl class="facts">
+        <div><dt>${icon('coin')}<span class="sr-only">Price</span></dt><dd>${e.price}${e.later ? `<span class="later">${e.later}</span>` : ''}</dd></div>
+        <div><dt>${icon('offline')}<span class="sr-only">Offline</span></dt><dd>${e.offline ? (e.offlineText || 'Works offline after the download') : 'Needs the internet'}</dd></div>
+        <div><dt>${icon('download')}<span class="sr-only">Download</span></dt><dd>${e.download}${e.downloadLater ? `<span class="later">${e.downloadLater}</span>` : ''}</dd></div>
+      </dl>
+    </label>`).join('');
+  const engineStatus = $('[data-engine-status]');
+  cards.addEventListener('change', (event) => {
+    const e = ENGINES.find((x) => x.id === event.target.value);
+    engineStatus.textContent = `Mockup: ${e.name} chosen. ${e.tags.includes('cloud') ? 'Settings would now ask for its API key.' : 'No key needed.'}`;
+  });
+  for (const chip of $$('[data-filter]')) {
+    chip.addEventListener('click', () => {
+      for (const c of $$('[data-filter]')) c.setAttribute('aria-pressed', String(c === chip));
+      const f = chip.dataset.filter;
+      let shown = 0;
+      for (const card of $$('.card', cards)) {
+        card.hidden = f !== 'all' && !card.dataset.tags.split(' ').includes(f);
+        if (!card.hidden) shown += 1;
+      }
+      engineStatus.textContent = `${shown} engine${shown === 1 ? '' : 's'} shown.`;
+    });
+  }
+
+  // --- Voices for the picker (Narro's own voice lists; tags as shown in the app) ---
+  const V = (engine, name, desc, tag, group) => ({ engine, name, desc, tag, group: group || engine, id: `${engine}:${name}` });
+  const VOICES = [
+    ...[['Heart', 'US English · female'], ['Bella', 'US English · female'], ['Nicole', 'US English · female'], ['Sarah', 'US English · female'], ['Michael', 'US English · male'], ['Adam', 'US English · male'], ['Emma', 'UK English · female'], ['Isabella', 'UK English · female'], ['Alice', 'UK English · female'], ['Lily', 'UK English · female'], ['George', 'UK English · male'], ['Fable', 'UK English · male'], ['Lewis', 'UK English · male'], ['Daniel', 'UK English · male']].map(([n, d]) => V('Kokoro', n, d, 'Free · offline')),
+    ...[['Alba', 'UK English (Scottish) · female · 63 MB'], ['Jenny', 'UK English · female · 63 MB'], ['Cori', 'UK English · female · higher quality · 114 MB'], ['Northern English male', 'UK English (Northern) · male · 63 MB'], ['Lessac', 'US English · female · 63 MB'], ['Ryan', 'US English · male · higher quality · 121 MB'], ['Thorsten', 'German · male · 114 MB'], ['Siwis', 'French · female · 63 MB'], ['Paola', 'Italian · female · 64 MB'], ['Faber', 'Portuguese (Brazil) · male · 63 MB'], ['Pratham', 'Hindi · male · 64 MB']].map(([n, d]) => V('Piper', n, d, 'Free · offline')),
+    ...[['Jasper', 'US English · male'], ['Bella', 'US English · female'], ['Luna', 'US English · female'], ['Hugo', 'US English · male']].map(([n, d]) => V('Kitten TTS Nano', n, d, 'Free · offline')),
+    ...['marin', 'cedar', 'alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse'].map((n) => V('OpenAI', n, `gpt-realtime-2.1-mini${n === 'marin' || n === 'cedar' ? ' · recommended by OpenAI' : ''}`, '$0.024/min')),
+    ...['Leda', 'Puck', 'Kore', 'Charon', 'Aoede', 'Zephyr', 'Fenrir', 'Orus'].map((n) => V('Google Gemini', n, 'Gemini 3.8 Flash TTS · many languages', '$0.0135/min')),
+  ];
+  const FILTERS = [
+    ['uk', 'UK English', (v) => /UK English/.test(v.desc)],
+    ['us', 'US English', (v) => /US English/.test(v.desc)],
+    ['other', 'Other languages', (v) => /German|French|Italian|Portuguese|Hindi|many languages/.test(v.desc)],
+    ['free', 'Free', (v) => v.tag.startsWith('Free')],
+  ];
+  // The main voice is shared by every picker; choosing a fallback in the dialog picks for that slot only.
+  let mainVoice = 'Kokoro:Heart';
+  let pickerCount = 0;
+  const pickers = [];
+  const previewStop = new Set();
+  const mainAccess = {
+    get: () => mainVoice,
+    set: (id) => { mainVoice = id; updateVoiceLabels(); for (const p of pickers) p.render(); },
+  };
+
+  function stopAllPreviews() { for (const stop of [...previewStop]) stop(); }
+
+  function makePicker(host, access = mainAccess) {
+    const n = ++pickerCount;
+    host.innerHTML = `
+      <div class="picker">
+        <div class="picker-search">${icon('search')}<label class="sr-only" for="vs-${n}">Search voices</label><input id="vs-${n}" type="search" placeholder="Search by name, accent or language" autocomplete="off"></div>
+        <div class="chips" role="group" aria-label="Filter voices">${FILTERS.map(([id, label]) => `<button type="button" class="chip" aria-pressed="false" data-vf="${id}">${label}</button>`).join('')}</div>
+        <ul class="voice-list" role="radiogroup" aria-label="Voices"></ul>
+        <div class="picker-foot"><span role="status" data-count></span><span data-chosen></span></div>
+      </div>`;
+    const list = $('.voice-list', host);
+    const search = $('input[type=search]', host);
+    const active = new Set();
+    function render() {
+      const chosen = access.get();
+      const q = search.value.trim().toLowerCase();
+      const shown = VOICES.filter((v) => (!q || `${v.name} ${v.desc} ${v.engine}`.toLowerCase().includes(q))
+        && [...active].every((id) => FILTERS.find((f) => f[0] === id)[2](v)));
+      const groups = [...new Set(shown.map((v) => v.group))];
+      list.innerHTML = groups.map((g) => `<li class="voice-group" role="presentation">${g}</li>${shown.filter((v) => v.group === g).map((v, i) => `
+        <li class="voice">
+          <label><input type="radio" name="voice-${n}" value="${v.id}"${v.id === chosen ? ' checked' : ''}>
+            <span class="v-name">${v.name}</span><span class="v-desc">${v.desc} · ${v.tag}</span></label>
+          <button type="button" class="preview" aria-pressed="false" data-preview="${v.id}" aria-label="Preview ${v.name} (${g})"><span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="pv-text">Preview</span></button>
+        </li>`).join('')}`).join('');
+      // Keep one voice tabbable even when the chosen one is filtered out.
+      if (!$('input:checked', list)) { const first = $('input', list); if (first) first.tabIndex = 0; }
+      $('[data-count]', host).textContent = shown.length ? `${shown.length} voice${shown.length === 1 ? '' : 's'}` : 'No voices match. Try fewer filters.';
+      const c = VOICES.find((v) => v.id === chosen);
+      $('[data-chosen]', host).textContent = c ? `Chosen: ${c.name} (${c.engine})` : 'None chosen yet';
+    }
+    search.addEventListener('input', render);
+    for (const chip of $$('[data-vf]', host)) {
+      chip.addEventListener('click', () => {
+        const on = chip.getAttribute('aria-pressed') !== 'true';
+        chip.setAttribute('aria-pressed', String(on));
+        if (on) active.add(chip.dataset.vf); else active.delete(chip.dataset.vf);
+        render();
+      });
+    }
+    list.addEventListener('change', (event) => {
+      access.set(event.target.value);
+      render();
+      // Re-rendering replaced the radio; keep the keyboard on the one just chosen.
+      $(`input[value="${CSS.escape(event.target.value)}"]`, list)?.focus();
+    });
+    list.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-preview]');
+      if (!button) return;
+      const playing = button.getAttribute('aria-pressed') === 'true';
+      stopAllPreviews();
+      if (playing) return;
+      button.setAttribute('aria-pressed', 'true');
+      $('.pv-text', button).textContent = 'Stop';
+      const stop = () => {
+        button.setAttribute('aria-pressed', 'false');
+        $('.pv-text', button).textContent = 'Preview';
+        clearTimeout(timer);
+        previewStop.delete(stop);
+      };
+      const timer = setTimeout(stop, reduced ? 1500 : 3200);
+      previewStop.add(stop);
+    });
+    render();
+    const picker = { host, render };
+    pickers.push(picker);
+    return picker;
+  }
+  function updateVoiceLabels() {
+    const v = VOICES.find((x) => x.id === mainVoice);
+    if (!v) return;
+    for (const el of $$('[data-voice-name]')) el.textContent = v.name;
+    for (const el of $$('[data-voice-sub]')) el.textContent = `${v.engine} · ${v.desc.split(' · ').slice(0, 1).join('')} · ${v.tag.toLowerCase()}`;
+    for (const el of $$('[data-voice-short]')) el.textContent = `${v.engine} · ${v.name}`;
+  }
+  makePicker($('[data-picker-inline]'));
+
+  // The same picker in a dialog, from the popups, the player and the fallbacks. For the main voice a
+  // choice applies at once; for a fallback slot it applies with "Use this voice".
+  const dialog = $('[data-picker-dialog]');
+  let slotDone = null; // set while choosing for a fallback slot
+  let slotPick = null;
+  const dialogPicker = makePicker($('[data-picker-dialog-body]'), {
+    get: () => (slotDone ? slotPick : mainVoice),
+    set: (id) => { if (slotDone) slotPick = id; else mainAccess.set(id); },
+  });
+  function openPicker(onDone, title = 'Choose a voice') {
+    slotDone = onDone || null;
+    slotPick = null;
+    $('[data-dialog-title]').textContent = title;
+    $('[data-done-dialog]').textContent = slotDone ? 'Use this voice' : 'Done';
+    $('[data-cancel-dialog]').hidden = !slotDone;
+    dialogPicker.render();
+    dialog.showModal();
+    $('input[type=search]', dialog).focus();
+  }
+  for (const b of $$('[data-open-picker]')) b.addEventListener('click', () => openPicker(null));
+  $('[data-close-dialog]').addEventListener('click', () => dialog.close());
+  $('[data-cancel-dialog]').addEventListener('click', () => dialog.close());
+  $('[data-done-dialog]').addEventListener('click', () => {
+    const done = slotDone;
+    const pick = VOICES.find((v) => v.id === slotPick);
+    dialog.close();
+    if (done && pick) done(pick);
+  });
+  dialog.addEventListener('close', () => { stopAllPreviews(); slotDone = null; });
+
+  // --- Player ---
+  const stage = $('[data-stage]');
+  const player = $('[data-player]');
+  const sentences = $$('.s', $('[data-article]'));
+  const seek = $('[data-p-seek]');
+  const SECONDS = [4, 7, 4, 4, 4, 4, 5, 4, 4, 9]; // made-up timings per sentence
+  sentences.length = SECONDS.length;
+  const startOf = (i) => SECONDS.slice(0, i).reduce((a, b) => a + b, 0);
+  const total = startOf(SECONDS.length);
+  $('[data-p-total]').textContent = clock(total);
+  seek.max = String(SECONDS.length - 1);
+  let current = 0;
+  let playing = false;
+  let tick = null;
+  let speed = 1;
+  function showSentence(i, { scroll = true } = {}) {
+    current = Math.max(0, Math.min(SECONDS.length - 1, i));
+    sentences.forEach((s, k) => s.classList.toggle('current', k === current));
+    seek.value = String(current);
+    const t = startOf(current);
+    $('[data-p-now]').textContent = clock(t);
+    seek.setAttribute('aria-valuetext', `Sentence ${current + 1} of ${SECONDS.length}, ${clock(t)} of ${clock(total)}`);
+    fill(seek);
+    $('.ring').style.setProperty('--p', `${Math.round((t / total) * 100)}%`);
+    if (scroll && !reduced) sentences[current].scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+  function setPlaying(on) {
+    playing = on;
+    for (const b of [$('[data-toggle]'), $('[data-mini-toggle]')]) {
+      b.innerHTML = icon(on ? 'pause' : 'play', true);
+      b.setAttribute('aria-label', on ? 'Pause' : 'Play');
+    }
+    clearTimeout(tick);
+    if (on) {
+      const step = () => {
+        tick = setTimeout(() => {
+          if (current >= SECONDS.length - 1) { setPlaying(false); return; }
+          showSentence(current + 1);
+          step();
+        }, (SECONDS[current] * 1000) / speed / 2.5); // quicker than real, to show it moving
+      };
+      step();
+    }
+  }
+  $('[data-toggle]').addEventListener('click', () => setPlaying(!playing));
+  $('[data-mini-toggle]').addEventListener('click', () => setPlaying(!playing));
+  $('[data-prev]').addEventListener('click', () => showSentence(current - 1));
+  $('[data-next]').addEventListener('click', () => showSentence(current + 1));
+  seek.addEventListener('input', () => showSentence(Number(seek.value)));
+  const showSpeed = () => { $('[data-spd]').textContent = `${speed.toFixed(1)}×`; };
+  $('[data-slower]').addEventListener('click', () => { speed = Math.max(0.5, +(speed - 0.1).toFixed(1)); showSpeed(); });
+  $('[data-faster]').addEventListener('click', () => { speed = Math.min(3, +(speed + 0.1).toFixed(1)); showSpeed(); });
+  showSentence(0, { scroll: false });
+
+  // Placing the player: anchored spots, dragging, or the arrow keys on the handle.
+  const PAD = 14;
+  function bounds() {
+    const s = stage.getBoundingClientRect();
+    const p = player.getBoundingClientRect();
+    return { w: s.width, h: s.height, pw: p.width, ph: p.height, top: 37 + PAD };
+  }
+  function placeAt(x, y) {
+    const b = bounds();
+    player.classList.add('placed');
+    player.style.left = `${Math.round(Math.max(PAD, Math.min(b.w - b.pw - PAD, x)))}px`;
+    player.style.top = `${Math.round(Math.max(b.top, Math.min(b.h - b.ph - PAD, y)))}px`;
+    player.style.bottom = 'auto';
+  }
+  function placeAnchor(where) {
+    const b = bounds();
+    const x = where.endsWith('l') ? PAD : where.endsWith('r') ? b.w - b.pw - PAD : (b.w - b.pw) / 2;
+    const y = where.startsWith('t') ? b.top : b.h - b.ph - 18;
+    placeAt(x, y);
+  }
+  $('[data-place]').addEventListener('change', (event) => placeAnchor(event.target.value));
+  for (const grip of $$('[data-grip]')) {
+    grip.addEventListener('pointerdown', (event) => {
+      event.preventDefault();
+      grip.setPointerCapture(event.pointerId);
+      const s = stage.getBoundingClientRect();
+      const p = player.getBoundingClientRect();
+      const dx = event.clientX - p.left;
+      const dy = event.clientY - p.top;
+      const move = (e) => placeAt(e.clientX - s.left - dx, e.clientY - s.top - dy);
+      const up = () => { grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); };
+      grip.addEventListener('pointermove', move);
+      grip.addEventListener('pointerup', up);
+    });
+    grip.addEventListener('keydown', (event) => {
+      const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
+      if (!d) return;
+      event.preventDefault();
+      const s = stage.getBoundingClientRect();
+      const p = player.getBoundingClientRect();
+      const step = event.shiftKey ? 80 : 20;
+      placeAt(p.left - s.left + d[0] * step, p.top - s.top + d[1] * step);
+    });
+  }
+  // Minimise and expand, keeping the player's corner where it was.
+  function setMinimised(min) {
+    const full = $('[data-player-full]');
+    const mini = $('[data-player-mini]');
+    const s = stage.getBoundingClientRect();
+    const before = player.getBoundingClientRect();
+    full.hidden = min;
+    mini.hidden = !min;
+    const after = player.getBoundingClientRect();
+    // Keep the right edge for a player on the right half, the left edge otherwise.
+    const rightHalf = before.left + before.width / 2 > s.left + s.width / 2;
+    placeAt(rightHalf ? before.right - s.left - after.width : before.left - s.left, before.bottom - s.top - after.height);
+    $(min ? '[data-expand]' : '[data-min]').focus();
+  }
+  $('[data-min]').addEventListener('click', () => setMinimised(true));
+  $('[data-expand]').addEventListener('click', () => setMinimised(false));
+  $('[data-close]').addEventListener('click', () => { setPlaying(false); player.hidden = true; $('[data-reopen]').hidden = false; $('[data-reopen]').focus(); });
+  $('[data-reopen]').addEventListener('click', () => { player.hidden = false; $('[data-reopen]').hidden = true; $('[data-toggle]').focus(); });
+
+  // --- Errors ---
+  const ERRORS = {
+    quota: {
+      cls: '', icon: 'warn', who: 'OpenAI · marin',
+      title: 'OpenAI stopped: the account is out of credit',
+      body: 'Narro couldn\'t read sentence 3. OpenAI says the account has used all its credit, so nothing more can be read with it until credit is added.',
+      actions: ['<button type="button" class="btn primary">Continue with Kokoro (free)</button>', '<button type="button" class="btn">Try again</button>', '<button type="button" class="btn ghost">Choose another voice</button>'],
+      detail: 'Engine: OpenAI, gpt-realtime-2.1-mini, voice marin\nHTTP 429 insufficient_quota\n"You exceeded your current quota, please check your plan and billing details."\nSentence 3 of 41 · Narro 2.0 · Chrome 143',
+    },
+    offline: {
+      cls: 'soft', icon: 'offline', who: 'Kokoro · Heart (fallback)',
+      title: 'You\'re offline, so Narro switched to Kokoro',
+      body: 'Google Gemini needs the internet. Reading carries on with your first fallback voice, and goes back to Gemini at the next page once you\'re online.',
+      actions: ['<button type="button" class="btn primary">OK</button>', '<button type="button" class="btn">Stay with Kokoro</button>', '<button type="button" class="btn ghost">Fallback settings</button>'],
+      detail: 'Engine: Google Gemini, gemini-3.8-flash-lite-tts, voice Leda\nnet::ERR_INTERNET_DISCONNECTED\nFallback used: Kokoro · Heart (1st of 3)',
+    },
+    locked: {
+      cls: 'lockish', icon: 'lock', who: 'OpenAI · marin',
+      title: 'Your API keys are locked',
+      body: 'They locked after 5 minutes without use. Enter your passphrase to carry on from sentence 3.',
+      actions: ['<form class="unlock-row" style="flex:1;min-width:240px" onsubmit="return false"><label class="sr-only" for="err-pass">Passphrase</label><input id="err-pass" type="password" placeholder="Passphrase" autocomplete="off"><button class="btn primary">Unlock and continue</button></form>'],
+      detail: 'Engine: OpenAI · keys locked (Passphrase mode, lock after 5 minutes)',
+    },
+    server: {
+      cls: '', icon: 'server', who: 'Orpheus on the home server',
+      title: 'Your server isn\'t answering',
+      body: 'Narro waited 60 seconds for "Orpheus on the home server". It may be off or asleep, or its address may have changed.',
+      actions: ['<button type="button" class="btn primary">Try again</button>', '<button type="button" class="btn">Use Kokoro for now</button>', '<button type="button" class="btn ghost">Test server…</button>'],
+      detail: 'Engine: Local server at a local network address, model orpheus\nNo response within 60 s (connect timed out)',
+    },
+  };
+  function showError(key) {
+    const e = ERRORS[key];
+    const card = $('[data-err-card]');
+    card.className = `error-card ${e.cls}`;
+    card.innerHTML = `
+      <div class="err-head"><span class="err-icon">${icon(e.icon)}</span><div style="flex:1;display:grid;gap:4px"><h4>${e.title}</h4><p>${e.body}</p></div>
+        <button type="button" class="icon-btn" aria-label="Dismiss">${icon('close')}</button></div>
+      <div class="err-actions">${e.actions.join('')}</div>
+      <details><summary>Details for a bug report</summary><pre>${e.detail}</pre>
+        <p style="margin-top:8px;display:flex;gap:10px;align-items:center"><button type="button" class="btn small" data-copy-detail>${icon('copy')} Copy details</button><span class="hint">API keys are never included.</span></p></details>`;
+    $('[data-err-who]').textContent = e.who;
+    $('[data-copy-detail]', card).addEventListener('click', async (event) => {
+      const b = event.currentTarget;
+      try { await navigator.clipboard.writeText(e.detail); b.lastChild.textContent = ' Copied'; } catch { b.lastChild.textContent = ' Copy failed (browser blocked it)'; }
+    });
+  }
+  for (const tab of $$('[data-err]')) {
+    tab.addEventListener('click', () => {
+      for (const t of $$('[data-err]')) t.setAttribute('aria-pressed', String(t === tab));
+      showError(tab.dataset.err);
+    });
+  }
+  showError('quota');
+
+  // --- Settings: vertical tabs ---
+  const tabs = $$('[role=tab]', $('[data-side]'));
+  function selectTab(tab, focus) {
+    for (const t of tabs) {
+      const on = t === tab;
+      t.setAttribute('aria-selected', String(on));
+      t.tabIndex = on ? 0 : -1;
+      $(`#${t.getAttribute('aria-controls')}`).hidden = !on;
+    }
+    if (focus) tab.focus();
+  }
+  for (const tab of tabs) {
+    tab.addEventListener('click', () => selectTab(tab));
+    tab.addEventListener('keydown', (event) => {
+      const i = tabs.indexOf(tab);
+      const next = { ArrowDown: i + 1, ArrowRight: i + 1, ArrowUp: i - 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      selectTab(tabs[(next + tabs.length) % tabs.length], true);
+    });
+  }
+
+  // Usage & spend (made-up use, real per-minute prices).
+  const USAGE = {
+    month: { pages: 63, rows: [['OpenAI · gpt-realtime-2.1-mini', 96, 0.024], ['Google · Gemini 3.8 Flash-Lite', 132, 0.009], ['Google · Gemini 3.8 Flash', 26, 0.0135], ['Kokoro (free)', 120, 0]] },
+    last: { pages: 88, rows: [['OpenAI · gpt-realtime-2.1-mini', 140, 0.024], ['Google · Gemini 3.8 Flash-Lite', 95, 0.009], ['Google · Gemini 3.8 Flash', 10, 0.0135], ['Kokoro (free)', 210, 0]] },
+    year: { pages: 702, rows: [['OpenAI · gpt-realtime-2.1-mini', 1180, 0.024], ['Google · Gemini 3.8 Flash-Lite', 1460, 0.009], ['Google · Gemini 3.8 Flash', 240, 0.0135], ['Kokoro (free)', 2050, 0]] },
+  };
+  const money = (x) => `$${x.toFixed(2)}`;
+  function showUsage() {
+    const period = $('[data-period]').value;
+    const u = USAGE[period];
+    const spend = u.rows.reduce((a, [, m, p]) => a + m * p, 0);
+    const minutes = u.rows.reduce((a, [, m]) => a + m, 0);
+    const free = u.rows.filter(([, , p]) => !p).reduce((a, [, m]) => a + m, 0);
+    $('[data-kpis]').innerHTML = [
+      ['Estimated spend', money(spend), period === 'month' ? 'So far this month' : period === 'last' ? 'November' : 'Last 12 months'],
+      ['Listened', `${(minutes / 60).toFixed(1)} h`, `${minutes} minutes of speech`],
+      ['Pages read', String(u.pages), 'Whole pages and selections'],
+      ['Free voices', `${Math.round((free / minutes) * 100)}%`, `${free} minutes cost nothing`],
+    ].map(([l, v, s]) => `<div class="kpi"><span class="k-label">${l}</span><span class="k-value">${v}</span><span class="k-sub">${s}</span></div>`).join('');
+    const max = Math.max(...u.rows.map(([, m]) => m));
+    $('[data-bars]').innerHTML = u.rows.map(([name, m, p]) => `
+      <div class="bar-row"><span>${name}</span><span class="bar-track" aria-hidden="true"><span class="bar-fill${p ? '' : ' free'}" style="width:${(m / max) * 100}%;display:block"></span></span>
+      <span class="num">${m} min · ${p ? money(m * p) : 'free'}</span></div>`).join('');
+    showLimit(period === 'year' ? null : spend);
+  }
+  function showLimit(spend = showLimit.last) {
+    showLimit.last = spend;
+    const limit = Number($('[data-limit]').value) || 0;
+    const meter = $('[data-meter]');
+    if (spend == null || !limit) {
+      meter.className = 'meter';
+      $('i', meter).style.width = '0%';
+      meter.setAttribute('aria-label', 'No monthly limit shown for this period');
+      $('[data-meter-text]').textContent = limit ? 'The limit applies to calendar months.' : 'No limit set.';
+      return;
+    }
+    const pct = Math.round((spend / limit) * 100);
+    meter.className = `meter${pct >= 100 ? ' over' : pct >= 80 ? ' warn' : ''}`;
+    $('i', meter).style.width = `${Math.min(100, pct)}%`;
+    meter.setAttribute('aria-label', `${pct}% of the monthly limit used`);
+    $('[data-meter-text]').textContent = `${money(spend)} of ${money(limit)} (${pct}%).${pct >= 80 ? ' Narro will warn you on the player.' : ''}`;
+  }
+  $('[data-period]').addEventListener('change', showUsage);
+  $('[data-limit]').addEventListener('input', () => showLimit());
+  showUsage();
+
+  // Fallbacks: the main voice, then three ordered slots, reordered with buttons.
+  const chain = [
+    { name: 'Google Gemini · Leda', sub: ['Gemini 3.8 Flash-Lite', '$0.009/min'] },
+    { name: 'Kokoro · Heart', sub: ['In your browser', 'Free · offline'] },
+    { name: 'System voices · default', sub: ['Built into your computer', 'Free'] },
+  ];
+  const ORD = ['1st fallback', '2nd fallback', '3rd fallback'];
+  function renderChain(focusKey) {
+    const ol = $('[data-chain]');
+    ol.innerHTML = `<li class="primary-voice"><span class="pos" aria-hidden="true">★</span><span><span class="c-name">OpenAI · marin</span><br><span class="c-sub">Main voice · gpt-realtime-2.1-mini · $0.024/min</span></span><button type="button" class="btn small" data-goto-voices>Change in Voices</button></li>`
+      + chain.map((v, i) => `<li class="${v ? '' : 'empty'}" data-i="${i}">
+        <span class="pos" aria-hidden="true">${i + 1}</span>
+        <span><span class="c-name">${v ? v.name : 'None'}</span><br><span class="c-sub"><span>${ORD[i]}</span>${v ? v.sub.map((s) => `<span class="tag${/Free/.test(s) ? ' free' : /\$/.test(s) ? ' paid' : ''}">${s}</span>`).join('') : ''}</span></span>
+        <span class="c-acts">
+          <button type="button" class="icon-btn" data-act="up" aria-label="Move ${v ? v.name : 'empty slot'} up"${i === 0 ? ' disabled' : ''}>${icon('up')}</button>
+          <button type="button" class="icon-btn" data-act="down" aria-label="Move ${v ? v.name : 'empty slot'} down"${i === chain.length - 1 ? ' disabled' : ''}>${icon('down')}</button>
+          <button type="button" class="btn small" data-act="change">${v ? 'Change' : 'Choose…'}</button>
+          ${v ? `<button type="button" class="btn small ghost" data-act="remove" aria-label="Remove ${v.name}">Remove</button>` : ''}
+        </span></li>`).join('');
+    if (focusKey) {
+      const [i, act] = focusKey;
+      const li = $(`[data-i="${i}"]`, ol);
+      li?.classList.add('moved');
+      const target = $(`[data-act="${act}"]:not([disabled])`, li) || $('[data-act="change"]', li);
+      target?.focus();
+    }
+    $('[data-goto-voices]', ol).addEventListener('click', () => selectTab($('#t-voices'), true));
+  }
+  $('[data-chain]').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-act]');
+    if (!button) return;
+    const i = Number(button.closest('[data-i]').dataset.i);
+    const act = button.dataset.act;
+    const say = (text) => { $('[data-chain-status]').textContent = text; };
+    if (act === 'up' || act === 'down') {
+      const j = act === 'up' ? i - 1 : i + 1;
+      [chain[i], chain[j]] = [chain[j], chain[i]];
+      renderChain([j, act]);
+      say(`${chain[j] ? chain[j].name : 'Empty slot'} is now the ${ORD[j]}.`);
+    } else if (act === 'remove') {
+      const name = chain[i].name;
+      chain[i] = null;
+      renderChain([i, 'change']);
+      say(`${name} removed. The ${ORD[i]} is empty.`);
+    } else {
+      openPicker((v) => {
+        chain[i] = { name: `${v.engine} · ${v.name}`, sub: [v.desc.split(' · ')[0], v.tag] };
+        renderChain([i, 'change']);
+        say(`${v.engine} · ${v.name} is now the ${ORD[i]}.`);
+      }, `Choose the ${ORD[i]}`);
+    }
+  });
+  renderChain();
+
+  // Reading display preview.
+  const preview = $('[data-display-preview]');
+  $('[data-hl]').addEventListener('change', (event) => {
+    preview.classList.remove('hl-green', 'hl-blue', 'hl-pink', 'hl-underline');
+    if (event.target.value !== 'yellow') preview.classList.add(`hl-${event.target.value}`);
+  });
+  $('[data-words]').addEventListener('change', (event) => $('.s.current', preview).classList.toggle('word-on', event.target.checked));
+  $('[data-dim]').addEventListener('change', (event) => preview.classList.toggle('dim', event.target.checked));
+
+  // API keys: lock and unlock, for show.
+  const lockToggle = $('[data-lock-toggle]');
+  lockToggle.addEventListener('click', () => {
+    const line = $('[data-lockline]');
+    const locked = !line.classList.contains('locked');
+    line.classList.toggle('locked', locked);
+    $('use', line).setAttribute('href', locked ? '#lock' : '#unlock');
+    $('[data-lock-text]').textContent = locked ? 'Locked. Enter your passphrase to use voices that need a key.' : 'Unlocked. Locks again after 5 minutes without use.';
+    lockToggle.textContent = locked ? 'Unlock…' : 'Lock now';
+    $('.badge', $('#t-keys')).textContent = locked ? 'Locked' : 'Unlocked';
+  });
+
+  // Backups: the passphrase field appears only when keys are included.
+  $('[data-include-keys]').addEventListener('change', (event) => { $('[data-backup-pass]').hidden = !event.target.checked; });
+
+  // --- Decisions ---
+  $('[data-copy]').addEventListener('click', async () => {
+    const lines = $$('[data-d]').map((box) => `${box.checked ? '[x]' : '[ ]'} ${box.dataset.d}`);
+    const notes = $('[data-notes]').value.trim();
+    const text = `Narro 2.0 redesign mockup: decisions\n${lines.join('\n')}${notes ? `\n\nNotes:\n${notes}` : ''}`;
+    const status = $('[data-copy-status]');
+    try { await navigator.clipboard.writeText(text); status.textContent = 'Copied. Paste it into a reply.'; } catch { status.textContent = 'The browser blocked copying; select and copy the list instead.'; }
+  });
+})();
+</script>
+</body>
+</html>
