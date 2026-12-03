@@ -1,8 +1,8 @@
 name: Release
 
 # Pushing a version tag (npm version patch|minor|major, then git push --follow-tags) builds, tests
-# and packages the extension, then publishes a GitHub release with the zip, its SHA-256 checksum
-# and a provenance attestation. The notes come from the version's section of CHANGELOG.md.
+# and packages the extension, verifies the eSpeak source rebuild, and publishes both archives
+# with SHA-256 checksums and provenance attestations. The notes come from the version's section of CHANGELOG.md.
 #
 # Running it by hand (Actions → Release → Run workflow) is a dry run: it builds and checks
 # everything and keeps the files as a workflow artifact, but publishes nothing.
@@ -53,11 +53,18 @@ jobs:
           echo "version=$pkg" >> "$GITHUB_OUTPUT"
       - run: npm test
       - run: npm run package
-      - name: Write the checksum and release notes
+      - name: Rebuild eSpeak from its pinned source and package that source
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          sha256sum "narro-$VERSION.zip" > SHA256SUMS.txt
+          work="$RUNNER_TEMP/narro-espeak"
+          node scripts/build-espeak.mjs --work "$work" --compare node_modules/@echogarden/espeak-ng-emscripten
+          bash scripts/package-espeak-source.sh "$work" "narro-espeak-source-$VERSION.tar.gz"
+      - name: Write the checksums and release notes
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          sha256sum "narro-$VERSION.zip" "narro-espeak-source-$VERSION.tar.gz" > SHA256SUMS.txt
           node scripts/release-notes.mjs "$VERSION" > release-notes.md
           cat SHA256SUMS.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -65,6 +72,7 @@ jobs:
           name: release
           path: |
             narro-*.zip
+            narro-espeak-source-*.tar.gz
             SHA256SUMS.txt
             release-notes.md
           if-no-files-found: error
@@ -84,7 +92,9 @@ jobs:
           path: release
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: release/narro-*.zip
+          subject-path: |
+            release/narro-*.zip
+            release/narro-espeak-source-*.tar.gz
       - name: Publish the release
         working-directory: release
         env:
@@ -92,10 +102,12 @@ jobs:
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.build.outputs.version }}
         run: |
+          sha256sum --check SHA256SUMS.txt
+          assets=("narro-$VERSION.zip" "narro-espeak-source-$VERSION.tar.gz" SHA256SUMS.txt)
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
             # Made by hand already: add this build's files, keeping its notes.
-            gh release upload "$GITHUB_REF_NAME" "narro-$VERSION.zip" SHA256SUMS.txt --clobber
+            gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --clobber
           else
-            gh release create "$GITHUB_REF_NAME" "narro-$VERSION.zip" SHA256SUMS.txt \
+            gh release create "$GITHUB_REF_NAME" "${assets[@]}" \
               --title "Narro $VERSION" --notes-file release-notes.md --verify-tag
           fi

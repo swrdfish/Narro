@@ -47,7 +47,13 @@ export const DEFAULT_SETTINGS = {
     voice: 'en_US-lessac-medium', // see models.json "piper"
   },
   kitten: {
-    voice: 'Jasper', // see KITTEN_VOICES
+    // 'nano-0.8' (Kitten TTS Nano 0.8, US English, KITTEN_VOICES), or a Kitten TTS 2 model:
+    // 'kitten-2-nano' or 'kitten-2-mini' (kitten2-catalog.js). Switch with chooseKittenModel
+    // (kitten2.js), which remembers each model's voice and language so a switch back restores them.
+    model: 'nano-0.8',
+    voice: 'Jasper', // see KITTEN_VOICES; for Kitten 2 a voice key of `language` (kitten2Voices)
+    language: 'en', // Kitten 2 only; the languages Narro can phonemize are kitten2Languages(model)
+    weights: 'int8', // Kitten 2 only: 'int8' or 'int4' (smaller download)
   },
   localServer: {
     // Any OpenAI-compatible /audio/speech server: Kokoro-FastAPI, Orpheus-FastAPI, LocalAI, etc.
@@ -62,6 +68,24 @@ export const DEFAULT_SETTINGS = {
   activeLocalProfile: '',
   system: {
     voiceName: '',
+  },
+  // Voice previews (previews.js): whether one plays by itself on switching to a free voice, and to
+  // a paid or unknown-cost one. A preview asked for with the Preview button always plays.
+  previews: {
+    autoFree: true,
+    autoPaid: false,
+    autoUnknown: false,
+  },
+  // Backup voices (fallback.js): up to three, in order, each a voice target (voice-targets.js): a
+  // snapshot of an engine's speech settings, or a saved server, never a key.
+  fallbacks: [],
+  // What happens around a backup (fallback.js fallbackPrefs): when the main voice is tried again
+  // ('paragraph', 'page' or 'manual'), whether the player says a backup reads, and whether a backup
+  // that may cost money waits for the reader's agreement (on unless the reader turns it off).
+  fallbackPrefs: {
+    goBack: 'page',
+    notify: true,
+    askPaid: true,
   },
 };
 
@@ -102,6 +126,9 @@ export function speechFields(settings, engine = settings?.engine) {
   const s = settings?.[engine];
   if (!s || typeof s !== 'object') return {};
   if (engine === 'localServer') return { baseUrl: s.baseUrl, model: s.model, voice: s.voice };
+  if (engine === 'kitten') {
+    return KITTEN2_MODEL_IDS.includes(s.model) ? { model: s.model, language: s.language, weights: s.weights, voice: s.voice } : { voice: s.voice };
+  }
   return { ...s, apiKey: undefined };
 }
 
@@ -116,7 +143,7 @@ export const ENGINES = {
   kokoro: { label: 'Kokoro (in-browser)', kind: 'local' },
   supertonic: { label: 'Supertonic (in-browser)', kind: 'local' },
   piper: { label: 'Piper (in-browser)', kind: 'local' },
-  kitten: { label: 'Kitten TTS Nano (in-browser)', kind: 'local' },
+  kitten: { label: 'Kitten TTS (in-browser)', kind: 'local' },
   localServer: { label: 'Local server (OpenAI-compatible)', kind: 'local' },
   system: { label: 'System voices', kind: 'local' },
 };
@@ -137,6 +164,12 @@ export const SUPERTONIC_VOICES = {
 };
 
 export const SUPERTONIC_LANGUAGES = { en: 'English', es: 'Spanish', fr: 'French', pt: 'Portuguese', ko: 'Korean' };
+
+// The Kitten TTS 2 models (their files and voices are in kitten2-catalog.js, which only the pages
+// that need it load: saved choices are checked there, with kittenUpToDate, when they're used).
+export const KITTEN2_MODEL_IDS = ['kitten-2-nano', 'kitten-2-mini'];
+/** Each Kitten model's name, for where the catalog isn't loaded (the service worker, the player). */
+export const KITTEN_MODEL_NAMES = { 'nano-0.8': 'Kitten TTS Nano 0.8', 'kitten-2-nano': 'Kitten TTS 2 Nano', 'kitten-2-mini': 'Kitten TTS 2 Mini' };
 
 // Kitten TTS Nano 0.8's voices (US English).
 export const KITTEN_VOICES = {
@@ -195,17 +228,21 @@ export async function getSettingsForOptions() {
 
 const normalize = (stored) => bringUpToDate(mergeDeep(structuredClone(DEFAULT_SETTINGS), withoutSecrets(stored || {})));
 
+/** Apply the picker’s retirement schedule to a stored model and its voice. */
+export function updateSpeechModel(engine, saved, today = new Date()) {
+  if (typeof engine !== 'string' || !Object.hasOwn(RETIRED_MODELS, engine) || !saved || typeof saved !== 'object') return;
+  if (Object.hasOwn(RETIRED_MODELS[engine], saved.model)) saved.model = RETIRED_MODELS[engine][saved.model];
+  if (isShutDown(engine, saved.model, today)) saved.model = DEFAULT_SETTINGS[engine].model;
+  if (engine === 'openai' && !openaiVoicesFor(saved.model).includes(saved.voice)) saved.voice = DEFAULT_SETTINGS.openai.voice;
+}
+
 // Points saved choices at models still offered: a retired model gets its replacement, and a voice
 // its model doesn't have gets the default one. The result is saved the next time the settings are.
 export function bringUpToDate(settings, today = new Date()) {
-  for (const engine of ['openai', 'gemini', 'elevenlabs']) {
-    const saved = settings[engine];
-    if (!saved || typeof saved !== 'object') continue;
-    if (Object.hasOwn(RETIRED_MODELS[engine], saved.model)) saved.model = RETIRED_MODELS[engine][saved.model];
-    if (isShutDown(engine, saved.model, today)) saved.model = DEFAULT_SETTINGS[engine].model;
+  for (const engine of Object.keys(RETIRED_MODELS)) updateSpeechModel(engine, settings[engine], today);
+  if (Array.isArray(settings.fallbacks)) {
+    for (const fallback of settings.fallbacks) updateSpeechModel(fallback?.engine, fallback?.options, today);
   }
-  const { openai } = settings;
-  if (openai && typeof openai === 'object' && !openaiVoicesFor(openai.model).includes(openai.voice)) openai.voice = DEFAULT_SETTINGS.openai.voice;
   // A wait that isn't a number of minutes in range unloads after the default instead.
   settings.modelIdleMinutes = modelIdleMinutes(settings.modelIdleMinutes);
   return settings;

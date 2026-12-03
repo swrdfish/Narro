@@ -1,0 +1,98 @@
+/* The voice picker (voice-picker-view.js), after the approved design: search, filters, voices grouped by
+   engine with a Preview button each. Uses the page's colour tokens (options.css), with fallbacks. */
+.vp { display: grid; gap: 8px; width: 100%; min-width: 0; }
+.vp-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.vp-search input { width: 100%; }
+.vp-filters { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.vp-filters[hidden], .vp-filters > [hidden] { display: none; }
+.vp-filters select { width: auto; min-width: 0; max-width: 100%; height: 28px; padding-block: 0; font-size: 12.5px; }
+.vp-chip {
+  min-height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--border-strong, #cfcbc1);
+  background: var(--bg, #fff); color: var(--fg, #1a1917); cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 600;
+}
+.vp-chip[aria-pressed="true"] { background: var(--primary-bg, #1a1917); color: var(--primary-fg, #f7f6f2); border-color: var(--primary-bg, #1a1917); }
+.vp-list { margin: 0; padding: 4px; max-height: 320px; overflow: auto; border: 1px solid var(--border, #e4e1d9); border-radius: 10px; background: var(--bg, #fff); }
+.vp-group { padding: 8px 8px 4px; font-size: 11.5px; font-weight: 650; color: var(--muted, #6b6862); text-transform: uppercase; letter-spacing: .04em; }
+.vp-voice { display: flex; align-items: center; gap: 8px; padding: 2px 4px 2px 8px; border-radius: 8px; }
+.vp-voice:hover { background: var(--field, #f7f6f2); }
+.vp-voice:has(input:checked) { background: color-mix(in srgb, var(--green, #4fb56e) 12%, transparent); }
+.vp-voice label { flex: 1; min-width: 0; display: grid; grid-template-columns: auto 1fr; column-gap: 10px; align-items: center; cursor: pointer; padding: 5px 0; }
+.vp-voice input { grid-row: span 2; accent-color: var(--green, #4fb56e); width: 16px; height: 16px; margin: 0; }
+.vp-name { font-weight: 600; overflow-wrap: anywhere; }
+.vp-desc { font-size: 12px; color: var(--muted, #6b6862); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vp-preview {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 9px; border-radius: 999px; flex: none;
+  border: 1px solid var(--border-strong, #cfcbc1); background: var(--bg, #fff); color: var(--fg, #1a1917); cursor: pointer; font: inherit; font-size: 12px; font-weight: 600;
+}
+.vp-preview[aria-pressed="true"] { border-color: var(--green, #4fb56e); color: var(--green, #4fb56e); }
+.vp-chip:focus-visible, .vp-preview:focus-visible, .vp-link:focus-visible, .vp-close:focus-visible { outline: 2px solid var(--green, #4fb56e); outline-offset: 2px; }
+.vp-wave { display: inline-flex; gap: 2px; align-items: center; height: 12px; }
+.vp-wave i { display: block; width: 2px; height: 4px; border-radius: 2px; background: currentColor; }
+.vp-preview[aria-pressed="true"] .vp-wave i { animation: vp-wave .9s ease-in-out infinite; }
+.vp-wave i:nth-child(2) { animation-delay: .15s !important; }
+.vp-wave i:nth-child(3) { animation-delay: .3s !important; }
+.vp-wave i:nth-child(4) { animation-delay: .45s !important; }
+@keyframes vp-wave { 0%, 100% { height: 3px; } 50% { height: 12px; } }
+@media (prefers-reduced-motion: reduce) { .vp-preview[aria-pressed="true"] .vp-wave i { animation: none; height: 8px; } }
+.vp-hint, .vp-note, .vp-status { margin: 0; font-size: 12px; color: var(--muted, #6b6862); }
+.vp-note[hidden], .vp-link[hidden] { display: none; }
+.vp-status:empty { display: none; }
+.vp-status { color: var(--error, #c2410c); }
+.vp-link { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+.vp-foot { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted, #6b6862); }
+.vp-chosen { text-align: right; }
+
+.vp-dialog {
+  border: 1px solid var(--border-strong, #cfcbc1); border-radius: 14px; padding: 16px; background: var(--bg, #fff); color: var(--fg, #1a1917);
+  width: min(560px, calc(100vw - 32px)); box-shadow: 0 12px 40px rgba(26, 25, 23, .25);
+}
+.vp-dialog::backdrop { background: rgba(26, 25, 23, .45); }
+.vp-dialog-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.vp-dialog-head h2 { margin: 0; font-size: 17px; }
+.vp-dialog-foot { display: flex; justify-content: flex-end; gap: 6px; margin-top: 12px; }
+.vp-close { width: 30px; height: 30px; border: 0; border-radius: 8px; background: none; color: inherit; font-size: 20px; line-height: 1; cursor: pointer; }
+.vp-close:hover { background: var(--field, #f7f6f2); }
+
+/* The chooser dialog (voice-picker.js), the same in the popup and on the settings page. */
+dialog.voice-dialog {
+  width: calc(100vw - 24px); max-width: 520px; max-height: calc(100vh - 24px); padding: 14px;
+  background: var(--bg, #fff); color: var(--fg, #1a1917); border: 1px solid var(--border-strong, #cfcbc1); border-radius: 14px; box-shadow: var(--shadow, 0 12px 32px rgba(26, 25, 23, .14));
+}
+dialog.voice-dialog[open] { display: flex; flex-direction: column; gap: 10px; }
+dialog.voice-dialog::backdrop { background: rgba(26, 25, 23, .45); }
+.voice-dialog .dialog-head { display: flex; align-items: center; justify-content: space-between; }
+.voice-dialog .dialog-head h2 { margin: 0; font-size: 16px; }
+.voice-dialog .dialog-engine { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 0; font-size: 12.5px; color: var(--muted, #625f59); }
+/* Model on its own line; a language and weights (Kitten TTS 2) side by side, or a language alone
+   (Supertonic) across, so the voices keep room in a popup. */
+.voice-dialog .dialog-choices { display: flex; flex-wrap: wrap; gap: 8px 10px; }
+.voice-dialog .dialog-choices[hidden], .voice-dialog .dialog-choices > [hidden] { display: none; }
+.voice-dialog .dialog-choices > .field { flex: 1 1 140px; min-width: 0; }
+.voice-dialog .dialog-choices > .dialog-model { flex-basis: 100%; }
+.voice-dialog .dialog-picker { flex: 1 1 auto; min-height: 0; display: flex; }
+/* Only the list of voices gives up height, whichever of the picker's parts are shown. */
+.voice-dialog .dialog-picker .vp { display: flex; flex-direction: column; min-height: 0; }
+.voice-dialog .dialog-picker .vp > * { flex: none; }
+.voice-dialog .dialog-picker .vp > .vp-list { flex: 0 1 auto; min-height: 120px; max-height: min(46vh, 360px); }
+.voice-dialog .dialog-foot { display: flex; justify-content: flex-end; }
+
+/* The fallback chain (voice-picker-host.js attachFallbackChain): the main voice, then up to three. */
+.chain { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.chain li { display: grid; grid-template-columns: 28px 1fr; gap: 6px 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--border, #e4e1d9); border-radius: 10px; background: var(--bg, #fff); }
+.chain li.chain-main { background: var(--field, #f7f6f2); }
+.chain-pos { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--primary-bg, #1a1917); color: var(--primary-fg, #f7f6f2); font-weight: 700; font-size: 13px; }
+.chain-main .chain-pos { background: var(--green, #4fb56e); color: var(--ink, #1a1917); }
+.chain-empty .chain-pos { background: var(--field, #f7f6f2); color: var(--muted, #6b6862); }
+.chain-text { min-width: 0; display: grid; gap: 2px; }
+.chain-name { font-weight: 600; overflow-wrap: anywhere; }
+.chain li.unusable .chain-name { color: var(--muted, #6b6862); }
+.chain-sub { font-size: 12px; color: var(--muted, #6b6862); display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+.chain-label { font-weight: 600; }
+.chain-tag { padding: 0 6px; border-radius: 999px; border: 1px solid var(--border-strong, #cfcbc1); font-weight: 600; }
+.chain-tag.free { border-color: var(--green, #4fb56e); }
+.chain-acts { grid-column: 2; display: flex; gap: 4px; flex-wrap: wrap; }
+.chain-acts:empty { display: none; }
+.chain-acts button.secondary { height: 28px; font-size: 12px; }
+.chain-icon { width: 28px; height: 28px; border: 1px solid var(--border-strong, #cfcbc1); border-radius: 8px; background: var(--bg, #fff); color: inherit; font: inherit; cursor: pointer; }
+.chain-icon:disabled { opacity: .4; cursor: default; }
+.chain-icon:focus-visible { outline: 2px solid var(--green, #4fb56e); outline-offset: 2px; }

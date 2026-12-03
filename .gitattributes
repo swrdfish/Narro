@@ -1,0 +1,4 @@
+# Used inside Linux containers by scripts/build-espeak.mjs, so kept with LF line endings everywhere.
+scripts/espeak-ng/** text eol=lf
+scripts/espeak-ng/patches/*.patch -text -whitespace
+scripts/package-espeak-source.sh text eol=lf

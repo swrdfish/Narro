@@ -38,6 +38,16 @@ export function hostName(baseUrl) {
   }
 }
 
+/**
+ * What reading with the server in use costs, as the reader marked it on the saved server (or on
+ * settings.localServer): 'free' or 'paid', else 'unknown'. Narro can't tell on its own: a server may
+ * run on this computer or be a paid service behind an OpenAI-compatible address.
+ */
+export function serverCost(settings) {
+  const marked = activeProfile(settings || {})?.cost ?? settings?.localServer?.cost;
+  return marked === 'free' || marked === 'paid' ? marked : 'unknown';
+}
+
 /** What a profile is called in the list: its name, or its server's address while it has none. */
 export const profileLabel = (profile) => profile.name?.trim() || hostName(profile.baseUrl);
 

@@ -60,6 +60,7 @@ export function setUpKeyStorage(root, vault, {
   let pending = null; // the mode chosen but not yet confirmed: 'passphrase' (setup) or another (turning it off)
   let resetOpen = false;
   let busy = false;
+  let running = null; // the vault change under way (act), settled once the page shows its outcome
   let unsubscribe = () => {};
 
   if (!vault) {
@@ -156,8 +157,16 @@ export function setUpKeyStorage(root, vault, {
 
   // Runs one vault call at a time: a refusal leaves everything as the vault has it, and the page
   // then shows what the vault reports. Returns whether it worked; false too if another was running.
-  async function act(call, reason, doing, { onError } = {}) {
-    if (busy) return false;
+  function act(call, reason, doing, options) {
+    if (busy) return Promise.resolve(false);
+    const work = vaultCall(call, reason, doing, options).finally(() => {
+      if (running === work) running = null;
+    });
+    running = work;
+    return work;
+  }
+
+  async function vaultCall(call, reason, doing, { onError } = {}) {
     busy = true;
     render();
     try {
@@ -274,7 +283,11 @@ export function setUpKeyStorage(root, vault, {
   }
 
   async function lockNow() {
-    if (busy) return;
+    // Lock now is never dropped: pressed while another change is on its way (a new lock time, an
+    // unlock just made), it locks once that change is shown, unless by then the keys are locked or
+    // no longer kept with a passphrase (the passphrase was turned off), when there's nothing to lock.
+    while (running) await running;
+    if (status?.mode !== 'passphrase' || status.locked) return;
     const done = await act(() => vault.lock(), 'lock', 'lock your keys');
     if (!done) return;
     announce('Keys locked.');

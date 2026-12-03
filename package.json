@@ -1,8 +1,8 @@
 {
   "name": "narro",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "Chrome extension that reads web pages aloud with AI voices, in the cloud or entirely in your browser.",
-  "license": "MIT",
+  "license": "MIT AND GPL-3.0-or-later",
   "keywords": [
     "chrome-extension",
     "text-to-speech",
@@ -33,6 +33,7 @@
     "video": "node scripts/build-video.mjs"
   },
   "dependencies": {
+    "@echogarden/espeak-ng-emscripten": "0.3.5",
     "@tesseract.js-data/eng": "^1.0.0",
     "kokoro-js": "^1.2.1",
     "tesseract.js": "^7.0.0"

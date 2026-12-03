@@ -14,18 +14,18 @@ test('the sections are tabs: one shown at a time, the arrow keys move between th
   const page = await openPage('options.html');
   await wait();
   const tabs = page.$$('[role=tab]');
-  assert.deepEqual(tabs.map((tab) => tab.querySelector('.tab-label').textContent), ['Voices', 'Reading', 'API keys', 'Shortcuts & help']);
+  assert.deepEqual(tabs.map((tab) => tab.querySelector('.tab-label').textContent), ['Voices', 'Fallbacks', 'Reading', 'API keys', 'Shortcuts & help']);
   assert.equal(page.$('#tabs').getAttribute('aria-orientation'), 'vertical');
   const shown = () => page.$$('[role=tabpanel]').filter((panel) => !panel.hidden).map((panel) => panel.id);
   assert.deepEqual(shown(), ['section-voices']);
-  assert.deepEqual(tabs.map((tab) => tab.tabIndex), [0, -1, -1, -1], 'one tab stop');
+  assert.deepEqual(tabs.map((tab) => tab.tabIndex), [0, -1, -1, -1, -1], 'one tab stop');
 
   tabs[0].focus();
   page.press('ArrowDown');
   assert.equal(page.document.activeElement, tabs[1]);
-  assert.deepEqual(shown(), ['section-reading']);
+  assert.deepEqual(shown(), ['section-fallbacks']);
   assert.equal(tabs[1].getAttribute('aria-selected'), 'true');
-  assert.equal(page.window.location.hash, '#reading');
+  assert.equal(page.window.location.hash, '#fallbacks');
   page.press('End');
   assert.deepEqual(shown(), ['section-shortcuts']);
   page.press('ArrowRight'); // the tabs run across a narrow window
@@ -319,4 +319,59 @@ test('a voice or speed changed in the popup shows here at once', async () => {
   await profile.keyStore.writeSettings((s) => ({ ...s, kokoro: { ...s.kokoro, voice: other } }));
   await wait(60);
   assert.equal(page.$('#kokoro-voices').value, other);
+});
+
+// --- Kitten TTS: model, language and weights ---
+
+test('Kitten: settings from 1.7 show Nano 0.8 with their voice, and keep meaning that when the page saves', async () => {
+  const page = await openPage('options.html', { settings: { engine: 'kitten', kitten: { voice: 'Bruno' } } });
+  await wait(SAVE_DELAY);
+  assert.equal(page.$('#kitten-model').value, 'nano-0.8');
+  assert.deepEqual([...page.$('#kitten-model').options].map((option) => option.value), ['nano-0.8', 'kitten-2-nano', 'kitten-2-mini']);
+  assert.equal(page.$('#kitten-language-field').hidden, true, 'Nano 0.8 reads English only');
+  assert.equal(page.$('#kitten-weights-field').hidden, true);
+  assert.equal(page.$('#kitten-weights-note').hidden, true);
+  assert.equal(page.$('#kitten-voices').value, 'Bruno');
+  assert.match(page.$('#kitten-specs').textContent, /all 8 voices/);
+  // The page saves the settings it opened with: for Kitten, the same choice spelled out.
+  const saved = (await page.stored()).kitten;
+  assert.deepEqual([saved.model ?? 'nano-0.8', saved.voice], ['nano-0.8', 'Bruno']);
+});
+
+test('Kitten: the Mini in Japanese with 4-bit weights, chosen on the card and saved with its voice', async () => {
+  const page = await openPage('options.html', { settings: { engine: 'kitten', kitten: { voice: 'Bruno' } } });
+  await wait();
+  const choose = (select, value) => {
+    select.value = value;
+    select.dispatchEvent(new page.window.Event('change', { bubbles: true }));
+  };
+  const values = (select) => [...select.options].map((option) => option.value);
+
+  choose(page.$('#kitten-model'), 'kitten-2-nano');
+  assert.equal(page.$('#kitten-language-field').hidden, false);
+  assert.equal(values(page.$('#kitten-language')).includes('ja'), false, 'not the Nano\'s');
+  assert.equal(page.$('#kitten-weights-field').hidden, false);
+  assert.equal(page.$('#kitten-weights-note').hidden, false);
+
+  choose(page.$('#kitten-model'), 'kitten-2-mini');
+  assert.equal(values(page.$('#kitten-language')).length, 16);
+  choose(page.$('#kitten-language'), 'ja');
+  assert.deepEqual(values(page.$('#kitten-voices')), ['yuki', 'sakura', 'haruka', 'aoi', 'haruto']);
+  assert.equal(page.$('#kitten-voices').value, 'yuki');
+  assert.deepEqual([...page.$('#kitten-weights').options].map((option) => option.textContent.split(' · ')[0]), ['Standard (8-bit)', 'Smaller (4-bit)']);
+  choose(page.$('#kitten-weights'), 'int4');
+  const specs = page.$('#kitten-specs').textContent;
+  assert.match(specs, /\d+ MB for Japanese, 4-bit weights/);
+  assert.match(specs, /Comes with Narro; about 120 MB more memory while reading Japanese/);
+  assert.match(card(page, 'kitten').querySelector('.f-download').textContent, /^\d+ MB once/);
+
+  await wait(SAVE_DELAY);
+  const saved = (await page.stored()).kitten;
+  assert.deepEqual([saved.model, saved.language, saved.weights, saved.voice], ['kitten-2-mini', 'ja', 'int4', 'yuki']);
+
+  choose(page.$('#kitten-model'), 'nano-0.8');
+  assert.equal(page.$('#kitten-voices').value, 'Bruno', 'Nano 0.8 gets its voice back');
+  assert.equal(page.$('#kitten-language-field').hidden, true);
+  await wait(SAVE_DELAY);
+  assert.equal((await page.stored()).kitten.model, 'nano-0.8');
 });

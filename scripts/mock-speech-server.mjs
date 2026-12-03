@@ -13,7 +13,7 @@ export const MOCK_MODELS = ['kokoro', 'supertonic-3'];
 export const MOCK_VOICES = ['af_heart', 'af_sky', 'am_adam', 'M1', 'F1'];
 
 // Half a second of a quiet 440 Hz tone, as 16-bit mono WAV.
-function tone(seconds = 0.5, rate = 24000) {
+export function tone(seconds = 0.5, rate = 24000) {
   const samples = Math.round(seconds * rate);
   const buf = Buffer.alloc(44 + samples * 2);
   buf.write('RIFF', 0);
@@ -36,7 +36,9 @@ function tone(seconds = 0.5, rate = 24000) {
  * Starts the server and resolves with { url, requests, close }. `url` is its base URL (…/v1), and
  * `requests` records each request's method, path and Authorization header.
  */
-export function startMockServer({ port = 0, delay = 0, key = '', voices = true, cors = true } = {}) {
+// `fail`: a status to answer speech requests with, after reading them (for backup voices' tests),
+// or a function of the text to be said that returns one (0: answer as usual).
+export function startMockServer({ port = 0, delay = 0, key = '', voices = true, cors = true, fail = 0 } = {}) {
   const requests = [];
   const audio = tone();
   const server = http.createServer((req, res) => {
@@ -52,7 +54,8 @@ export function startMockServer({ port = 0, delay = 0, key = '', voices = true, 
       return;
     }
     const path = new URL(req.url, 'http://mock').pathname;
-    requests.push({ method: req.method, path, auth: req.headers.authorization || null });
+    const entry = { method: req.method, path, auth: req.headers.authorization || null };
+    requests.push(entry);
     if (key && req.headers.authorization !== `Bearer ${key}`) return json(401, { detail: 'Invalid API key' });
 
     if (req.method === 'GET' && path === '/v1/models') return json(200, { object: 'list', data: MOCK_MODELS.map((id) => ({ id, object: 'model' })) });
@@ -67,8 +70,12 @@ export function startMockServer({ port = 0, delay = 0, key = '', voices = true, 
         } catch {
           return json(422, { detail: [{ loc: ['body'], msg: 'JSON decode error' }] });
         }
+        entry.input = typeof parsed?.input === 'string' ? parsed.input : undefined; // what was to be said
+        entry.voice = typeof parsed?.voice === 'string' ? parsed.voice : undefined; // and in which voice
         if (!MOCK_MODELS.includes(parsed.model)) return json(400, { detail: `Model '${String(parsed.model)}' not found` });
         if (!MOCK_VOICES.includes(parsed.voice)) return json(400, { detail: `Voice '${String(parsed.voice)}' not found` });
+        const failWith = typeof fail === 'function' ? fail(entry.input) : fail;
+        if (failWith) return json(failWith, { detail: `Failing on purpose with ${failWith}` });
         setTimeout(() => {
           if (res.destroyed) return;
           res.writeHead(200, { ...headers, 'content-type': 'audio/wav' });

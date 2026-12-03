@@ -12,18 +12,31 @@ const OPTIONS_HTML = readFileSync(new URL('../src/options.html', import.meta.url
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 // A vault that keeps its state in memory and records each call. `refuse` makes the next call of
-// that name fail with the given error.
+// that name fail with the given error; `hold` keeps the next call of that name waiting.
 class FakeVault {
   constructor(status = {}) {
     this.state = { mode: 'remember', locked: false, hasKeys: true, idleLockMinutes: 5, ...status };
     this.passphrase = 'correct horse';
     this.calls = [];
     this.refuse = {};
+    this.holds = {};
     this.listeners = new Set();
+  }
+
+  /** The next call of `name` waits until the returned function is called. */
+  hold(name) {
+    let release;
+    this.holds[name] = new Promise((resolve) => { release = resolve; });
+    return release;
   }
 
   async run(name, args, change) {
     this.calls.push([name, ...args]);
+    const held = this.holds[name];
+    if (held) {
+      delete this.holds[name];
+      await held;
+    }
     if (this.refuse[name]) {
       const error = this.refuse[name];
       delete this.refuse[name];
@@ -331,6 +344,77 @@ test('Lock now locks, and the unlock form takes the focus', async () => {
   assert.equal(document.activeElement, $('key-passphrase'));
   assert.equal($('key-status').textContent, 'Keys locked.');
   assert.equal(statuses.at(-1).reason, 'lock');
+});
+
+test('Lock now pressed while a new lock time is on its way locks once that is done', async () => {
+  const vault = new FakeVault({ mode: 'passphrase', idleLockMinutes: 5 });
+  const { $, dom, click, storage, root } = await setup(vault);
+  const release = vault.hold('setIdleLockMinutes');
+  $('key-idle').value = '15';
+  $('key-idle').dispatchEvent(new dom.window.Event('change'));
+  await settle();
+  assert.equal(root.getAttribute('aria-busy'), 'true');
+  assert.ok(!$('key-unlocked-actions').hidden, 'Lock now is still shown');
+  await click('key-lock-now');
+  assert.deepEqual(vault.calls, [['setIdleLockMinutes', 15]], 'nothing more until the time is set');
+  release();
+  await settle();
+  await settle();
+  assert.deepEqual(vault.calls, [['setIdleLockMinutes', 15], ['lock']]);
+  assert.equal(storage.isLocked(), true);
+  assert.equal($('key-status').textContent, 'Keys locked.');
+  assert.equal($('key-lock').dataset.locked, 'true');
+});
+
+test('Lock now pressed as an unlock shows locks once the unlock is done, and only once', async () => {
+  const vault = new FakeVault({ mode: 'passphrase', locked: true });
+  const { $, dom, click, type, submitUnlock, storage } = await setup(vault);
+  const release = vault.hold('unlock');
+  type('key-passphrase', 'correct horse');
+  await submitUnlock();
+  // The vault has unlocked and says so to its listeners before the unlock call returns.
+  vault.external({ locked: false });
+  assert.ok(!$('key-unlocked-actions').hidden, 'Lock now shows');
+  const said = [];
+  new dom.window.MutationObserver(() => said.push($('key-status').textContent))
+    .observe($('key-status'), { childList: true, characterData: true, subtree: true });
+  await click('key-lock-now');
+  await click('key-lock-now');
+  release();
+  for (let i = 0; i < 4; i++) await settle();
+  assert.deepEqual(vault.calls, [['unlock', 'correct horse'], ['lock']], 'both presses, one lock');
+  assert.equal(storage.isLocked(), true);
+  assert.deepEqual(said, ['Keys unlocked.', 'Keys locked.'], 'said in the order it happened');
+});
+
+test('Lock now waiting on a change that the keys locked meanwhile does nothing more', async () => {
+  const vault = new FakeVault({ mode: 'passphrase' });
+  const { $, dom, click, storage } = await setup(vault);
+  const release = vault.hold('setIdleLockMinutes');
+  $('key-idle').value = '1';
+  $('key-idle').dispatchEvent(new dom.window.Event('change'));
+  await settle();
+  await click('key-lock-now');
+  vault.external({ locked: true }); // the idle lock, from the background
+  release();
+  for (let i = 0; i < 3; i++) await settle();
+  assert.deepEqual(vault.calls, [['setIdleLockMinutes', 1]]);
+  assert.equal(storage.isLocked(), true);
+});
+
+test('Lock now waiting while the passphrase is turned off does nothing more, and says nothing about locking', async () => {
+  const vault = new FakeVault({ mode: 'passphrase' });
+  const { $, choose, click, storage } = await setup(vault);
+  await choose('remember');
+  const release = vault.hold('setMode');
+  await click('key-off-confirm');
+  await click('key-lock-now'); // still shown while the change is on its way
+  release();
+  for (let i = 0; i < 4; i++) await settle();
+  assert.deepEqual(vault.calls, [['setMode', 'remember']]);
+  assert.equal(storage.status().mode, 'remember');
+  assert.equal(storage.isLocked(), false);
+  assert.equal($('key-status').textContent, 'Passphrase turned off. API keys: Remember.');
 });
 
 test('the idle lock time is the vault\'s, and a refused change goes back', async () => {

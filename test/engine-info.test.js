@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { engineFacts, engineCost, ENGINE_ORDER, ENGINE_FILTERS, deviceFor, modelName } from '../src/engine-info.js';
 import { DEFAULT_SETTINGS } from '../src/settings.js';
+import { kitten2DownloadBytes } from '../src/kitten2.js';
 
 const models = JSON.parse(readFileSync(new URL('../src/models.json', import.meta.url), 'utf8'));
 const settings = structuredClone(DEFAULT_SETTINGS);
@@ -85,4 +86,22 @@ test('the filters', () => {
 test('a model\'s short name comes from its label', () => {
   assert.equal(modelName('gpt-realtime-2.1-mini · newest, fast', 'x'), 'gpt-realtime-2.1-mini');
   assert.equal(modelName(undefined, 'model-id'), 'model-id');
+});
+
+test('Kitten: the download is the model in the language and weights chosen; Japanese adds nothing to it', () => {
+  const kitten = (choice) => facts('kitten', { settings: { ...settings, engine: 'kitten', kitten: choice } });
+  assert.equal(facts('kitten').kind, 'In your browser · 16 languages');
+  const old = kitten({ voice: 'Jasper' }); // 1.7's settings
+  assert.equal(old.download, `${Math.round(models.local.kitten.downloadMB)} MB once`);
+  assert.deepEqual(old.downloadNotes, ['Kitten TTS Nano 0.8: all its voices in one download.']);
+  const ja = kitten({ model: 'kitten-2-mini', language: 'ja', weights: 'int4', voice: 'yuki' });
+  assert.equal(ja.download, `${Math.round(kitten2DownloadBytes('kitten-2-mini', 'ja', 'int4') / 1e6)} MB once`);
+  assert.deepEqual(ja.downloadNotes, [
+    'Kitten TTS 2 Mini in Japanese, 4-bit weights. Each language downloads once.',
+    'Japanese also reads a dictionary that comes with Narro, so nothing more downloads.',
+  ]);
+  const de = kitten({ model: 'kitten-2-nano', language: 'de', weights: 'int8', voice: 'x' });
+  assert.equal(de.download, `${Math.round(kitten2DownloadBytes('kitten-2-nano', 'de', 'int8') / 1e6)} MB once`);
+  assert.deepEqual(de.downloadNotes, ['Kitten TTS 2 Nano in German, 8-bit weights. Each language downloads once.']);
+  assert.equal(kitten({ model: 'kitten-2-nano', language: 'ja', weights: 'int8' }).downloadNotes[0].includes('in English'), true, 'Japanese isn\'t the Nano\'s');
 });

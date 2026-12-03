@@ -55,7 +55,7 @@
           <a class="button primary" href="https://github.com/jayjay181818/Narro/releases/latest"><svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11H19V7c0-1.1-.9-2-2-2h-4V3.5C13 2.12 11.88 1 10.5 1S8 2.12 8 3.5V5H4c-1.1 0-1.99.9-1.99 2v3.8H3.5c1.49 0 2.7 1.21 2.7 2.7s-1.21 2.7-2.7 2.7H2V20c0 1.1.9 2 2 2h3.8v-1.5c0-1.49 1.21-2.7 2.7-2.7 1.49 0 2.7 1.21 2.7 2.7V22H17c1.1 0 2-.9 2-2v-4h1.5c1.38 0 2.5-1.12 2.5-2.5S21.88 11 20.5 11z"/></svg>Download for Chrome</a>
           <a class="button" href="https://github.com/jayjay181818/Narro">View on GitHub</a>
         </div>
-        <p class="fine">Free and open source · MIT licence · Based on <a href="https://github.com/swrdfish/Narro">Narro by swrdfish</a></p>
+        <p class="fine">Free and open source · Narro's own code is under the MIT licence; the libraries and data it includes keep their own, some under the GPL (<a href="https://github.com/jayjay181818/Narro/blob/master/THIRD_PARTY_NOTICES.md">third-party notices</a>) · Based on <a href="https://github.com/swrdfish/Narro">Narro by swrdfish</a></p>
       </div>
 
       <figure class="demo">
@@ -79,7 +79,9 @@
             <li><strong>Kokoro</strong><span>The default · ~90 MB</span></li>
             <li><strong>Supertonic 2</strong><span>5 languages, 10 voices · ~260 MB</span></li>
             <li><strong>Piper</strong><span>Many languages · ~60 MB per voice</span></li>
-            <li><strong>Kitten TTS Nano</strong><span>8 English voices · 28 MB</span></li>
+            <li><strong>Kitten TTS 2 Mini</strong><span>16 languages, Japanese too · ~50–90 MB a language</span></li>
+            <li><strong>Kitten TTS 2 Nano</strong><span>8 languages · ~10–26 MB a language</span></li>
+            <li><strong>Kitten TTS Nano 0.8</strong><span>8 US English voices · 28 MB</span></li>
           </ul>
         </div>
         <div class="voice-group">
@@ -88,7 +90,7 @@
           <ul>
             <li><strong>OpenAI</strong><span>With style instructions</span></li>
             <li><strong>ElevenLabs</strong><span>Your own voice library</span></li>
-            <li><strong>Google Gemini</strong><span>30 voices</span></li>
+            <li><strong>Google Gemini</strong><span>30 voices, plus Google's extended voice library</span></li>
             <li><strong>OpenRouter</strong><span>One key, many providers</span></li>
           </ul>
         </div>
@@ -101,6 +103,7 @@
           </ul>
         </div>
       </div>
+      <p class="fine voices-credits">In-browser models download once from Hugging Face: Kokoro by hexgrad, Supertonic 2 by Supertone, Piper voices by Rhasspy, and Kitten TTS by KittenML (Apache-2.0). Kitten TTS 2 downloads only the model, language and weights (4-bit or 8-bit) you choose, at pinned versions. Each of its voices reads one language. Japanese is Kitten TTS 2 Mini's alone, and reads with a dictionary (UniDic) that comes with Narro, so nothing more downloads. Each model has its own licence: see the <a href="https://github.com/jayjay181818/Narro/blob/master/THIRD_PARTY_NOTICES.md">third-party notices</a>.</p>
     </section>
 
     <section id="features" class="section features-section">
@@ -112,6 +115,8 @@
           <li><strong>Start anywhere.</strong> Pick a sentence with <em>Start from…</em>, or select text and right-click.</li>
           <li><strong>Picks up where you left off.</strong> Narro remembers your place on every page.</li>
           <li><strong>Control it from any tab.</strong> Pause or stop from the toolbar; a red ▶︎ shows while it plays.</li>
+          <li><strong>Hear a voice first.</strong> Free voices preview as you stop on them. Paid voices, and your own servers, wait for you to press Preview, unless you turn on automatic previews for them.</li>
+          <li><strong>Backup voices.</strong> If your voice fails partway, with no internet or no credit left, up to three backups you choose read on from the same sentence. A backup that costs money, or may, asks first.</li>
           <li><strong>Books too.</strong> Reads <a href="#kindle">Kindle Cloud Reader</a> pages with on-device text recognition and turns the pages for you.</li>
         </ul>
       </div>
@@ -143,6 +148,7 @@
       <ul>
         <li>With an in-browser voice, nothing you read leaves your computer.</li>
         <li>With a cloud voice, the text goes only to the provider you chose, under your own account.</li>
+        <li>A voice that costs money, or may, is never used unasked: it previews only when you press Preview, and as a backup it reads only once you agree. You can change both in the settings.</li>
         <li>API keys stay on your computer and are never synced. Keep them encrypted, for the browser session only, or locked with a passphrase.</li>
         <li>No analytics, no accounts, no servers of our own.</li>
       </ul>
@@ -187,6 +193,7 @@ npm run build</code></pre>
       <a href="https://github.com/jayjay181818/Narro/issues">Report an issue</a>
       <a href="privacy.html">Privacy policy</a>
       <a href="https://github.com/jayjay181818/Narro/blob/master/LICENSE">MIT licence</a>
+      <a href="https://github.com/jayjay181818/Narro/blob/master/THIRD_PARTY_NOTICES.md">Third-party notices</a>
       <a href="https://github.com/swrdfish/Narro">Original Narro by swrdfish</a>
     </nav>
   </footer>

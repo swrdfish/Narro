@@ -1,0 +1,1508 @@
+Echogarden's Emscripten port of eSpeak NG, as built in 2024: the `fork` branch of
+https://github.com/echogarden-project/espeak-ng (by Rotem Dan), commits a2b36bcd..3f878e7a as the
+branch stands now (it was rebased in 2026; the commits keep their 2023-2024 author dates):
+
+  a2b36bcd2aa794728880ad00036586107cbcbbbc Specify global namespace for "sample" struct ref
+  1d340a80a32c8c9b4fba93f6e12d0b64bb2fb45c Update Emscripten port code to forked version, which also removes demo code
+  7b3b6b334a1f26548eb84aa39df56094bb3377c6 Re-add deleted speechWaveGenerator.cpp
+  df0421b9e8e272d577dada4ed6d1b9ee66850cc1 Comment out macros that cause "conflicting type" errors when compiling in latest emscripten
+  aa40420073cf7e2408b1c8e111980ad18fb14219 Remove unsupported emscripten option `--memory-init-file`
+  826d47424c3ba8e6d23ab7856d7f68d5eb5f291a Remove unessential calls to set current voice, due to potential memory leak issues.
+  dfa86d186fa784135065ec865e668b4953a1649b Set ALLOW_MEMORY_GROWTH option in Emscripten build.
+  5c25799c12e3ec16a107727f89fa78b0918ae68e Change Emscripten build to produce an ESM module, and try to provide web compatibility in `locateFile`.
+  75e9be19c7eb52406ea8d2d9a6eb2231825a8348 Fix incorrect parsing of `file://` URL when the path is local. Use different approaches for Windows and Non-windows systems
+  776605db0fb00823a099ecca70518e335cf93b27 Fix test for existance of `process` global object
+  3f878e7ab06d32784412849d83ba58176d7d463a Use portable approach to detect Windows paths.
+
+replayed onto eSpeak NG 21ac2203a0b22f3816e21932feff8ae9c12eb78a, as one diff. Replaying df0421b9
+there conflicts in src/include/compat/wctype.h (the rebased branch had a later upstream change); it
+is resolved as that commit intends: the macros after `#include <ucd/ucd.h>` are commented out.
+Applies to tree bc1f58fafdcb503d2528bbe97cb8855769888ca2, giving tree e458093b610610ce3da7f76db942c28486651f04.
+
+diff --git a/build-emscripten.sh b/build-emscripten.sh
+new file mode 100644
+index 0000000000000000000000000000000000000000..f1a584a27baaacf7dddd5d3b9f6121a6e682579e
+--- /dev/null
++++ b/build-emscripten.sh
+@@ -0,0 +1,12 @@
++./autogen.sh
++./configure --prefix=/usr --without-async --without-mbrola --without-sonic --with-extdict-ru --with-extdict-cmn --with-extdict-yue
++make clean
++make
++
++emmake make clean
++emconfigure ./configure --prefix=/usr --without-async --without-mbrola --without-sonic --with-extdict-ru --with-extdict-cmn --with-extdict-yue
++emmake make src/libespeak-ng.la
++
++cd emscripten
++emmake make clean
++emmake make
+\ No newline at end of file
+diff --git a/emscripten/Makefile b/emscripten/Makefile
+index e9850b4c49c6ec1bbc655106dfd68c839be147fa..215723fe9a7873f2e958040e97711f4e55ed1b4b 100644
+--- a/emscripten/Makefile
++++ b/emscripten/Makefile
+@@ -21,6 +21,8 @@
+ # NOTE: set to 1 to debug or to speed emscripten up while developing.
+ #       If the EM_DEBUG environment variable is set,
+ #       the value specified here will be ignored.
++EM_DEBUG=0
++
+ EM_DEBUG ?= 0
+ ifneq ($(EM_DEBUG), 1)
+ 	CXXFLAGS+=-O3
+@@ -75,9 +77,9 @@ EM_POST_JS=post.js
+ 
+ # NOTE: output files
+ EM_ESPEAKNG_DATA_PACKAGE_JS=espeakng_data_package.js
+-EM_WORKER_DATA=js/espeakng.worker.data
+-EM_WORKER_JS=js/espeakng.worker.js
+-EM_PTHREAD_MAIN_JS=js/pthread-main.js
++EM_WORKER_DATA=espeak-ng.data
++EM_WORKER_JS=espeak-ng.js
++EM_PTHREAD_MAIN_JS=pthread-main.js
+ 
+ # NOTE: intermediate objects
+ EM_ALL_PRE_JS=$(EM_PRE_JS) $(EM_ESPEAKNG_DATA_PACKAGE_JS)
+@@ -100,9 +102,7 @@ CXXFLAGS+=-I ./ -I ../ -I ../src/include/espeak-ng
+ #CXXFLAGS+=-s USE_PTHREADS=1
+ 
+ # NOTE: extra flags for emscripten
+-EM_CXXFLAGS=-s RESERVED_FUNCTION_POINTERS=2 --memory-init-file 0 -s FORCE_FILESYSTEM=1 -s WASM=0 -s ERROR_ON_UNDEFINED_SYMBOLS=0
+-
+-
++EM_CXXFLAGS=-s WASM=0 -s FORCE_FILESYSTEM=1 -s RESERVED_FUNCTION_POINTERS=2 -s ALLOW_MEMORY_GROWTH=1 -s ALLOW_TABLE_GROWTH=1 -s ERROR_ON_UNDEFINED_SYMBOLS=0 -s MODULARIZE=1 -s EXPORT_ES6=1 -s EXPORTED_RUNTIME_METHODS="['addFunction', 'removeFunction', 'FS']" -s EXPORTED_FUNCTIONS="['_malloc', '_free']"
+ 
+ ###############################################################################
+ # NOTE: actual targets
+diff --git a/emscripten/README.md b/emscripten/README.md
+deleted file mode 100644
+index 7348807e81192e45942cc1dbbc2891a7639be4e9..0000000000000000000000000000000000000000
+--- a/emscripten/README.md
++++ /dev/null
+@@ -1,170 +0,0 @@
+-# espeakng.js
+-
+-This port of
+-[eSpeak-ng](https://github.com/espeak-ng/espeak-ng)
+-to Javascript via
+-[emscripten](http://emscripten.org)
+-allows client-side text-to-speech synthesis in any browser
+-supporting Web workers and the Web Audio API.
+-
+-* Version: 1.49.1
+-* Date: 2017-05-01
+-* License: the GNU General Public License, Version 3 (GPLv3)
+-* Size: 3.2 MB (including all the voices)
+-
+-
+-## Demo
+-
+-For an online demo, visit [this page](https://www.readbeyond.it/espeakng/).
+-
+-If you prefer a local demo, open the file [`demo.html`](demo.html) in your browser.
+-(Depending on your browser, you might need to serve it via a Web server.
+-A simple way consists in calling `$ python -m SimpleHTTPServer 8000`
+-and pointing your browser to `http://localhost:8000/demo.html`)
+-
+-
+-## Usage
+-
+-1. Include `js/espeakng.js` in your HTML file:
+-
+-    ```html
+-    <script type="text/javascript" src="js/espeakng.js"></script>
+-    ```
+-
+-2. Create a new `eSpeakNG` instance with the path of the worker
+-   (e.g., `js/espeakng.worker.js`) as the first argument.
+-   You can supply a callback function that will be called once the worker is ready:
+-
+-    ```js
+-    <script>
+-      var tts = new eSpeakNG('js/espeakng.worker.js', function(){
+-        // now tts is initialized and
+-        // you can call tts.function(...)
+-        ...
+-      });
+-    </script>
+-    ```
+-
+-3. Functions exposed by the `eSpeakNG` object:
+-
+-    * `list_voices(cb(voices))`: obtain the list of available voices, passing it (`voices`) to the callback function `cb`
+-    * `set_rate(value)`: set the rate of the synthesized speech, `value` must be an integer in `[80..450]`, default `175`
+-    * `set_pitch(value)`: set the pitch of the synthesized speech, `value` must be an integer in `[0..99]`, default `50`
+-    * `set_voice.apply(espeakng, voice)`: set the voice for synthesizing speech, `voice` must be the code string for the desired voice (e.g., `en`, `en-us`, `it`, etc.)
+-    * `synthesize(text, cb(samples, events))`: synthesize the given string `text` and call the callback function `cb` when done, passing the generated audio samples (`samples`) and events (`events`)
+-
+-    See the file [`demo.html`](demo.html) for details.
+-
+-
+-## Download
+-
+-You can download pre-built JS/data files from the
+-[jsdelivr CDN](http://www.jsdelivr.com/).
+-You need to get the following files:
+-
+-```
+-# Latest version
+-https://cdn.jsdelivr.net/espeakng.js/latest/espeakng.min.js
+-https://cdn.jsdelivr.net/espeakng.js/latest/espeakng.worker.js
+-https://cdn.jsdelivr.net/espeakng.js/latest/espeakng.worker.data
+-
+-# Specific version
+-https://cdn.jsdelivr.net/espeakng.js/1.49.0/espeakng.min.js
+-https://cdn.jsdelivr.net/espeakng.js/1.49.0/espeakng.worker.js
+-https://cdn.jsdelivr.net/espeakng.js/1.49.0/espeakng.worker.data
+-```
+-
+-For details, see the
+-[espeakng.js-cdn](https://github.com/pettarin/espeakng.js-cdn)
+-repository.
+-
+-
+-## Building
+-
+-1. Make sure you have `emscripten`
+-   [installed and activated](http://kripken.github.io/emscripten-site/docs/getting_started/downloads.html),
+-   and configured in your shell.
+-
+-2. Clone the repository, enter the `espeak-ng` directory, and initialize it:
+-
+-    ```bash
+-    $ git clone https://github.com/espeak-ng/espeak-ng
+-    $ cd espeak-ng
+-    $ ./autogen.sh
+-    ```
+-
+-3. Compile `espeak-ng`:
+-
+-    ```bash
+-    $ ./configure --prefix=/usr --without-async --without-mbrola --without-sonic
+-    $ make
+-    ```
+-
+-    Instead, if you just want a subset of languages of your choice,
+-    run `make XX` for each of them, where `XX` is the language code.
+-    For example:
+-
+-    ```bash
+-    $ # build English only
+-    $ make en
+-    $
+-    $ # build English, Italian, and German
+-    $ make en && make it && make de
+-    ```
+-
+-4. Enter the `src/ucd-tools` directory, `make clean` it, and compile with `emconfigure` and `emmake`:
+-
+-    ```bash
+-    $ cd src/ucd-tools
+-    $ ./autogen.sh
+-    $ make clean
+-    $ emconfigure ./configure
+-    $ emmake make
+-    $ cd ../..
+-    ```
+-
+-5. Recompile the `espeak-ng` library with `emconfigure` and `emmake`:
+-
+-    ```bash
+-    $ emconfigure ./configure --prefix=/usr --without-async --without-mbrola --without-sonic
+-    $ emmake make src/libespeak-ng.la
+-    ```
+-
+-6. Enter the `emscripten` directory and compile the JS worker with `emmake`:
+-
+-    ```bash
+-    $ cd emscripten
+-    $ emmake make
+-    ```
+-
+-7. The `js/` directory should contain the output JS files:
+-
+-    * `espeakng.js`,
+-    * `espeakng.worker.js`, and
+-    * `espeakng.worker.data`.
+-
+-### Notes
+-
+-* Even if you build only a subset of languages,
+-  the `list_voices()` function will still list all the available voices.
+-  However, if you try using language that has not been built,
+-  you will get a runtime error.
+-  (TODO: fix this issue.)
+-* The `-O3` optimization flag is passed to `emscripten` by default,
+-  achieving a considerable reduction of the size of the generated JS worker.
+-  If you want to omit it, for example for debug purposes,
+-  just export the `EM_DEBUG` environment variable with value `1`
+-  (i.e., `$ export EM_DEBUG=1`) before step 3.
+-* To remove intermediate files compiled by emscripten,
+-  run `$ emmake clean-intermediate`.
+-  This command will keep the output JS files, if any.
+-* To remove all the files compiled by emscripten,
+-  including the output JS files,
+-  run `$ emmake clean`.
+-
+-
+-## Credits
+-
+-[Eitan Isaacson](https://blog.monotonous.org/) wrote the [original glue code](https://github.com/eeejay/espeak/tree/emscripten) for compiling eSpeak to Javascript via emscripten.
+-
+-[Alberto Pettarin](http://www.albertopettarin.it) adapted Eitan's files [to work with eSpeak-ng](https://github.com/pettarin/espeak-ng/tree/emscripten) and wrote this `README` file.
+diff --git a/emscripten/demo.html b/emscripten/demo.html
+deleted file mode 100644
+index 4a82ba84ec9c39c6e216cce7f0016a764083a65b..0000000000000000000000000000000000000000
+--- a/emscripten/demo.html
++++ /dev/null
+@@ -1,130 +0,0 @@
+-<!doctype html>
+-<html>
+-  <head>
+-    <meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
+-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=2">
+-    <title>espeakng.js 1.49.1 Demo</title>
+-    <style>
+-      h1 {
+-        max-width: 480px;
+-        margin: 2rem auto;
+-        font-size: 150%;
+-      }
+-      form {
+-        max-width: 480px;
+-        margin: 0 auto;
+-      }
+-      .speecharg label {
+-        display: inline-block;
+-        width: 20%;
+-      }
+-      .speecharg input, .speecharg select {
+-        display: inline-block;
+-        width: calc(80% - 3rem);
+-        margin: 0;
+-      }
+-      .speecharg input {
+-        margin: 0;
+-        padding: 0;
+-        border: 0;
+-      }
+-      .speecharg button {
+-        width: 1.5rem;
+-        height: 1.5rem;
+-        margin: 0 0 0 1.5rem;
+-        display: inline-block;
+-      }
+-      .bottom {
+-        margin-top: 1rem;
+-        display: -webkit-flex;
+-        display: flex;
+-        -webkit-justify-content: space-between;
+-        justify-content: space-between;
+-        margin: 1rem 0;
+-      }
+-      .bottom button {
+-        flex-grow: 1;
+-        -webkit-flex-grow: 1;
+-      }
+-      #texttospeak {
+-        width: 100%;
+-        height: 8rem;
+-        display: block;
+-        margin-bottom: 1rem;
+-      }
+-      #ipaarea {
+-        width: 100%;
+-        height: 8rem;
+-        display: block;
+-        margin-bottom: 1rem;         
+-      }
+-      p.gh {
+-        color: #333;
+-        text-align: right;
+-        display: block;
+-        font-style: italic;
+-      }
+-
+-      /* loading screen */
+-      #splash {
+-        position: absolute;
+-        top: 0;
+-        left: 0;
+-        right: 0;
+-        bottom: 0;
+-        background-color: #fff;
+-        padding-top: 4rem;
+-        transition: opacity 200ms ease, visibility 200ms;
+-        -webkit-transition: opacity 200ms ease, visibility 200ms;
+-        visibility: hidden;
+-        opacity: 0;
+-      }
+-      body.loading #splash {
+-        visibility: visible;
+-        opacity: 1;
+-      }
+-      #splash > * {
+-        width: 10rem;
+-        max-width: 480px;
+-        margin: 2rem auto;
+-        display: block;
+-        text-align: center;
+-      }
+-      body.loading > *:not(#splash) {
+-        visibility: hidden;
+-      }
+-
+-    </style>
+-    <script type="text/javascript" src="js/espeakng.js"></script>
+-    <script type="text/javascript" src="js/demo.js"></script>
+-  </head>
+-  <body class="loading">
+-    <div id="splash">
+-      <div>Loading eSpeak-ng worker and data...</div>
+-      <progress></progress>
+-    </div>
+-    <h1>espeakng.js 1.49.1 Demo</h1>
+-    <form>
+-      <textarea id="texttospeak">Call me Ishmael. Some years ago --- never mind how long precisely --- having little or no money in my purse, and nothing particular to interest me on shore, I thought I would sail about a little and see the watery part of the world. It is a way I have of driving off the spleen and regulating the circulation.</textarea>
+-      <textarea readonly="true" placeholder="IPA" id="ipaarea"></textarea>
+-      <div class="speecharg">
+-        <label for="pitch">Pitch</label><input id="pitch" type="range" value="50" min="0" max="100" /><button type="button" aria-label="Reset pitch" title="Reset pitch" onclick="resetPitch();">&#x21b6;</button>
+-      </div>
+-      <div class="speecharg">
+-        <label for="rate">Rate</label><input id="rate" type="range" value="175" min="80" max="450" /><button type="button" aria-label="Reset rate" title="Reset rate" onclick="resetRate();">&#x21b6;</button>
+-      </div>
+-      <div class="speecharg">
+-        <label for="voice">Voice</label><select id="voice"></select><button type="button" aria-label="Reset voice" title="Reset voice" onclick="resetVoice();">&#x21b6;</button>
+-      </div>
+-      <div class="bottom">
+-        <button type="button" onmousedown="speakAndIpa();">Speak</button>
+-        <button type="button" onmousedown="stop();">Stop</button>
+-      </div>
+-      <p class="gh"><a href="https://github.com/eeejay/espeak/tree/emscripten">Original Code for eSpeak: Eitan Isaacson</a></p>
+-      <p class="gh"><a href="https://github.com/pettarin/espeak-ng/tree/emscripten">Adapted Code for eSpeak-ng: Alberto Pettarin</a></p>
+-    </form>
+-    <script type="text/javascript">
+-      initializeDemo();
+-    </script>
+-  </body>
+-</html>
+diff --git a/emscripten/espeakng_glue.cpp b/emscripten/espeakng_glue.cpp
+index 24398dc16636a32084c7bc607160f04b7c92e3bf..f8672a5a1544067ec5a90100a47ede113f50b167 100644
+--- a/emscripten/espeakng_glue.cpp
++++ b/emscripten/espeakng_glue.cpp
+@@ -15,109 +15,253 @@
+  * along with this program; if not, see: <http://www.gnu.org/licenses/>.
+  */
+ 
++#include <emscripten.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+-#include <emscripten.h>
++#include <string>
+ #include "speak_lib.h"
+ 
+ static int gSamplerate = 0;
+ 
+ class eSpeakNGWorker {
+-public:
+-  eSpeakNGWorker() : rate(espeakRATE_NORMAL), pitch(50), current_voice(NULL) {
+-    if (!gSamplerate) {
+-      gSamplerate = espeak_Initialize(
+-        AUDIO_OUTPUT_SYNCHRONOUS, 100, NULL, espeakINITIALIZE_DONT_EXIT);
+-    }
+-    samplerate = gSamplerate;
+-    voices = espeak_ListVoices(NULL);
+-  }
+-
+-  void synth_(const char* aText, void* aCallback) {
+-    t_espeak_callback* cb = reinterpret_cast<t_espeak_callback*>(aCallback);
+-    espeak_SetSynthCallback(cb);
+-    espeak_SetParameter(espeakPITCH, pitch, 0);
+-    espeak_SetParameter(espeakRATE, rate, 0);
+-
+-    if (current_voice)
+-      espeak_SetVoiceByProperties(current_voice);
+-    else
+-      espeak_SetVoiceByName("default");
+-
+-    espeak_Synth(aText, 0, 0, POS_CHARACTER, 0, 0, NULL, NULL);
+-
+-    // Reset callback so other instances will work too.
+-    espeak_SetSynthCallback(NULL);
+-  }
+-
+-  int synth_ipa_(const char* aText, const char* virtualFileName) {
+-
+-  /* phoneme_mode
+-    bit 1:   0=eSpeak's ascii phoneme names, 1= International Phonetic Alphabet (as UTF-8 characters).
+-    bit 7:   use (bits 8-23) as a tie within multi-letter phonemes names
+-    bits 8-23:  separator character, between phoneme names
+-  */
+-    
+-    espeak_SetSynthCallback(NULL);
+-        
+-    int phoneme_options               = (1 << 1); // Use IPA
+-    int use_custom_phoneme_separator  = (0 << 7);
+-    int phonemes_separator            = ' '; // Use a default value
+-
+-    int phoneme_conf                  = phoneme_options | (phonemes_separator << 8);
+-    
+-    FILE* f_phonemes_out = fopen(virtualFileName,"wb");
+-    if(!f_phonemes_out)
+-      return -1;
+-    
+-    //espeak_ng_InitializeOutput(ENOUTPUT_MODE_SYNCHRONOUS, 0, NULL);
+-    espeak_SetPhonemeTrace(phoneme_conf, f_phonemes_out);
+-    espeak_Synth(aText, 0, 0, POS_CHARACTER, 0, 0, NULL, NULL);
+-    espeak_SetPhonemeTrace(0, NULL);
+-    fclose(f_phonemes_out);
+-    
+-    return 0;
+-  }
+-
+-  long set_voice(
+-        const char* aName,
+-        const char* aLang=NULL,
+-        unsigned char aGender=0,
+-        unsigned char aAge=0,
+-        unsigned char aVariant = 0
+-    ) {
+-    long result = 0;
+-    if (aLang || aGender || aAge || aVariant) {
+-      espeak_VOICE props = { 0 };
+-      props.name = aName;
+-      props.languages = aLang;
+-      props.gender = aGender;
+-      props.age = aAge;
+-      props.variant = aVariant;
+-      result = espeak_SetVoiceByProperties(&props);
+-    } else {
+-      result = espeak_SetVoiceByName(aName);
+-    }
+-
+-    // This way we don't need to allocate the name/lang strings to the heap.
+-    // Instead, we store the actual global voice.
+-    current_voice = espeak_GetCurrentVoice();
+-
+-    return result;
+-  }
+-
+-  int getSizeOfEventStruct_() {
+-    return sizeof(espeak_EVENT);
+-  }
+-
+-  const espeak_VOICE** voices;
+-  int samplerate;
+-  int rate;
+-  int pitch;
+-
+-private:
+-  espeak_VOICE* current_voice;
++   public:
++	eSpeakNGWorker()
++		: rate(espeakRATE_NORMAL), volume(100), pitch(50), range(50), current_voice(NULL) {
++		if (!gSamplerate) {
++			// gSamplerate = espeak_Initialize(AUDIO_OUTPUT_SYNCHRONOUS, 100, NULL,
++			// espeakINITIALIZE_DONT_EXIT);
++			gSamplerate =
++				espeak_Initialize(AUDIO_OUTPUT_SYNCHRONOUS, 100, NULL,
++								  espeakINITIALIZE_PHONEME_EVENTS | espeakINITIALIZE_PHONEME_IPA |
++									  espeakINITIALIZE_DONT_EXIT);
++		}
++
++		samplerate = gSamplerate;
++		voices = espeak_ListVoices(NULL);
++	}
++
++	void synth_(const char* aText, void* aCallback) {
++		t_espeak_callback* cb = reinterpret_cast<t_espeak_callback*>(aCallback);
++		espeak_SetSynthCallback(cb);
++
++		espeak_SetParameter(espeakRATE, rate, 0);
++		espeak_SetParameter(espeakVOLUME, volume, 0);
++		espeak_SetParameter(espeakPITCH, pitch, 0);
++		espeak_SetParameter(espeakRANGE, range, 0);
++
++		/*
++		if (current_voice) {
++			espeak_SetVoiceByProperties(current_voice);
++		} else {
++			espeak_SetVoiceByName("default");
++		}
++		*/
++
++		// espeak_Synth(aText, 0, 0, POS_CHARACTER, 0, 0, NULL, NULL);
++		espeak_Synth(aText, 0, 0, POS_CHARACTER, 0, espeakCHARS_UTF8 | espeakSSML | espeakPHONEMES, NULL, NULL);
++
++		// Reset callback so other instances will work too.
++		espeak_SetSynthCallback(NULL);
++	}
++
++	int synth_ipa_(const char* aText, const char* virtualFileName) {
++		/*
++		if (current_voice) {
++			espeak_SetVoiceByProperties(current_voice);
++		} else {
++			espeak_SetVoiceByName("default");
++		}
++		*/
++
++		/* phoneme_mode
++		  bit 1:   0=eSpeak's ascii phoneme names, 1= International Phonetic Alphabet (as UTF-8
++		  characters). bit 7:   use (bits 8-23) as a tie within multi-letter phonemes names bits
++		  8-23:  separator character, between phoneme names
++		*/
++
++		espeak_SetSynthCallback(NULL);
++
++		int phoneme_options = (1 << 1);	 // Use IPA
++		int use_custom_phoneme_separator = (0 << 7);
++		int phonemes_separator = '_';  // Use a default value
++
++		int phoneme_conf = phoneme_options | (phonemes_separator << 8);
++
++		FILE* f_phonemes_out = fopen(virtualFileName, "wb");
++		if (!f_phonemes_out) {
++			return -1;
++		}
++
++		// espeak_ng_InitializeOutput(ENOUTPUT_MODE_SYNCHRONOUS, 0, NULL);
++		espeak_SetPhonemeTrace(phoneme_conf, f_phonemes_out);
++		espeak_Synth(aText, 0, 0, POS_CHARACTER, 0, 0, NULL, NULL);
++		espeak_SetPhonemeTrace(0, NULL);
++		fclose(f_phonemes_out);
++
++		return 0;
++	}
++
++	int synth_with_phoneme_trace_(const char* aText,
++								  const char* phonemeTraceVirtualFileName,
++								  void* aCallback) {
++		/*
++		if (current_voice) {
++			espeak_SetVoiceByProperties(current_voice);
++		} else {
++			espeak_SetVoiceByName("default");
++		}
++		*/
++
++		/* phoneme_mode
++		  bit 1:   0=eSpeak's ascii phoneme names, 1= International Phonetic Alphabet (as UTF-8
++		  characters). bit 7:   use (bits 8-23) as a tie within multi-letter phonemes names bits
++		  8-23:  separator character, between phoneme names
++		*/
++
++		// Initialize phoneme trace
++		int phoneme_options = (1 << 1);	 // Use IPA
++		int use_custom_phoneme_separator = (0 << 7);
++		int phonemes_separator = '_';  // Use a default value
++
++		int phoneme_conf = phoneme_options | (phonemes_separator << 8);
++		FILE* f_phonemes_out = fopen(phonemeTraceVirtualFileName, "wb");
++
++		if (!f_phonemes_out) {
++			return -1;
++		}
++
++		// Initialize synthesis
++		t_espeak_callback* cb = reinterpret_cast<t_espeak_callback*>(aCallback);
++		espeak_SetSynthCallback(cb);
++		espeak_SetPhonemeTrace(phoneme_conf, f_phonemes_out);
++
++		espeak_SetParameter(espeakRATE, rate, 0);
++		espeak_SetParameter(espeakVOLUME, volume, 0);
++		espeak_SetParameter(espeakPITCH, pitch, 0);
++		espeak_SetParameter(espeakRANGE, range, 0);
++
++		/*
++		if (current_voice) {
++			espeak_SetVoiceByProperties(current_voice);
++		} else {
++			espeak_SetVoiceByName("default");
++		}
++		*/
++
++		espeak_Synth(aText, 0, 0, POS_CHARACTER, 0, 0, NULL, NULL);
++		// espeak_Synth(aText, 0, 0, POS_CHARACTER, 0, espeakSSML, NULL, NULL);
++
++		// Reset
++		// Reset callback so other instances will work too.
++		espeak_SetSynthCallback(NULL);
++
++		// Reset phoneme trace
++		espeak_SetPhonemeTrace(0, NULL);
++
++		// Close phoneme trace file
++		fclose(f_phonemes_out);
++
++		return 0;
++	}
++
++	char* text_to_phonemes(const char* aText, int useIpa) {
++		/*
++		if (current_voice) {
++			espeak_SetVoiceByProperties(current_voice);
++		} else {
++			espeak_SetVoiceByName("default");
++		}
++		*/
++
++		// Initialize phoneme trace
++		int phoneme_options = 0;
++		if (useIpa == 1) {
++			phoneme_options = (1 << 1); // Use IPA
++		}
++
++		int use_custom_phoneme_separator = (0 << 7);
++		int phonemes_separator = '_';  // Use a default value
++		int phoneme_mode = phoneme_options | (phonemes_separator << 8);
++
++		const void** textPointer = (const void**) &aText;
++
++		std::string result = "";
++
++		while (*textPointer != NULL) {
++			char* phrase = (char*) espeak_TextToPhonemes(textPointer, espeakCHARS_AUTO, phoneme_mode);
++
++			result.append(phrase);
++
++			if (*textPointer != NULL) {
++				result.append(" | ");
++			}
++		}
++
++		char* resultCopy = new char[result.length() + 1];
++		std::strcpy(resultCopy, result.c_str());
++
++		return resultCopy;
++	}
++
++	long set_voice(const char* aName,
++				   const char* aLang = NULL,
++				   unsigned char aGender = 0,
++				   unsigned char aAge = 0,
++				   unsigned char aVariant = 0) {
++		long result = 0;
++		if (aLang || aGender || aAge || aVariant) {
++			espeak_VOICE props = {0};
++			props.name = aName;
++			props.languages = aLang;
++			props.gender = aGender;
++			props.age = aAge;
++			props.variant = aVariant;
++			result = espeak_SetVoiceByProperties(&props);
++		} else {
++			result = espeak_SetVoiceByName(aName);
++		}
++
++		// This way we don't need to allocate the name/lang strings to the heap.
++		// Instead, we store the actual global voice.
++		current_voice = espeak_GetCurrentVoice();
++
++		return result;
++	}
++
++	int getSizeOfEventStruct_() { return sizeof(espeak_EVENT); }
++
++	char* getStringIDFromEventStruct_(void* event) {
++		espeak_EVENT* ev = (espeak_EVENT*)event;
++
++		if (ev->type == espeakEVENT_PHONEME) {
++			return (char*)&ev->id.string;
++		} else if (ev->type == espeakEVENT_MARK || ev->type == espeakEVENT_PLAY) {
++			return (char*)ev->id.name;
++		} else {
++			return NULL;
++		}
++	}
++
++	int getNumericIDFromEventStruct_(void* event) {
++		espeak_EVENT* ev = (espeak_EVENT*)event;
++
++		if (ev->type == espeakEVENT_WORD || ev->type == espeakEVENT_SENTENCE) {
++			return ev->id.number;
++		} else {
++			return 0;
++		}
++	}
++
++	const espeak_VOICE** voices;
++	int samplerate;
++
++	int rate;
++	int volume;
++	int pitch;
++	int range;
++
++   private:
++	espeak_VOICE* current_voice;
+ };
+ 
+ #include <glue.cpp>
+-
+diff --git a/emscripten/espeakng_glue.idl b/emscripten/espeakng_glue.idl
+index cac42999d4c05f042ec9201883d82a693c9cd7cc..69bd57211da3646f8a5528b4c052ef1d15d1a136 100644
+--- a/emscripten/espeakng_glue.idl
++++ b/emscripten/espeakng_glue.idl
+@@ -53,10 +53,21 @@ interface eSpeakNGWorker {
+   void eSpeakNGWorker();
+   void synth_(DOMString aText, VoidPtr aCallback);
+   long synth_ipa_(DOMString aText, DOMString virtualFileName);
+-  long getSizeOfEventStruct_();
++  long synth_with_phoneme_trace_(DOMString aText, DOMString phonemeTraceVirtualFileName, VoidPtr aCallback);
++
++  VoidPtr text_to_phonemes(DOMString aText, long useIpa);
++
+   long set_voice(DOMString aName, DOMString aLang, optional octet gender=0, optional octet age=0, optional octet aVariant=0);
++
++  long getSizeOfEventStruct_();
++  DOMString getStringIDFromEventStruct_(VoidPtr event);
++  long getNumericIDFromEventStruct_(VoidPtr event);
++
+   [Const] attribute espeak_VOICE[] voices;
+   readonly attribute long samplerate;
++
+   attribute long rate;
++  attribute long volume;
+   attribute long pitch;
++  attribute long range;
+ };
+diff --git a/emscripten/js/demo.js b/emscripten/js/demo.js
+deleted file mode 100644
+index 3b8e1e93d25a040549995944a5992d5e81678f6c..0000000000000000000000000000000000000000
+--- a/emscripten/js/demo.js
++++ /dev/null
+@@ -1,286 +0,0 @@
+-/*
+- * Copyright (C) 2014-2017 Eitan Isaacson
+- *
+- * This program is free software; you can redistribute it and/or modify
+- * it under the terms of the GNU General Public License as published by
+- * the Free Software Foundation; either version 3 of the License, or
+- * (at your option) any later version.
+- *
+- * This program is distributed in the hope that it will be useful,
+- * but WITHOUT ANY WARRANTY; without even the implied warranty of
+- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+- * GNU General Public License for more details.
+- *
+- * You should have received a copy of the GNU General Public License
+- * along with this program; if not, see: <http://www.gnu.org/licenses/>.
+- */
+-
+-/* An audio node that can have audio chunks pushed to it */
+-
+-function PushAudioNode(context, start_callback, end_callback, buffer_size) {
+-  this.context = context;
+-  this.start_callback = start_callback;
+-  this.end_callback = end_callback;
+-  this.buffer_size = buffer_size || 4096;
+-  this.samples_queue = [];
+-  this.scriptNode = context.createScriptProcessor(this.buffer_size, 1, 1);
+-  this.connected = false;
+-  this.sinks = [];
+-  this.startTime = 0;
+-  this.closed = false;
+-  this.track_callbacks = new Map();
+-}
+-
+-PushAudioNode.prototype.push = function(chunk) {
+-  if (this.closed) {
+-    throw 'Cannot push more chunks after node was closed';
+-  }
+-  this.samples_queue.push(chunk);
+-  if (!this.connected) {
+-    if (!this.sinks.length) {
+-      throw 'No destination set for PushAudioNode';
+-    }
+-    this._do_connect();
+-  }
+-}
+-
+-PushAudioNode.prototype.close = function() {
+-  this.closed = true;
+-}
+-
+-PushAudioNode.prototype.connect = function(dest) {
+-  this.sinks.push(dest);
+-  if (this.samples_queue.length) {
+-    this._do_connect();
+-  }
+-}
+-
+-PushAudioNode.prototype._do_connect = function() {
+-  if (this.connected) return;
+-  this.connected = true;
+-  for (var dest of this.sinks) {
+-    this.scriptNode.connect(dest);
+-  }
+-  this.scriptNode.onaudioprocess = this.handleEvent.bind(this);
+-}
+-
+-PushAudioNode.prototype.disconnect = function() {
+-  this.scriptNode.onaudioprocess = null;
+-  this.scriptNode.disconnect();
+-  this.connected = false;
+-}
+-
+-PushAudioNode.prototype.addTrackCallback = function(aTimestamp, aCallback) {
+-  var callbacks = this.track_callbacks.get(aTimestamp) || [];
+-  callbacks.push(aCallback);
+-  this.track_callbacks.set(aTimestamp, callbacks);
+-}
+-
+-PushAudioNode.prototype.handleEvent = function(evt) {
+-  if (!this.startTime) {
+-    this.startTime = evt.playbackTime;
+-    if (this.start_callback) {
+-      this.start_callback();
+-    }
+-  }
+-
+-  var currentTime = evt.playbackTime - this.startTime;
+-  var playbackDuration = this.scriptNode.bufferSize / this.context.sampleRate;
+-  for (var entry of this.track_callbacks) {
+-    var timestamp = entry[0];
+-    var callbacks = entry[1];
+-    if (timestamp < currentTime) {
+-      this.track_callbacks.delete(timestamp);
+-    } else if (timestamp < currentTime + playbackDuration) {
+-      for (var cb of callbacks) {
+-        cb();
+-      }
+-      this.track_callbacks.delete(timestamp);
+-    }
+-  }
+-
+-  var offset = 0;
+-  while (this.samples_queue.length && offset < evt.target.bufferSize) {
+-    var chunk = this.samples_queue[0];
+-    var to_copy = chunk.subarray(0, evt.target.bufferSize - offset);
+-    if (evt.outputBuffer.copyToChannel) {
+-      evt.outputBuffer.copyToChannel(to_copy, 0, offset);
+-    } else {
+-      evt.outputBuffer.getChannelData(0).set(to_copy, offset);
+-    }
+-    offset += to_copy.length;
+-    chunk = chunk.subarray(to_copy.length);
+-    if (chunk.length)
+-      this.samples_queue[0] = chunk;
+-    else
+-      this.samples_queue.shift();
+-  }
+-
+-  if (!this.samples_queue.length && this.closed) {
+-    if (this.end_callback) {
+-      this.end_callback(evt.playbackTime - this.startTime);
+-    }
+-    this.disconnect();
+-  }
+-}
+-
+-
+-
+-/* Code specific to the demo */
+-
+-var ctx = new (window.AudioContext || window.webkitAudioContext)();
+-var tts;
+-var pusher;
+-var pusher_buffer_size = 4096;
+-var chunkID = 0;
+-
+-function stop() {
+-  console.log('Inside stop()');
+-  if (pusher) {
+-    console.log('  Calling pusher.disconnect...');
+-    pusher.disconnect();
+-    console.log('  Calling pusher.disconnect... done');
+-    pusher = null;
+-  }
+-  console.log('Leaving stop()');
+-} // end of stop()
+-
+-function speak() {
+-  console.log('Inside speak()');
+-
+-  if (ctx.state === 'suspended') {
+-    console.log('Resuming AudioContext...');
+-    ctx.resume();
+-    console.log('Resuming AudioContext... done');
+-  }
+-  console.log('  Stopping...');
+-  stop();
+-  console.log('  Stopping... done');
+-
+-  console.log('  Setting rate...');
+-  tts.set_rate(Number(document.getElementById('rate').value));
+-  console.log('  Setting rate... done');
+-  console.log('  Setting pitch...');
+-  tts.set_pitch(Number(document.getElementById('pitch').value));
+-  console.log('  Setting pitch... done');
+-  console.log('  Setting voice...');
+-  tts.set_voice(document.getElementById('voice').value);
+-  console.log('  Setting voice... done');
+-
+-  var now = Date.now();
+-  chunkID = 0;
+-
+-  console.log('  Creating pusher...');
+-  pusher = new PushAudioNode(
+-    ctx,
+-    function() {
+-      //console.log('PushAudioNode started!', ctx.currentTime, pusher.startTime);
+-    },
+-    function() {
+-      //console.log('PushAudioNode ended!', ctx.currentTime - pusher.startTime);
+-    },
+-    pusher_buffer_size
+-  );
+-  pusher.connect(ctx.destination);
+-  console.log('  Creating pusher... done');
+-
+-  var user_text = document.getElementById('texttospeak').value;
+-  
+-  // actual synthesis
+-  console.log('  Calling synthesize...');
+-  tts.synthesize(
+-    user_text,
+-    function cb(samples, events) {
+-      console.log('  Receiving synthesis samples...');
+-      if (!samples) {
+-        if (pusher) {
+-          pusher.close();
+-        }
+-        return;
+-      }
+-      if (pusher) {
+-        //console.log('  Pushing chunk ' + chunkID, Date.now());
+-        pusher.push(new Float32Array(samples));
+-        ++chunkID;
+-      }
+-      if (now) {
+-        //console.log('  Latency:', Date.now() - now);
+-        now = 0;
+-      }
+-      //console.log('  Leaving synt cb');
+-    } // end of function cb
+-  ); // end of tts.synthesize()
+-  console.log('  Calling synthesize... done');  
+-  console.log('Leaving speak()');
+-} // end of speak()
+-
+-function ipa() {
+-  
+-  console.log("Synthesizing ipa ... ");
+-  var ts = new Date();
+-  var user_text = document.getElementById('texttospeak').value;
+-
+- //user_text = user_text.repeat(50);
+-  
+-  tts.set_voice(document.getElementById('voice').value);
+-  tts.synthesize_ipa(user_text, function(result) { 
+-    var te = new Date();
+-    document.getElementById('ipaarea').value = result.ipa;
+-    console.log("Ipa synthesis done in " + (te-ts) + " ms.")
+-  });
+-}
+-
+-function speakAndIpa() {
+-  speak();
+-  ipa();
+-}
+-
+-function resetPitch() {
+-  document.getElementById('pitch').value = 50;
+-}
+-
+-function resetRate() {
+-  document.getElementById('rate').value = 175;
+-}
+-
+-function resetVoice() {
+-  document.getElementById('default-voice').selected = true;
+-}
+-
+-function initializeDemo() {
+-  console.log('Creating eSpeakNG instance...');
+-  tts = new eSpeakNG(
+-    'js/espeakng.worker.js',
+-    function cb1() {
+-      console.log('Inside cb1');
+-      tts.list_voices(
+-        function cb2(result) {
+-          console.log('Inside cb2');
+-          var sel = document.getElementById('voice');
+-          var index = 0;
+-          for (voice of result) {
+-            var opt = document.createElement('option');
+-            var languages = voice.languages.map(function(lang) {
+-              return lang.name;
+-            }).join(", ");
+-            opt.text = voice.name + ' (' + languages + ')';
+-            opt.value = voice.identifier;
+-            console.log('Adding voice: ' + opt.text);
+-            sel.add(opt);
+-            if (voice.name === 'English (Great Britain)') {
+-              opt.id = 'default-voice';
+-              opt.selected = true;
+-            }
+-          }
+-          console.log('Leaving cb2');
+-        } // end of function cb2
+-      );
+-      console.log('Removing loading class...');
+-      document.body.classList.remove('loading');
+-      console.log('Removing loading class... done');
+-      console.log('Leaving cb1');
+-    } // end of function cb1
+-  );
+-    
+-  console.log('Creating eSpeakNG instance... done');
+-}
+diff --git a/emscripten/js/espeakng.js b/emscripten/js/espeakng.js
+deleted file mode 100644
+index a2258350441dab9659aed4d4cf582e351b186ccd..0000000000000000000000000000000000000000
+--- a/emscripten/js/espeakng.js
++++ /dev/null
+@@ -1,70 +0,0 @@
+-/*
+- * Copyright (C) 2014-2017 Eitan Isaacson
+- *
+- * This program is free software; you can redistribute it and/or modify
+- * it under the terms of the GNU General Public License as published by
+- * the Free Software Foundation; either version 3 of the License, or
+- * (at your option) any later version.
+- *
+- * This program is distributed in the hope that it will be useful,
+- * but WITHOUT ANY WARRANTY; without even the implied warranty of
+- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+- * GNU General Public License for more details.
+- *
+- * You should have received a copy of the GNU General Public License
+- * along with this program; if not, see: <http://www.gnu.org/licenses/>.
+- */
+-
+-function eSpeakNG(worker_path, ready_cb) {
+-  this.worker = new Worker(worker_path);
+-  this.ready = false;
+-  this.worker.onmessage = function(e) {
+-    if (e.data !== 'ready') {
+-      return;
+-    }
+-    this.worker.onmessage = null;
+-    this.worker.addEventListener('message', this);
+-    this.ready = true;
+-    if (ready_cb) {
+-      ready_cb();
+-    }
+-  }.bind(this);
+-}
+-
+-eSpeakNG.prototype.handleEvent = function (evt) {
+-  var callback = evt.data.callback;
+-  if (callback && this[callback]) {
+-    this[callback].apply(this, evt.data.result);
+-    if (evt.data.done) {
+-      delete this[callback];
+-    }
+-    return;
+-  }
+-};
+-
+-function _createAsyncMethod(method) {
+-  return function() {
+-    var lastArg = arguments[arguments.length - 1];
+-    var message = { method: method, args: Array.prototype.slice.call(arguments, 0) };
+-    if (typeof lastArg == 'function') {
+-      var callback = '_' + method + '_' + Math.random().toString().substring(2) +'_cb';
+-      this[callback] = lastArg;
+-      message.args.pop();
+-      message.callback = callback;
+-    }
+-    this.worker.postMessage(message);
+-  };
+-}
+-
+-for (var method of [
+-    'list_voices',
+-    'get_rate',
+-    'get_pitch',
+-    'set_rate',
+-    'set_pitch',
+-    'set_voice',
+-    'synthesize',
+-    'synthesize_ipa'
+-    ]) {
+-  eSpeakNG.prototype[method] = _createAsyncMethod(method);
+-}
+diff --git a/emscripten/post.js b/emscripten/post.js
+index 7105ed67aeace8af57a730fe94ed8fd0a9548d1e..6424d691c1c85592d5c0400dfe902d7e99af4a22 100644
+--- a/emscripten/post.js
++++ b/emscripten/post.js
+@@ -15,134 +15,186 @@
+  * along with this program; if not, see: <http://www.gnu.org/licenses/>.
+  */
+ 
+-eSpeakNGWorker.prototype.list_voices = function() {
+-  var voices = [];
+-  var i;
+-  for (var voice = this.get_voices(i = 0); voice.ptr != 0; voice = this.get_voices(++i)) {
+-    var v = {
+-      name: voice.get_name(),
+-      identifier: voice.get_identifier(),
+-      languages: [],
+-    }
+-
+-    var ii = 0;
+-    var byte = voice.get_languages(ii);
+-
+-    function nullTerminatedString(offset) {
+-      var str = '';
+-      var index = offset;
+-      var b = voice.get_languages(index++);
+-      while (b != 0) {
+-        str += String.fromCharCode(b);
+-        b = voice.get_languages(index++);
+-      }
+-
+-      return str;
+-    }
+-
+-    while (byte != 0) {
+-      var lang = { priority: byte, name: nullTerminatedString(++ii) }
+-      v.languages.push(lang);
+-      ii += lang.name.length + 1;
+-      byte = voice.get_languages(ii);
+-    }
+-
+-    voices.push(v);
+-
+-  }
+-  return voices;
+-};
+-
+-var eventTypes = [
+-  'list_terminated',
+-  'word',
+-  'sentence',
+-  'mark',
+-  'play',
+-  'end',
+-  'msg_terminated',
+-  'phoneme',
+-  'samplerate'
++eSpeakNGWorker.prototype.list_voices = function () {
++	let voices = []
++	let i
++
++	for (let voice = this.get_voices(i = 0); voice.ptr != 0; voice = this.get_voices(++i)) {
++		const v = {
++			name: voice.get_name(),
++			identifier: voice.get_identifier(),
++			languages: [],
++		}
++
++		let ii = 0
++		let byte = voice.get_languages(ii)
++
++		function nullTerminatedString(offset) {
++			let str = ''
++			let index = offset
++			let b = voice.get_languages(index++)
++
++			while (b != 0) {
++				str += String.fromCharCode(b)
++				b = voice.get_languages(index++)
++			}
++
++			return str
++		}
++
++		while (byte != 0) {
++			const lang = { priority: byte, name: nullTerminatedString(++ii) }
++
++			v.languages.push(lang)
++			ii += lang.name.length + 1
++
++			byte = voice.get_languages(ii)
++		}
++
++		voices.push(v)
++	}
++
++	return voices
++}
++
++const eventTypes = [
++	'list_terminated',
++	'word',
++	'sentence',
++	'mark',
++	'play',
++	'end',
++	'msg_terminated',
++	'phoneme',
++	'samplerate'
+ ]
+ 
+-eSpeakNGWorker.prototype.synthesize = function (aText, aCallback) {
+-  var eventStructSize = this.getSizeOfEventStruct_();
+-  function cb(ptr, length, events_pointer) {
+-    var data = new Float32Array(length*2);
+-    for (var i = 0; i < length; i++) {
+-      data[i*2] = Math.max(-1, Math.min(1, getValue(ptr + i*2, 'i16') / 32768));
+-      data[i*2+1] = data[i*2];
+-    }
+-    var events = [];
+-    var ptr = events_pointer;
+-    for (ev = wrapPointer(ptr, espeak_EVENT);
+-         ev.get_type() != Module.espeakEVENT_LIST_TERMINATED;
+-         ev = wrapPointer((ptr += eventStructSize), espeak_EVENT)) {
+-      events.push({
+-        type: eventTypes[ev.get_type()],
+-        text_position: ev.get_text_position(),
+-        word_length: ev.get_length(),
+-        audio_position: ev.get_audio_position()
+-      });
+-    }
+-    return aCallback(data, events) ? 1 : 0;
+-  }
+-
+-  var fp = addFunction(cb);
+-  this.synth_(aText, fp);
+-  removeFunction(fp);
+-};
++eSpeakNGWorker.prototype.synthesize = function (aText, userCallback) {
++	const thisObject = this
++	const eventStructSize = thisObject.getSizeOfEventStruct_()
++
++	function jsCallback(audioPtr, length, events_pointer) {
++		const audioData = Module.HEAP16.slice((audioPtr / 2), (audioPtr / 2) + length)
++
++		let events = []
++		let ptr = events_pointer
++
++		for (let ev = wrapPointer(ptr, espeak_EVENT);
++			ev.get_type() != Module.espeakEVENT_LIST_TERMINATED;
++			ev = wrapPointer((ptr += eventStructSize), espeak_EVENT)) {
++
++			const eventType = eventTypes[ev.get_type()]
++
++			let id
++
++			if (eventType == 'mark' || eventType == 'play' || eventType == 'phoneme') {
++				id = thisObject.getStringIDFromEventStruct_(ptr)
++			} else if (eventType == 'word' || eventType == 'sentence') {
++				id = thisObject.getNumericIDFromEventStruct_(ptr)
++			} else {
++				id = undefined
++			}
++
++			events.push({
++				type: eventType,
++				text_position: ev.get_text_position(),
++				word_length: ev.get_length(),
++				audio_position: ev.get_audio_position(),
++				id: id
++			})
++		}
++
++		return userCallback(audioData, events) ? 1 : 0
++	}
++
++	const jsCallbackPtr = addFunction(jsCallback)
++
++	this.synth_(aText, jsCallbackPtr)
++
++	removeFunction(jsCallbackPtr)
++}
+ 
+ eSpeakNGWorker.prototype.synthesize_ipa = function (aText, aCallback) {
+-  
+-  // Use a unique temp file for the worker. Avoid collisions, just in case.
+-  var ipaVirtualFileName = "espeak-ng-ipa-tmp-"  + Math.random().toString().substring(2);
+-  
+-  var res = "";
+-  var code = this.synth_ipa_(aText, ipaVirtualFileName);
+-
+-  if(code == 0)
+-    res = FS.readFile(ipaVirtualFileName, { encoding: 'utf8' })
+-    
+-  // Clean up the tmp file
+-  FS.unlink(ipaVirtualFileName);
+-    
+-  var ret = {
+-    code: code,
+-    ipa: res
+-  }
+-  
+-  return ret;
+-};
+-
+-// Make this a worker
+-
+-if (typeof WorkerGlobalScope !== 'undefined') {
+-  var worker;
+-  
+-  Module.postRun = Module.postRun || [];
+-
+-  Module.postRun.push(function () {
+-    worker = new eSpeakNGWorker();
+-    postMessage('ready');
+-  });
+-
+-  onmessage = function(e) {
+-    
+-    if (!worker) {
+-      throw 'eSpeakNGWorker worker not initialized';
+-    }
+-    var args = e.data.args;
+-    var message = { callback: e.data.callback, done: true };
+-    if (e.data.method == 'synthesize') {
+-      args.push(function(samples, events) {
+-        postMessage(
+-          { callback: e.data.callback,
+-            result: [samples.buffer, events] }, [samples.buffer]);
+-      });
+-    }
+-    message.result = [worker[e.data.method].apply(worker, args)];
+-    if (e.data.callback)
+-      postMessage(message);
+-  }
++	// Use a unique temp file for the worker. Avoid collisions, just in case.
++	const ipaVirtualFileName = "espeak-ng-ipa-tmp-" + Math.random().toString().substring(2);
++
++	let resultIpa = ""
++
++	const resultCode = this.synth_ipa_(aText, ipaVirtualFileName)
++
++	if (resultCode == 0) {
++		resultIpa = FS.readFile(ipaVirtualFileName, { encoding: 'utf8' })
++	}
++
++	// Clean up the tmp file
++	FS.unlink(ipaVirtualFileName)
++
++	const returnValue = {
++		code: resultCode,
++		ipa: resultIpa
++	}
++
++	return returnValue
++}
++
++eSpeakNGWorker.prototype.convert_to_phonemes = function (aText, useIpa) {
++	return this.text_to_phonemes(aText, useIpa ? 1 : 0)
++}
++
++eSpeakNGWorker.prototype.synthesize_and_get_phonemes = function (text, userCallback) {
++	const ipaVirtualFileName = "espeak-ng-ipa-temp-" + Math.random().toString().substring(2)
++
++	const thisObject = this
++	const eventStructSize = thisObject.getSizeOfEventStruct_()
++
++	function jsCallback(audioPtr, length, events_pointer) {
++		const data = Module.HEAP16.slice((audioPtr / 2), (audioPtr / 2) + length)
++
++		let events = []
++		let ptr = events_pointer
++
++		for (let ev = wrapPointer(ptr, espeak_EVENT);
++			ev.get_type() != Module.espeakEVENT_LIST_TERMINATED;
++			ev = wrapPointer((ptr += eventStructSize), espeak_EVENT)) {
++
++			const eventType = eventTypes[ev.get_type()]
++
++			let id
++
++			if (eventType == 'mark' || eventType == 'play' || eventType == 'phoneme') {
++				id = thisObject.getStringIDFromEventStruct_(ptr)
++			} else if (eventType == 'word' || eventType == 'sentence') {
++				id = thisObject.getNumericIDFromEventStruct_(ptr)
++			} else {
++				id = undefined
++			}
++
++			events.push({
++				type: eventType,
++				text_position: ev.get_text_position(),
++				word_length: ev.get_length(),
++				audio_position: ev.get_audio_position(),
++				id: id
++			})
++		}
++
++		return userCallback(data, events) ? 1 : 0
++	}
++
++	const jsCallbackPtr = addFunction(jsCallback)
++
++	const resultCode = this.synth_with_phoneme_trace_(text, ipaVirtualFileName, jsCallbackPtr)
++
++	removeFunction(jsCallbackPtr)
++
++	let resultText = ""
++
++	if (resultCode == 0) {
++		resultText = FS.readFile(ipaVirtualFileName, { encoding: 'utf8' })
++	}
++
++	// Clean up the temporary virtual file
++	FS.unlink(ipaVirtualFileName)
++
++	return resultText
+ }
+diff --git a/emscripten/pre.js b/emscripten/pre.js
+index e69de29bb2d1d6434b8b29ae775ad8c2e48c5391..c1aa1f901478e0218e2488cfa3804d9bf0b5f3cd 100644
+--- a/emscripten/pre.js
++++ b/emscripten/pre.js
+@@ -0,0 +1,29 @@
++Module['locateFile'] = function (path, prefix) {
++	//console.log(`locateFile called, with path: ${path}, prefix: ${prefix}`)
++
++	if (path === "espeak-ng.data") {
++		const currentModuleUrl = import.meta.url
++
++		const lastSlashIndex = currentModuleUrl.lastIndexOf('/')
++
++		let directoryPath
++
++		if (currentModuleUrl.startsWith('file://')) {
++			directoryPath = currentModuleUrl.substring(7, lastSlashIndex)
++
++			// If it's a Windows path like `/C:/Some/Directory/...`,
++			// remove the first / character
++			if (/^\/[a-zA-Z]:\//.test(directoryPath)) {
++				directoryPath = directoryPath.substring(1)
++			}
++		} else {
++			directoryPath = currentModuleUrl.substring(0, lastSlashIndex)
++		}
++
++		//console.log(`directoryPath: ${directoryPath}\n\n`)
++
++		return `${directoryPath}/espeak-ng.data`
++	} else {
++		return `${prefix}${path}`
++	}
++}
+diff --git a/src/include/compat/wctype.h b/src/include/compat/wctype.h
+index e0d2c64ee3030ca8a066133a29f1a8179d80bd65..cad84073f11dbf450ebbf65cb9bad90a2cb9d65a 100644
+--- a/src/include/compat/wctype.h
++++ b/src/include/compat/wctype.h
+@@ -32,6 +32,7 @@
+ 
+ #include <ucd/ucd.h>
+ 
++/*
+ #define iswalnum  ucd_isalnum
+ #define iswalpha  ucd_isalpha
+ #define iswblank  ucd_isblank
+@@ -46,5 +47,6 @@
+ #define iswxdigit ucd_isxdigit
+ #define tolower ucd_tolower
+ #define toupper udc_toupper
++*/
+ 
+ #endif

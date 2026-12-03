@@ -13,6 +13,17 @@ describes which behaviours still need a real account.
 
 ## Summary
 
+### Voice choices and backups in 1.8
+
+The popup and full settings share a searchable voice chooser. Gemini's 30 built-in voices come
+first, followed by Google's extended library when available. Readers can hear a sample before
+choosing. Paid and unknown-cost automatic previews each require opting in.
+
+The Fallbacks section saves up to three ordered voices. By default, switching to a paid or
+unknown-cost backup requires approval before Narro sends the passage. Kitten TTS 2 adds eight
+languages with Nano and 16 with Mini, including Japanese. Its Japanese dictionary ships with
+the extension, and the existing Nano 0.8 model and saved voice remain available.
+
 ### Reading controls in 1.7
 
 The toolbar popup shows the current reading, voice and speed. With text selected, it offers to

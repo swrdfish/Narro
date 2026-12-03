@@ -1,6 +1,7 @@
 // Text-to-speech engines. Each synthesize() returns a playable audio Blob.
-import { isRealtimeModel, speechFields, OPENAI_REALTIME_VOICES } from './settings.js';
+import { KITTEN_VOICES, isRealtimeModel, speechFields, OPENAI_REALTIME_VOICES, GEMINI_VOICES } from './settings.js';
 import { createLocalHost } from './local-host.js';
+import { kittenUpToDate } from './kitten2.js';
 
 // Cloud requests occasionally stall: no response, or audio that stops arriving partway. Without a
 // limit the sentence would wait forever (and stay cached as a pending request), so give up after
@@ -13,37 +14,62 @@ const RETRY_DELAYS = [1000, 3000];
 const RETRY_AFTER_WAITS = [1000, 2000, 3000, 5000, 7500, 10_000];
 const MAX_RETRY_WAIT = RETRY_AFTER_WAITS.at(-1);
 
+/** The error a cancelled synthesis fails with: never shown, retried or replaced by another voice. */
+export function cancelledError(label) {
+  return Object.assign(new Error(`${label}: cancelled.`), { cancelled: true });
+}
+
+// A pause that a cancel cuts short, so a stopped reading never sends one more request.
+function pause(ms, signal, label) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(cancelledError(label));
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', cancel);
+      resolve();
+    }, ms);
+    function cancel() {
+      clearTimeout(timer);
+      reject(cancelledError(label));
+    }
+    signal?.addEventListener('abort', cancel, { once: true });
+  });
+}
+
 /**
  * Runs `attempt` up to three times: an error it marks as retryable (a network error, a time-out, or
- * a server answer worth trying again) gets two more tries, each after a pause.
+ * a server answer worth trying again) gets two more tries, each after a pause. `signal` cancels it:
+ * no further try starts, and the pause before one ends at once.
  */
-async function withRetries(attempt, label, onStatus) {
+async function withRetries(attempt, label, onStatus, signal) {
   for (let tries = 0; ; tries++) {
+    if (signal?.aborted) throw cancelledError(label);
     try {
       return await attempt();
     } catch (error) {
+      if (signal?.aborted) throw cancelledError(label);
       if (!error.retryable || tries >= RETRY_DELAYS.length) throw error;
       onStatus?.(`${label} ${error.timedOut ? "didn't respond" : 'had a problem'}, retrying…`);
       // Only a wait within the limit is honoured, whatever set it: an error can carry text a server sent.
       const asked = error.retryAfter;
       const wait = typeof asked === 'number' && asked > 0 && asked <= MAX_RETRY_WAIT ? asked : RETRY_DELAYS[tries];
-      await new Promise((resolve) => setTimeout(resolve, wait));
+      await pause(wait, signal, label);
     }
   }
 }
 
 /**
  * POSTs to a speech API and reads the whole response as a Blob or JSON, with time limits and up to
- * two retries for network errors, time-outs, 408, 429 (except quota errors) and 5xx.
+ * two retries for network errors, time-outs, 408, 429 (except quota errors) and 5xx. `signal`
+ * cancels it, between tries too.
  */
-async function request(url, init, label, { as = 'blob', onStatus, timeouts = CLOUD_TIMEOUTS } = {}) {
-  return withRetries(() => requestOnce(url, init, label, as, timeouts), label, onStatus);
+async function request(url, init, label, { as = 'blob', onStatus, timeouts = CLOUD_TIMEOUTS, signal } = {}) {
+  return withRetries(() => requestOnce(url, init, label, as, timeouts, signal), label, onStatus, signal);
 }
 
-// `signal`: lets the caller cancel (the Test button), which fails with a `cancelled` error.
+// `signal`: lets the caller cancel (a stopped reading, the Test button), which fails with a `cancelled` error.
 async function requestOnce(url, init, label, as, timeouts, signal) {
   const controller = new AbortController();
-  const cancelled = () => Object.assign(new Error(`${label}: cancelled.`), { cancelled: true });
+  const cancelled = () => cancelledError(label);
   if (signal?.aborted) throw cancelled();
   let phase = 'response'; // waiting for the response to start, then 'idle' between body chunks
   let timedOut = false;
@@ -160,7 +186,7 @@ function speechRequest({ baseUrl, apiKey, model, voice, instructions }, text) {
   return [`${baseUrl.replace(/\/+$/, '')}/audio/speech`, { method: 'POST', headers, body: JSON.stringify(body) }];
 }
 
-async function openaiSpeech(fields, text, label, options) {
+async function openaiSpeech(fields, text, label, options) { // options: { onStatus, timeouts, signal }
   const [url, init] = speechRequest(fields, text);
   return request(url, init, label, options);
 }
@@ -221,32 +247,36 @@ const READ_ALOUD = "Read the user's text aloud word for word, in the order writt
 const MAX_REALTIME_BYTES = 64 * 1024 * 1024;
 
 /** A temporary key for one Realtime session: OpenAI accepts each key only once, so every session buys its own. */
-async function clientSecret(model, apiKey, label, onStatus) {
+async function clientSecret(model, apiKey, label, onStatus, signal) {
   const json = await request(`${OPENAI_API}/realtime/client_secrets`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
     body: JSON.stringify({ session: { type: 'realtime', model } }),
-  }, label, { as: 'json', onStatus });
+  }, label, { as: 'json', onStatus, signal });
   if (!json?.value) throw Object.assign(new Error(`${label}: the response had no temporary key.`), { code: 'bad-response' });
   return json.value;
 }
 
-async function openaiRealtimeSpeech({ apiKey, model, voice, instructions }, text, label, { onStatus } = {}) {
+async function openaiRealtimeSpeech({ apiKey, model, voice, instructions }, text, label, { onStatus, signal } = {}) {
   const session = { model, voice: OPENAI_REALTIME_VOICES.includes(voice) ? voice : 'marin', instructions };
   const audio = await withRetries(async () => {
     // The key request has had its retries already (see request), so its errors go straight to the player.
-    const token = await clientSecret(model, apiKey, label, onStatus).catch((error) => { throw Object.assign(error, { retryable: false }); });
-    return readAloud(token, session, text, label);
-  }, label, onStatus);
+    const token = await clientSecret(model, apiKey, label, onStatus, signal).catch((error) => { throw Object.assign(error, { retryable: false }); });
+    return readAloud(token, session, text, label, signal);
+  }, label, onStatus, signal);
   return toWav(new Int16Array(audio.buffer, 0, audio.byteLength >> 1), REALTIME_SAMPLE_RATE);
 }
 
 /**
  * Reads `text` in one Realtime session and resolves with the PCM16 samples it sends, 24 kHz mono.
- * Fails with a retryable error on a time-out or a lost connection.
+ * Fails with a retryable error on a time-out or a lost connection; `signal` closes the session.
  */
-function readAloud(token, { model, voice, instructions }, text, label) {
+function readAloud(token, { model, voice, instructions }, text, label, signal) {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(cancelledError(label));
+      return;
+    }
     let socket;
     try {
       socket = new WebSocket(`${OPENAI_API}/realtime?model=${encodeURIComponent(model)}`, ['realtime', `openai-insecure-api-key.${token}`]);
@@ -263,10 +293,13 @@ function readAloud(token, { model, voice, instructions }, text, label) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
       socket.close();
       if (error) reject(error);
       else resolve(audio);
     };
+    const onAbort = () => finish(cancelledError(label));
+    signal?.addEventListener('abort', onAbort, { once: true });
     const startTimer = () => {
       clearTimeout(timer);
       timer = setTimeout(() => finish(Object.assign(
@@ -420,6 +453,19 @@ export function cancelLocalSpeech() {
   localHost.cancelAll();
 }
 
+const ENGINES_LABELS = { kokoro: 'Kokoro', supertonic: 'Supertonic', piper: 'Piper', kitten: 'Kitten TTS' };
+
+// --- Gemini ------------------------------------------------------------------------------------
+
+/**
+ * How a Gemini request names its voice. The 30 studio voices keep the prebuiltVoiceConfig form
+ * Narro has always sent; any other id (a voice from the Extended Voice Library, or one the user
+ * designed, voice_…) goes in voiceConfig.voice, the form Google documents for those.
+ */
+export function geminiVoiceConfig(voice) {
+  return GEMINI_VOICES.includes(voice) ? { prebuiltVoiceConfig: { voiceName: voice } } : { voice };
+}
+
 // --- Engine dispatch ----------------------------------------------------------------------------
 
 /**
@@ -436,17 +482,20 @@ export function cacheKey(settings) {
   return `${settings.engine}|${JSON.stringify(speechFields(settings))}`;
 }
 
-// `signal` cancels an in-browser voice's request (cloud requests run to the end).
+/**
+ * Voices `text` with the settings' engine; resolves with a playable audio Blob. `signal` cancels it,
+ * rejecting with a `cancelled` error: an unanswered request is aborted and no retry follows.
+ */
 export async function synthesize(settings, text, { onStatus, signal } = {}) {
   switch (settings.engine) {
     case 'openai': {
       const s = settings.openai;
       requireKey(s.apiKey, 'OpenAI');
-      if (isRealtimeModel(s.model)) return openaiRealtimeSpeech(s, text, 'OpenAI', { onStatus });
-      return openaiSpeech({ ...s, baseUrl: OPENAI_API }, text, 'OpenAI', { onStatus });
+      if (isRealtimeModel(s.model)) return openaiRealtimeSpeech(s, text, 'OpenAI', { onStatus, signal });
+      return openaiSpeech({ ...s, baseUrl: OPENAI_API }, text, 'OpenAI', { onStatus, signal });
     }
     case 'localServer': {
-      return openaiSpeech({ ...settings.localServer, instructions: '' }, text, 'Local server', { onStatus, timeouts: LOCAL_SERVER_TIMEOUTS });
+      return openaiSpeech({ ...settings.localServer, instructions: '' }, text, 'Local server', { onStatus, timeouts: LOCAL_SERVER_TIMEOUTS, signal });
     }
     case 'elevenlabs': {
       const s = settings.elevenlabs;
@@ -459,7 +508,7 @@ export async function synthesize(settings, text, { onStatus, signal } = {}) {
           body: JSON.stringify({ text, model_id: s.model }),
         },
         'ElevenLabs',
-        { onStatus },
+        { onStatus, signal },
       );
     }
     case 'openrouter': {
@@ -474,7 +523,7 @@ export async function synthesize(settings, text, { onStatus, signal } = {}) {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s.apiKey}`, 'X-Title': 'Narro' },
           body: JSON.stringify(body),
-        }, 'OpenRouter', { onStatus });
+        }, 'OpenRouter', { onStatus, signal });
       } catch (error) {
         // OpenRouter answers an unrecognized key with "Missing Authentication header".
         if (/^OpenRouter 401\b/.test(error.message)) error.message = 'OpenRouter 401: the API key wasn\'t accepted. Check it in the extension settings (keys start with sk-or-).';
@@ -493,12 +542,12 @@ export async function synthesize(settings, text, { onStatus, signal } = {}) {
             contents: [{ parts: [{ text }] }],
             generationConfig: {
               responseModalities: ['AUDIO'],
-              speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: s.voice } } },
+              speechConfig: { voiceConfig: geminiVoiceConfig(s.voice) },
             },
           }),
         },
         'Gemini',
-        { as: 'json', onStatus },
+        { as: 'json', onStatus, signal },
       );
       const part = json.candidates?.[0]?.content?.parts?.find((p) => p.inlineData);
       if (!part) throw Object.assign(new Error('Gemini returned no audio.'), { code: 'bad-response' });
@@ -511,13 +560,16 @@ export async function synthesize(settings, text, { onStatus, signal } = {}) {
     case 'kokoro':
     case 'supertonic':
     case 'piper':
-    case 'kitten':
-      return localSpeech(settings.engine, settings[settings.engine], text, { onStatus, signal, idleMinutes: settings.modelIdleMinutes })
+    case 'kitten': {
+      // Kitten: a saved model, language or voice that no longer exists falls back to one that does.
+      const options = settings.engine === 'kitten' ? kittenUpToDate({ ...settings.kitten }, KITTEN_VOICES) : settings[settings.engine];
+      return localSpeech(settings.engine, options, text, { onStatus, signal, idleMinutes: settings.modelIdleMinutes })
         .catch((error) => {
           // The worker failing to load or run the model, whatever its words: the in-browser voice is at fault.
           if (error instanceof Error && !error.cancelled && !error.code) error.code = 'local-voice';
           throw error;
         });
+    }
     default:
       throw new Error(`Unknown engine: ${settings.engine}`);
   }

@@ -494,3 +494,61 @@ test('OpenAI Realtime: the error event becomes one of Narro’s codes', async ()
     }
   }
 });
+
+// --- Cancelling a synthesis (a stopped reading, another voice) -----------------------------------
+
+test('Cancelling: a request waiting to retry sends nothing more, and fails as cancelled', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const calls = fakeFetch(() => new Response('Unavailable', { status: 503 }));
+    const controller = new AbortController();
+    const statuses = [];
+    const reading = synthesize(openai, 'Hello.', { onStatus: (s) => statuses.push(s), signal: controller.signal });
+    reading.catch(() => {});
+    for (let i = 0; i < 20 && !statuses.length; i++) await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(calls.length, 1, 'the first try failed and a retry is waiting');
+    controller.abort();
+    await assert.rejects(reading, (error) => error.cancelled === true && /^OpenAI: cancelled\.$/.test(error.message));
+    t.mock.timers.tick(60_000);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(calls.length, 1, 'no retry after the cancel');
+  } finally {
+    t.mock.timers.reset();
+  }
+});
+
+test('Cancelling: an unanswered request is aborted at once and not retried', async () => {
+  const calls = fakeFetch(stall);
+  const controller = new AbortController();
+  const reading = synthesize({ engine: 'gemini', gemini: { apiKey: 'k', model: 'gemini-3.8-flash-tts', voice: 'Kore' } }, 'Hello.', { signal: controller.signal });
+  await new Promise((resolve) => setImmediate(resolve));
+  controller.abort();
+  await assert.rejects(reading, (error) => error.cancelled === true);
+  assert.equal(calls.length, 1);
+});
+
+test('Cancelling: a synthesis cancelled before it starts sends no request', async () => {
+  const calls = fakeFetch(() => mp3());
+  await assert.rejects(synthesize(openai, 'Hello.', { signal: AbortSignal.abort() }), (error) => error.cancelled === true);
+  await assert.rejects(synthesize(localServer(), 'Hello.', { signal: AbortSignal.abort() }), (error) => error.cancelled === true);
+  assert.equal(calls.length, 0);
+});
+
+test('Cancelling: an OpenAI Realtime session is closed, and no new key is bought', async () => {
+  const calls = keyFetch();
+  const ws = fakeWebSocket(); // connects, then silence
+  const controller = new AbortController();
+  try {
+    const reading = synthesize(realtime(), 'Hello.', { signal: controller.signal });
+    await tick();
+    await tick();
+    assert.equal(ws.sockets.length, 1);
+    controller.abort();
+    await assert.rejects(reading, (error) => error.cancelled === true);
+    assert.equal(ws.sockets[0].readyState, 3, 'the session is closed');
+    assert.equal(calls.length, 1);
+    assert.equal(ws.sockets.length, 1, 'no new session');
+  } finally {
+    ws.restore();
+  }
+});

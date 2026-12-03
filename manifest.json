@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Narro",
   "short_name": "Narro",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "Narro reads any webpage aloud using AI voices.",
   "homepage_url": "https://github.com/jayjay181818/Narro",
   "minimum_chrome_version": "116",

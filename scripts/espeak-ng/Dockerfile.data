@@ -1,0 +1,14 @@
+# Compiles eSpeak NG's data (phoneme tables and dictionaries) with a native eSpeak NG, as the first
+# half of the fork's build-emscripten.sh does. The toolchain matters: with this one (gcc 13.3, glibc
+# 2.39) da_dict comes out as in Echogarden's build; with the emsdk image's (Ubuntu 22.04, glibc 2.35)
+# it doesn't, its rules in a different order. Which part of the toolchain causes that isn't known.
+FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+# The toolchain from Ubuntu's archive as it was on 2026-12-01 (snapshot.ubuntu.com), which needs
+# ca-certificates first: gcc 13.3.0-6ubuntu2~24.04.1, glibc 2.39-0ubuntu8.12, autoconf 2.71-3,
+# automake 1:1.16.5-1.3ubuntu1, libtool 2.4.7-7build1, pkgconf 1.8.1-2build1.
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates \
+    && apt-get --snapshot 20261201T000000Z update \
+    && DEBIAN_FRONTEND=noninteractive apt-get --snapshot 20261201T000000Z install -y --no-install-recommends \
+       build-essential autoconf automake libtool pkg-config \
+    && rm -rf /var/lib/apt/lists/*

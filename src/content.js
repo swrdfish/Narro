@@ -9,6 +9,7 @@ import { PAGE_SHORTCUTS } from './shortcuts.js';
 import { charOffsets, paragraphStart, paragraphsOf, readingPosition } from './paragraphs.js';
 import { browserFacts, classifyError, diagnosticFacts, diagnosticsText, httpStatus } from './diagnostics.js';
 import { createPlayer } from './player.js';
+import { fallbackPrefs, fallbackCard, fallbackQuestion } from './fallback.js';
 import MODELS from './models.json';
 
 // Seconds of the second-to-last sentence left when a Kindle page is turned early (as in offscreen.js).
@@ -41,6 +42,9 @@ function main() {
     selectionOnly: false, // reading just the selected text, not the page
     error: null, // { category, status } of the problem the player shows, for its report
     disconnected: false, // Narro was updated or reloaded: this player can only close
+    fallback: null, // { engine, options, notice, sticky }: a backup voice reading on (background.js)
+    decision: null, // { ask, card }: a question about a backup that may cost money, waiting for the reader
+    toMain: false, // the next clip goes back to the main voice (fallback.js fallbackPrefs goBack)
   };
   // The reading list as paragraphs (paragraphs.js), worked out again only when the list changes.
   let layoutCache = { sentences: null, paragraphs: [], offsets: [0] };
@@ -196,9 +200,13 @@ function main() {
 
   const BLOCK_PAUSE_MS = 250; // silence between blocks of text
 
+  // The voice reading: a backup's once one has taken over (its engine and speech settings, no key).
+  const readingSettings = () => (state.fallback && state.settings
+    ? { ...state.settings, engine: state.fallback.engine, [state.fallback.engine]: state.fallback.options }
+    : state.settings);
   // System voices don't report playback progress, so they get one sentence per request.
-  const singleSentence = () => state.settings?.engine === 'system';
-  const limits = () => chunkLimits(state.settings);
+  const singleSentence = () => readingSettings()?.engine === 'system';
+  const limits = () => chunkLimits(readingSettings());
 
   // The next `count` chunks starting at sentence `from`, as text; the first `quick` are one sentence.
   function chunksFrom(sentences, from, count, quick = 0) {
@@ -236,6 +244,7 @@ function main() {
     if (kindle && i === state.sentences.length && i > 0 && state.settings?.autoTurnPages) return nextKindlePage();
     if (i < 0 || i >= state.sentences.length) return finish();
     state.idx = i;
+    voidDecision(); // reading moved on: a question about a backup no longer applies
     clearError();
     rememberPosition();
     const quick = first || state.quick > 0;
@@ -260,11 +269,114 @@ function main() {
     }
     const startAt = start < i ? sentenceEndFraction(state.sentences, start, end, i - 1) : 0;
     const prefetch = chunksFrom(state.sentences, end + 1, PREFETCH_CHUNKS, state.quick);
-    const res = await send({ type: 'speak', seq, text: chunkText(state.sentences, start, end), prefetch, startAt });
+    const main = state.toMain;
+    state.toMain = false;
+    const res = await send({ type: 'speak', seq, text: chunkText(state.sentences, start, end), prefetch, startAt, main });
     if (res?.error && seq === state.seq) {
       if (res.code === 'disconnected') disconnected();
       else fail(res.error, { code: res.code });
+    } else if (res && seq === state.seq) {
+      syncBackup(res.backup);
     }
+  }
+
+  // --- Backup voices (fallback.js; background.js decides which voice reads) ---
+
+  const text = (value) => (typeof value === 'string' ? value : '');
+
+  // A backup reads (a 'fallback' event, or the 'speak' reply naming one): sentences are grouped for
+  // it, and the player says so unless the reader turned that off. `announce`: with the note's card.
+  function backupReads(backup, { announce = false } = {}) {
+    const voice = backup?.voice;
+    if (!voice || typeof voice.engine !== 'string') return false;
+    const prefs = fallbackPrefs(state.settings);
+    const sticky = backup.sticky === true;
+    state.fallback = {
+      engine: voice.engine,
+      options: voice.options && typeof voice.options === 'object' ? voice.options : {},
+      notice: prefs.notify ? text(backup.notice) : '',
+      sticky,
+    };
+    if (announce && prefs.notify) {
+      ui.showNotice(fallbackCard({
+        from: text(backup.from), to: text(backup.to), main: text(backup.main), reason: backup.reason,
+        goBack: sticky ? 'manual' : prefs.goBack,
+      }));
+    }
+    return true;
+  }
+
+  // The voice the background read the last clip with: a backup kept from an earlier reading starts
+  // reading here, or the one this page thought was reading no longer does.
+  function syncBackup(backup) {
+    if (backup && !state.fallback) {
+      // Not why it took over, long ago: only that it reads, and how to go back.
+      backupReads({ ...backup, reason: null }, { announce: backup.sticky === true });
+      ui.render();
+    } else if (!backup && state.fallback) {
+      state.fallback = null;
+      ui.clearNotice();
+      ui.render();
+    }
+  }
+
+  // Back to the main voice from the next clip (background.js applies it with that 'speak').
+  function backToMainVoice() {
+    state.fallback = null;
+    state.toMain = true;
+    ui.clearNotice();
+    ui.setInfo('');
+  }
+
+  // A paragraph or page starts: back to the main voice if the reader's preference says so here.
+  function goBackAt(boundary) {
+    if (!state.fallback || state.fallback.sticky) return;
+    const { goBack } = fallbackPrefs(state.settings);
+    if (goBack === 'paragraph' || (goBack === 'page' && boundary === 'page')) backToMainVoice();
+  }
+
+  // A question about a backup that may cost money ('fallback-ask'): the reading waits, paused, for
+  // the reader's answer. Nothing has gone to that voice; background.js sends nothing until 'use'.
+  function askAboutBackup(msg) {
+    if (typeof msg.ask !== 'string') return;
+    const card = fallbackQuestion({
+      from: text(msg.from), to: text(msg.to), reason: msg.reason, tier: msg.tier, receiver: text(msg.receiver), price: text(msg.price),
+    });
+    state.decision = { ask: msg.ask, card };
+    setStatus('paused');
+    ui.show();
+    ui.showNotice({ ...card, dismissible: false });
+  }
+
+  function voidDecision() {
+    if (!state.decision) return;
+    state.decision = null;
+    ui.clearNotice();
+  }
+
+  async function answerBackup(choice) {
+    const { decision } = state;
+    if (!decision) return;
+    state.decision = null;
+    const seq = state.seq;
+    setStatus('loading');
+    const reply = await send({ type: 'fallback-decision', ask: decision.ask, choice });
+    if (seq !== state.seq || state.status !== 'loading') return; // the reader moved on meanwhile
+    // 'fallback' (it reads), another question, or the main voice's error when none is left.
+    if (reply?.event && reply.event !== 'fallback-void' && reply.seq === seq) speechEvent(reply);
+    else setStatus('paused'); // play reads on with the main voice
+  }
+
+  function stayWithBackup() {
+    if (!state.fallback) return;
+    state.fallback.sticky = true;
+    send({ type: 'fallback-stay' });
+  }
+
+  function useMainVoice() {
+    send({ type: 'fallback-back' });
+    backToMainVoice();
+    if (state.status === 'playing' || state.status === 'loading') play(state.idx);
   }
 
   // A cached clip holding sentence `i` ([start, end]), preferring the one that starts nearest it:
@@ -305,6 +417,7 @@ function main() {
 
   async function resume() {
     if (state.status !== 'paused') return;
+    if (state.decision) return ui.showNotice({ ...state.decision.card, dismissible: false }); // answer first
     setStatus('loading');
     const res = await send({ type: 'resume', seq: state.seq });
     if (!res?.resumed) play(state.idx); // audio was lost (e.g. offscreen page closed while paused)
@@ -381,6 +494,7 @@ function main() {
     if (result.error) return fail(result.error, { code: result.code });
     state.sentences = result.sentences;
     state.quick = 0;
+    goBackAt('page');
     play(0, { first: false }); // its first chunk was prefetched while the last page finished
   }
 
@@ -476,6 +590,9 @@ function main() {
     state.preparing = false;
     state.seq++;
     state.chunk = null;
+    state.fallback = null; // the next reading starts with the main voice (unless one is kept)
+    voidDecision();
+    ui.clearNotice(); // a note about a backup was about this reading
     if (!kindle || state.status !== 'idle') send({ type: 'stop' });
     if (kindle) state.sentences = [];
     setStatus('idle', { report });
@@ -720,7 +837,11 @@ function main() {
       sendResponse(result?.error ? { error: result.error } : { ok: true });
       return;
     }
-    if (msg.type !== 'tts-event') return;
+    if (msg.type === 'tts-event') speechEvent(msg);
+  });
+
+  // What the voice reports (via background.js), and its answers about backups.
+  function speechEvent(msg) {
     if (msg.event === 'preempted') {
       if (state.status !== 'idle') stop();
       return;
@@ -729,7 +850,7 @@ function main() {
     switch (msg.event) {
       case 'started':
         if (state.status !== 'paused') setStatus('playing');
-        ui.setInfo(state.sourceInfo);
+        ui.setInfo(state.fallback?.notice ? '' : state.sourceInfo); // '': a backup's notice shows
         break;
       case 'nearly-ended':
         if (state.status === 'playing') turnEarly();
@@ -752,6 +873,7 @@ function main() {
           break;
         }
         // A short pause between blocks (heading to paragraph, paragraph to paragraph…), like a reader takes.
+        goBackAt('paragraph');
         const seq = state.seq;
         setTimeout(() => {
           if (seq === state.seq && state.status !== 'paused' && state.status !== 'idle') play(next, { first: false });
@@ -764,22 +886,40 @@ function main() {
       case 'error':
         fail(msg.message, { detail: msg.detail, code: msg.code, status: msg.status, timedOut: msg.timedOut === true });
         break;
+      case 'fallback':
+        // The voice failed in a way a backup can get past (background.js chose it): read this clip
+        // again from its first sentence with the backup, which reads on until the main voice is
+        // tried again (fallbackPrefs goBack).
+        if (!backupReads(msg, { announce: true })) break;
+        ui.setInfo(''); // shows the notice ("Using backup: …") in place of any status
+        play(state.chunk?.start ?? state.idx);
+        break;
+      case 'fallback-ask':
+        askAboutBackup(msg);
+        break;
     }
-  });
+  }
 
   chrome.storage.onChanged.addListener((changes) => {
     if (!changes.settings) return;
     const prevEngine = state.settings?.engine;
     getSettings().then((s) => {
       state.settings = s;
+      // Another voice, other backups or preferences: a question about a backup no longer applies.
+      const { oldValue = {}, newValue = {} } = changes.settings;
+      const differs = (key) => JSON.stringify(oldValue[key]) !== JSON.stringify(newValue[key]);
+      if (state.decision && (prevEngine !== s.engine || differs(s.engine) || differs('fallbacks') || differs('fallbackPrefs'))) voidDecision();
       if (s.rate !== state.rate) {
         state.rate = s.rate;
         send({ type: 'rate', rate: s.rate });
       }
-      // Switching voice/engine mid-read takes effect from the current sentence.
+      // Switching voice/engine mid-read takes effect from the current sentence, with the main voice.
       if (state.status === 'playing' || state.status === 'loading') {
         const voiceChanged = JSON.stringify(speechFields(changes.settings.newValue, s.engine)) !== JSON.stringify(speechFields(changes.settings.oldValue, s.engine));
-        if (prevEngine !== s.engine || voiceChanged) play(state.idx);
+        if (prevEngine !== s.engine || voiceChanged) {
+          state.fallback = null;
+          play(state.idx);
+        }
       }
       ui.render();
     });
@@ -804,7 +944,12 @@ function main() {
     onPick: startPick,
     onSlower: () => setRate(state.rate - 0.1),
     onFaster: () => setRate(state.rate + 0.1),
-    onSettings: () => send({ type: 'open-options' }),
+    onSettings: (section) => send({ type: 'open-options', section }),
+    // The voice line: the picker is the extension's own page; the page here sends only the request.
+    onVoice: () => send({ type: 'open-voice-picker' }),
+    onFallbackChoice: answerBackup,
+    onStayWithBackup: stayWithBackup,
+    onMainVoice: useMainVoice,
     // Try again from the sentence that failed (a Kindle page is recognised again).
     onRetry: () => (state.sentences.length ? play(state.idx) : start()),
     onSeekParagraph: seekParagraph,

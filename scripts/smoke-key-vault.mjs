@@ -188,7 +188,7 @@ try {
   step('Remember: keys saved encrypted and shown again after a reload');
 
   let before = speechRequests().length;
-  assert.deepEqual(await speak(page), { ok: true });
+  assert.deepEqual(await speak(page), { ok: true, backup: null }); // the main voice reads: no backup
   assert.equal((await nextSpeechRequest(before))?.auth, `Bearer ${KEYS.server}`);
   const offscreen = await current.browser.waitForTarget((target) => target.url().includes('offscreen.html'));
   await heard(await watch(offscreen), 'offscreen document');
@@ -229,7 +229,7 @@ try {
 
   await setSettings(page, { activeLocalProfile: keyless });
   before = speechRequests().length;
-  assert.deepEqual(await speak(page), { ok: true });
+  assert.deepEqual(await speak(page), { ok: true, backup: null }); // the main voice reads: no backup
   assert.equal((await nextSpeechRequest(before))?.auth, null, 'sent without any key');
   step('Locked: a local server without a key still reads');
 
@@ -279,7 +279,7 @@ try {
   await sleep(7000);
   assert.equal((await deadline(page)).at, first, 'opening and reloading pages (reading the status) is not use');
   before = speechRequests().length;
-  assert.deepEqual(await speak(page), { ok: true });
+  assert.deepEqual(await speak(page), { ok: true, backup: null }); // the main voice reads: no backup
   assert.equal((await nextSpeechRequest(before))?.auth, `Bearer ${KEYS.server}`);
   const afterSpeaking = (await deadline(page)).at;
   assert.ok(afterSpeaking >= first + 6000, 'speaking with a key starts the time again');
@@ -322,11 +322,19 @@ try {
 
   await page.type('#key-passphrase', PASS);
   await page.$eval('#key-unlock', (form) => form.requestSubmit());
+  // Unlocked once the page says so. The key field fills a moment earlier, straight from the key
+  // store, while the lock controls still show the status read before (data-locked "true").
+  await page.waitForFunction(() => document.querySelector('#key-status').textContent === 'Keys unlocked.', { timeout: 20000 });
+  assert.equal(await locked(page), false);
   await page.waitForFunction((key) => document.querySelector('#openai-key').value === key, { timeout: 20000 }, KEYS.edited);
-  await click(page, '#key-lock-now');
-  await page.waitForFunction(() => document.querySelector('#key-lock').dataset.locked === 'true');
+  await page.click('#key-lock-now'); // pressed as a person would: the button is on show
+  await page.waitForFunction(() => document.querySelector('#key-status').textContent === 'Keys locked.', { timeout: 10000 });
+  assert.equal(await locked(page), true);
   assert.equal((await storage(page, 'session')).secretSession, undefined);
-  assert.deepEqual(await field(page, '#openai-key'), { value: '', disabled: true });
+  // The field is disabled with the lock; it empties from its own read of the key store, which can
+  // answer just after the lock is announced.
+  assert.equal((await field(page, '#openai-key')).disabled, true);
+  await page.waitForFunction(() => document.querySelector('#openai-key').value === '', { timeout: 10000 });
   await assertNoSecretsLeaked(page, { pageHtml: true });
   step('Lock now: locked at once, fields emptied');
 
