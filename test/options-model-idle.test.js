@@ -1,52 +1,21 @@
-import { test, after } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { build } from 'esbuild';
-import { JSDOM } from 'jsdom';
+import { openPage, browserProfile, wait } from './page-fixture.js';
 
 // The settings page as shipped, with its saves recorded.
-const script = (await build({
-  entryPoints: ['src/options.js'], bundle: true, write: false, format: 'iife', platform: 'browser', target: 'chrome116',
-})).outputFiles[0].text;
-const OPTIONS_HTML = readFileSync(new URL('../src/options.html', import.meta.url), 'utf8');
-const wait = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
 const SAVE_DELAY = 300; // saves wait 250 ms for more edits
-// Closed at the end, which stops their timers (the page checks the date at midnight) so the run ends.
-const pages = [];
-after(() => { for (const window of pages) window.close(); });
 
-function fixture({ saved = {}, popup = false } = {}) {
-  const dom = new JSDOM(OPTIONS_HTML, { url: `chrome-extension://narro/options.html${popup ? '?popup' : ''}`, runScripts: 'outside-only', pretendToBeVisual: true });
-  const { window } = dom;
-  pages.push(window);
-  const store = { settings: structuredClone(saved) };
+async function fixture({ saved = {} } = {}) {
+  const profile = await browserProfile({ settings: saved });
   const saves = [];
-  const changeListeners = [];
-  window.structuredClone = structuredClone;
-  window.fetch = async () => ({ ok: true, json: async () => ({ openai: {}, gemini: {}, cost: {}, local: {} }) });
-  window.chrome = {
-    storage: {
-      local: {
-        get: async () => structuredClone(store),
-        set: async (items) => {
-          Object.assign(store, structuredClone(items));
-          if ('settings' in items) saves.push(structuredClone(items.settings));
-        },
-      },
-      session: { get: async () => ({}), set: async () => {}, remove: async () => {} },
-      onChanged: { addListener: (listener) => changeListeners.push(listener) },
-    },
-    runtime: { getURL: (path) => path, getPlatformInfo: async () => ({ os: 'win' }), openOptionsPage() {}, sendMessage: async () => ({}) },
-    commands: { getAll: async () => [] },
-    permissions: { contains: async () => true, request: async () => true },
-    tabs: { query: async () => [{ id: 1, url: 'https://example.com/story' }], create() {}, update: async () => null },
-    scripting: { executeScript: async () => [{ result: false }] },
-    tts: { getVoices: async () => [] },
-    windows: { update: async () => {} },
+  const set = profile.local.set.bind(profile.local);
+  profile.local.set = async (items) => {
+    await set(items);
+    if ('settings' in items) saves.push(structuredClone(items.settings));
   };
-  window.eval(script);
-  const $ = (selector) => window.document.querySelector(selector);
-  const text = (id) => window.document.getElementById(id)?.textContent;
+  const page = await openPage('options.html', { profile });
+  const { $ } = page;
+  const text = (id) => page.document.getElementById(id)?.textContent;
   const button = () => $('#model-idle .cs-button');
   // Chooses through the styled dropdown, as a person would.
   const choose = (label) => {
@@ -54,19 +23,16 @@ function fixture({ saved = {}, popup = false } = {}) {
     [...$('#model-idle .cs-list').querySelectorAll('[role=option]')].find((option) => option.textContent === label).click();
   };
   // Another page saves these changes over what's saved now.
-  const changedElsewhere = (changes) => {
-    store.settings = { ...structuredClone(store.settings), ...changes };
-    for (const listener of changeListeners) listener({ settings: { newValue: structuredClone(store.settings) } }, 'local');
-  };
-  return { window, $, text, button, choose, saves, changedElsewhere };
+  const changedElsewhere = (changes) => profile.local.set({ settings: { ...structuredClone(profile.local.data.get('settings')), ...changes } });
+  return { ...page, text, button, choose, saves, changedElsewhere };
 }
 
 test('with an in-browser voice, the full page offers when to unload its model: after five minutes by default', async () => {
-  const { $, text, button } = fixture({ saved: { engine: 'kokoro' } });
+  const { $, text, button } = await fixture({ saved: { engine: 'kokoro' } });
   await wait();
   const field = $('#model-idle');
   assert.equal(field.hidden, false);
-  assert.ok(field.classList.contains('full-only'), 'not in the popup');
+  assert.equal(field.closest('.engine-settings')?.id, 'engine-settings', 'with the settings of the voice engine');
   assert.equal(field.closest('#key-storage'), null, 'kept apart from the API key controls');
 
   const select = $('#model-idle-minutes');
@@ -87,7 +53,7 @@ test('with an in-browser voice, the full page offers when to unload its model: a
 });
 
 test('choosing a wait saves it as a number of minutes, and Never saves 0', async () => {
-  const { choose, saves, button } = fixture({ saved: { engine: 'piper' } });
+  const { choose, saves, button } = await fixture({ saved: { engine: 'piper' } });
   await wait(SAVE_DELAY);
   choose('Never: keep it loaded');
   assert.equal(button().textContent, 'Never: keep it loaded');
@@ -102,13 +68,12 @@ test('choosing a wait saves it as a number of minutes, and Never saves 0', async
 });
 
 test('it shows only while an in-browser voice is chosen', async () => {
-  const { $, window } = fixture({ saved: { engine: 'openai' } });
+  const { $ } = await fixture({ saved: { engine: 'openai' } });
   await wait();
   assert.equal($('#model-idle').hidden, true, 'not under a cloud voice');
   const shownFor = {};
   for (const engine of ['kokoro', 'supertonic', 'piper', 'kitten', 'localServer', 'system', 'gemini']) {
-    $('#engine').value = engine;
-    $('#engine').dispatchEvent(new window.Event('change', { bubbles: true }));
+    $(`.card[data-engine="${engine}"]`).click();
     await wait();
     shownFor[engine] = !$('#model-idle').hidden;
   }
@@ -116,20 +81,20 @@ test('it shows only while an in-browser voice is chosen', async () => {
 });
 
 test('a saved wait that isn\'t a choice stays shown and unchanged; one that isn\'t a wait shows the default', async () => {
-  const custom = fixture({ saved: { engine: 'kitten', modelIdleMinutes: 120 } });
+  const custom = await fixture({ saved: { engine: 'kitten', modelIdleMinutes: 120 } });
   await wait(SAVE_DELAY);
   assert.equal(custom.$('#model-idle-minutes').value, '120');
   assert.equal(custom.button().textContent, 'After 2 hours without reading');
   assert.deepEqual([...custom.$('#model-idle-minutes').options].map((option) => option.value), ['1', '5', '15', '30', '60', '120', '0']);
   assert.ok(custom.saves.every((saved) => saved.modelIdleMinutes === 120), 'never changed unasked');
 
-  const junk = fixture({ saved: { engine: 'kitten', modelIdleMinutes: 'soon' } });
+  const junk = await fixture({ saved: { engine: 'kitten', modelIdleMinutes: 'soon' } });
   await wait();
   assert.equal(junk.$('#model-idle-minutes').value, '5');
 });
 
 test('a wait changed in another Narro page shows here too, even one that isn\'t a choice', async () => {
-  const { $, button, changedElsewhere } = fixture({ saved: { engine: 'kokoro' } });
+  const { $, button, changedElsewhere } = await fixture({ saved: { engine: 'kokoro' } });
   await wait(SAVE_DELAY); // after this page's own first save
   changedElsewhere({ modelIdleMinutes: 45 });
   await wait();

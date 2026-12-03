@@ -27,11 +27,11 @@ with no account and no server. It also supports Kindle Online Reader.
 <table>
   <tr>
     <td width="68%"><img src="docs/player.png" alt="Narro reading an article: the current sentence is highlighted and a floating player sits at the bottom of the page"></td>
-    <td width="32%"><img src="docs/popup.png" alt="Narro's popup: what's being read, with pause and stop buttons, then the voice engine and reading settings"></td>
+    <td width="32%"><img src="docs/popup.png" alt="Narro's popup: what's being read, with pause, stop and a bar of paragraphs to jump between, then the read button, the voice and the speed"></td>
   </tr>
   <tr>
     <td align="center"><sub>Sentence highlighting and the floating player</sub></td>
-    <td align="center"><sub>The popup: controls and settings</sub></td>
+    <td align="center"><sub>Reading controls in the toolbar popup</sub></td>
   </tr>
 </table>
 
@@ -75,7 +75,7 @@ Download sizes are the model files on Hugging Face. Memory was measured in Chrom
 reading a 12-paragraph article with the model already downloaded, and rounded to 50 MB; expect some
 variation between machines. Most of it is the speech runtime the three engines share, which is why
 a small Piper voice needs about as much as Kokoro. Kokoro and Supertonic use WebGPU when **Device** is
-**Auto** and the browser supports it; the popup shows the figures for your setup.
+**Auto** and the browser supports it. Open **Settings → Voices** for the figures for your setup.
 
 ### Reading
 
@@ -85,7 +85,8 @@ a small Piper voice needs about as much as Kokoro. Kokoro and Supertonic use Web
 - **Start anywhere:** Point and select capability. Select text and right-click → *Read aloud from here*.
 - **Read just a selection:** Select text, then press *Read selection* in the toolbar popup or right-click → *Read selection aloud*. Narro reads exactly what's highlighted, even outside the main article, and stops at its end.
 - **Resumes where you left off** on each page.
-- **Control it from any tab:** the popup shows what's being read, with pause and stop. The toolbar icon shows a red ▶︎ while it plays.
+- **Jump to a paragraph** from the player's position bar or from the toolbar popup, even when another tab is in front. Previous and next still move by a sentence.
+- **Move or minimise the player.** Click the move handle, or focus it and press Enter or Space, to choose the bottom centre or a corner. You can also drag the handle or move it with the arrow keys. Press Home or double-click the handle to forget this site's position. The player returns to your shared position from earlier versions, or to the bottom centre if you have none. The popup can also pause, resume and stop reading.
 - **Kindle Cloud Reader:** reads book pages with on-device OCR and turns pages automatically ([details](#kindle-cloud-reader)).
 
 
@@ -134,7 +135,7 @@ it is: the browser keeps reading from that folder, and every rebuild replaces it
 4. Pin Narro with the puzzle-piece icon, so it stays on the toolbar.
 5. Open a page with text, click the Narro icon, choose a voice engine, then **Read this page**.
 
-Keyboard shortcuts are shown in the popup and can be changed at `chrome://extensions/shortcuts`.
+Open **Settings → Shortcuts & help** to see the keyboard controls. Change Chrome shortcuts at `chrome://extensions/shortcuts`.
 
 ### Updating
 
@@ -166,6 +167,8 @@ to keep Narro loaded: it only works while developer mode is on.
 - **API keys.** In Settings, **Keep API keys** lets you remember keys on this device, keep them for the browser session, or protect them with a passphrase. Remember mode encrypts the keys with a device key held by the extension. Anyone using the same unlocked Chrome profile can use a remembered voice. Passphrase mode requires the passphrase after a browser restart. For a forgotten passphrase, reset the vault and re-enter your provider and saved-server keys.
 - **Model downloads.** The four in-browser engines fetch files at specific Hugging Face revisions. Narro checks each file's size and SHA-256 against the values shipped with the extension before use, including files read from older caches.
 - **Reading positions**: Narro stores a short fingerprint of the last sentence you heard on each page, plus its position, for up to 200 pages. These stay on your computer and don't include the text itself.
+- **Player placement.** Moving the player saves its position for that host name in local extension storage. Narro keeps up to 100 such positions.
+- **Error reports.** **Copy details** copies the report shown in the player. It includes the extension and browser versions, platform, engine and error category. Custom voice names, page content, URLs, keys and the server's response stay out of the copied report.
 - **Narro has no analytics, accounts or servers of its own**.
 
 ## Kindle Cloud Reader
@@ -191,7 +194,7 @@ The **Model** dropdowns for OpenAI, ElevenLabs and Gemini, and the **Piper** voi
 { "openai": { "gpt-realtime-2.1-mini": "gpt-realtime-2.1-mini · newest, fast, lower cost" }, "piper": { "en_US-lessac-medium": "Lessac · US English, female" } }
 ```
 
-The `local` section holds the download size and memory of each in-browser model, shown in the popup:
+The `local` section holds the download size and memory of each in-browser model, shown in voice settings:
 per device (`wasm` for CPU, `webgpu`) for Kokoro and Supertonic, and per voice for Piper. A Piper
 voice added to the list needs an entry there too.
 
@@ -248,8 +251,7 @@ notes. It stops if the tag, `package.json` and `manifest.json` disagree, or the 
 section for the version. To check a release without publishing one, run the workflow by hand from
 the Actions tab.
 
-Found a bug or have an idea? [Open an issue](https://github.com/swrdfish/Narro/issues). You can also use the
-**Send feedback or report an issue** link at the bottom of Narro's popup.
+Found a bug or have an idea? Use **Settings → Shortcuts & help → Send feedback or report an issue**, or [open an issue on this fork](https://github.com/jayjay181818/Narro/issues).
 
 ### Architecture
 
@@ -258,7 +260,7 @@ modules bundled by esbuild.
 
 ```mermaid
 flowchart LR
-  UI["Popup and settings<br/>(options.html)"] -->|start, pause, stop| BG
+  UI["Toolbar and settings<br/>(popup.html, options.html)"] -->|start, seek, pause, stop| BG
   KEYS["Shortcuts and<br/>context menu"] --> BG
   BG["background.js<br/>service worker"] <-->|sentences, playback events| CS
   subgraph TAB["The tab being read"]

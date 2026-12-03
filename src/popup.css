@@ -1,0 +1,60 @@
+/* The toolbar popup (popup.html): a remote control, 360px wide. Shared colours and controls are in ui.css.
+   Chrome sizes a toolbar popup to its content, so its width is never tied to the window (no vw):
+   that would shrink it as Chrome measures it. */
+body { background: var(--bg); }
+.popup { width: 360px; padding: 14px; display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.popup-top { display: flex; align-items: center; justify-content: space-between; }
+
+/* Read the selection or the page */
+.read-actions { display: grid; gap: 6px; }
+.read-actions .row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.read-actions .row.single { grid-template-columns: 1fr; }
+.sel-note { display: flex; gap: 6px; align-items: center; font-size: 12.5px; color: var(--muted); }
+.sel-note svg { color: var(--green-text); }
+
+/* Voice and speed */
+.setting-row { display: grid; gap: 6px; }
+.voice-button {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; text-align: left;
+  background: var(--field); border: 1px solid var(--border); border-radius: 10px; color: inherit; cursor: pointer;
+}
+.voice-button:hover { border-color: var(--border-strong); }
+.vb-text { flex: 1; min-width: 0; display: grid; }
+.vb-name { font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.vb-sub { font-size: 12px; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.vb-chevron { display: grid; color: var(--muted); }
+.speed { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; }
+.rate-out { margin-left: auto; font-weight: 650; font-variant-numeric: tabular-nums; }
+
+.status { min-height: 0; }
+.status:empty { display: none; }
+.status.error { color: var(--error); font-weight: 600; }
+.popup-foot {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  padding-top: 10px; border-top: 1px solid var(--border); font-size: 12.5px;
+}
+
+/* The voice chooser (voice-picker.js), over the popup. */
+dialog {
+  width: calc(100vw - 24px); max-width: 420px; max-height: calc(100vh - 24px); padding: 14px;
+  background: var(--bg); color: var(--fg); border: 1px solid var(--border-strong); border-radius: 14px; box-shadow: var(--shadow);
+}
+dialog[open] { display: grid; gap: 10px; grid-template-rows: auto auto auto auto minmax(0, 1fr) auto auto; }
+dialog::backdrop { background: rgba(26, 25, 23, .45); }
+.dialog-head { display: flex; align-items: center; justify-content: space-between; }
+.dialog-head h2 { font-size: 16px; }
+.dialog-engine { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12.5px; color: var(--muted); }
+.voice-list { min-height: 120px; margin: 0; padding: 4px; overflow: auto; border: 1px solid var(--border); border-radius: 10px; }
+.voice-group { margin: 0; padding: 0; border: 0; min-width: 0; }
+.voice-group legend { padding: 8px 8px 4px; font-size: 11.5px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.voice {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; align-items: center;
+  padding: 6px 8px; border-radius: 8px; cursor: pointer;
+}
+.voice:hover { background: var(--field); }
+.voice:has(input:checked) { background: color-mix(in srgb, var(--green) 14%, transparent); }
+.voice input { grid-row: span 2; width: 16px; height: 16px; margin: 0; accent-color: var(--green); }
+.v-name { font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* Read in full: a model's cost keeps its second line (the rate it bills, and the pace that assumes). */
+.v-desc { font-size: 12px; line-height: 1.35; color: var(--muted); white-space: pre-line; }
+.dialog-foot { display: flex; justify-content: flex-end; }

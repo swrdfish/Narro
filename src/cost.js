@@ -3,16 +3,17 @@
 // that bills the text rather than the audio (ElevenLabs) also gives per1kCharacters, the rate it
 // bills; perMinute is then its approximation of a minute's worth, and the text shows both.
 
-// Three significant figures, and whole cents when there's a part of a dollar: $0.0135, $0.08, $4.80.
-const money = (usd) => '$' + String(Number(usd.toPrecision(3))).replace(/\.\d$/, (tenths) => tenths + '0');
+/** Three significant figures, and whole cents when there's a part of a dollar: $0.0135, $0.08, $4.80. */
+export const money = (usd) => '$' + String(Number(usd.toPrecision(3))).replace(/\.\d$/, (tenths) => tenths + '0');
 // A date in models.json ("2027-01-01") is the start of that day, local time, as the shutdown dates in
 // settings.js are. (A bare date given to new Date() would be midnight UTC: the day before, west of it.)
 const startOfDay = (iso) => new Date(`${iso}T00:00:00`);
-const shortDate = (iso) => startOfDay(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+/** A models.json date as that day: "1 Jan 2027". */
+export const shortDate = (iso) => startOfDay(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 // A price takes effect at the start of its date.
 const startsOn = (price) => (price.from ? startOfDay(price.from) : -Infinity);
-// A rate is a positive number; anything else counts as no rate, and nothing is shown for it.
-const rate = (value) => (Number.isFinite(value) && value > 0 ? value : undefined);
+/** A rate is a positive number; anything else counts as no rate (undefined), and nothing is shown for it. */
+export const rate = (value) => (Number.isFinite(value) && value > 0 ? value : undefined);
 
 /**
  * The price in force on `today` as written in models.json ({ perMinute, per1kCharacters, from }),
@@ -48,11 +49,19 @@ export function costText(entry, today = new Date()) {
   let text = `About ${money(perMinute)} a minute (${money(perMinute * 60)} an hour)`;
   if (entry.estimated || per1k) text += ', an estimate';
   text += later(next, 'minute');
-  if (per1k) {
-    const pace = Math.round((1000 * perMinute) / per1k).toLocaleString('en-GB');
-    text += `\n${money(per1k)} per 1,000 characters, at about ${pace} a minute`;
-  }
+  if (per1k) text += `\n${characterRateText(per1k, perMinute)}`;
   return text;
+}
+
+/**
+ * What a provider billing the text charges, and the reading pace its estimate a minute assumes:
+ * "$0.08 per 1,000 characters, at about 1,000 a minute". Without a figure a minute, just the rate.
+ */
+export function characterRateText(per1kCharacters, perMinute) {
+  const text = `${money(per1kCharacters)} per 1,000 characters`;
+  if (!rate(perMinute)) return text;
+  const pace = Math.round((1000 * perMinute) / per1kCharacters).toLocaleString('en-GB');
+  return `${text}, at about ${pace} a minute`;
 }
 
 // ", then $0.027 from 1 Jan 2027", in the unit the current price is shown in, or with its unit

@@ -66,10 +66,12 @@ async function until(check, what) {
 }
 
 // An article with a sidebar. Narro's page reading picks the article; a selection can be anywhere.
-function fixture() {
-  const dom = new JSDOM(`<!doctype html><html><head></head><body>
+const PAGE = `
     <main><p>The article starts here and goes on for a good while. It has a second sentence too. And a third one, to be sure.</p></main>
-    <aside><p>Sidebar tip one. Sidebar tip two. Sidebar tip three without a stop</p></aside>
+    <aside><p>Sidebar tip one. Sidebar tip two. Sidebar tip three without a stop</p></aside>`;
+
+function fixture(body = PAGE) {
+  const dom = new JSDOM(`<!doctype html><html><head></head><body>${body}
   </body></html>`, { url: 'https://example.com/post', runScripts: 'outside-only', pretendToBeVisual: true });
   const { window } = dom;
   const listeners = new Set();
@@ -103,7 +105,7 @@ function fixture() {
     message({ type: 'tts-event', event: 'started', seq: speak.seq });
     message({ type: 'tts-event', event: 'ended', seq: speak.seq });
   };
-  return { dom, window, message, speaks, info, play, stored };
+  return { dom, window, message, speaks, info, play, stored, shadow };
 }
 
 test('reading the selection reads just that, even outside the article, then stops without moving the saved position', async () => {
@@ -136,9 +138,36 @@ test('with nothing selected, reading the selection says to select some text', as
   const context = fixture();
   try {
     context.message({ type: 'control', action: 'selection' });
-    await until(() => context.info() === 'Select some text on the page first.', 'the message');
+    // The status line names the problem; the card under it says what to do.
+    await until(() => context.info() === 'Nothing to read here', 'the problem');
+    assert.equal(context.shadow().querySelector('.card-body').textContent, 'Select some text on the page first.');
+    assert.equal(context.shadow().querySelector('.card').hidden, false);
+    assert.equal(context.shadow().querySelectorAll('.actions button').length, 0, 'nothing to retry');
     assert.equal(context.speaks().length, 0);
   } finally {
+    context.dom.window.close();
+  }
+});
+
+test('the position bar splits a selection into its own paragraphs, and a part jumps to its start', async () => {
+  const context = fixture(`<section>
+    <p>A forum post opens with a greeting. Then it asks a question.</p>
+    <p>A second paragraph answers it. And it ends politely.</p>
+    <p>A third paragraph is left out.</p></section>`);
+  try {
+    const { document, getSelection } = context.window;
+    getSelection().addRange(select(document, 'Then it asks', 0, 'And it ends', 11));
+    context.message({ type: 'control', action: 'selection' });
+    await until(() => context.speaks().length === 1, 'the first clip');
+    const parts = [...context.shadow().querySelectorAll('.pseg')];
+    assert.deepEqual(parts.map((p) => p.getAttribute('aria-label')), ['Paragraph 1 of 2', 'Paragraph 2 of 2'], "the selection's paragraphs, not the page's numbering");
+    assert.equal(context.shadow().querySelector('.para').textContent, '¶ 1 / 2');
+    parts[1].dispatchEvent(new context.window.MouseEvent('click', { bubbles: true }));
+    await until(() => context.speaks().length === 2, 'the jump');
+    assert.equal(context.speaks().at(-1).text, 'A second paragraph answers it.', 'from the start of the second paragraph');
+    assert.equal(context.shadow().querySelector('.para').textContent, '¶ 2 / 2');
+  } finally {
+    context.message({ type: 'control', action: 'stop' });
     context.dom.window.close();
   }
 });

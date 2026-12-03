@@ -4,6 +4,35 @@ What changed in each version of this fork of [Narro](https://github.com/swrdfish
 to 1.3.1 are the original project's; see its releases for those. [FORK_CHANGES.md](FORK_CHANGES.md)
 explains the fork's changes in more depth.
 
+## 1.7.0 (3 December 2026)
+
+- If you change voices or switch saved servers while Chrome is asking for access, granting the
+  earlier request no longer switches you back.
+- The on-page player can be dragged or moved with the arrow keys from its handle. Pressing the
+  handle opens **Position**, to put it at the bottom centre or in a corner, where it stays when the
+  window changes size. Its place is saved immediately for each host name, including when you leave
+  the page straight after a move. Double-click or Home forgets it for that site. It can be minimised to a play
+  button that shows how much has been read.
+- A position bar under the player is split into the page's paragraphs, for web pages, selections
+  and Kindle. Clicking a part, or moving along it with the arrow keys and pressing Enter, reads from
+  the start of that paragraph. Previous and next still step one sentence. The popup can jump to a
+  paragraph too.
+- When a voice fails, a card says what happened and offers what can be done: try again, open the
+  settings, or switch to a free voice that runs on this computer. **Copy details** copies a short
+  bug report of known facts only (Narro and Chrome versions, the engine, a listed model or voice,
+  the kind of problem and HTTP status). It never includes keys, addresses, server messages, saved
+  names or what you're reading.
+- A new popup for reading: read the page or just the selection (with its word count and reading
+  time), pause, stop, jump to the start of any paragraph, and change the voice, its model, the
+  saved server and the speed. When something stops a voice (no key, locked keys, access Chrome
+  hasn't given), the popup says so and offers the way out.
+- A full settings page in a tab, with sections for Voices, Reading, API keys and Shortcuts & help.
+  Voice engines are cards that say what each costs (from the chosen model's price, and for
+  ElevenLabs its rate per 1,000 characters), whether it works offline and what it downloads; a
+  local server's cost is shown as unknown. The arrow keys move between the cards and Space or Enter
+  chooses one, so looking never asks Chrome for access. API keys lists every saved key, without
+  showing it, with Delete. Feedback now goes to the fork's issues.
+
 ## 1.6.0 (3 December 2026)
 
 - Pin the downloads for Kokoro, Supertonic, Piper and Kitten to specific revisions. Narro checks

@@ -2,6 +2,7 @@
 // kept by secrets.js, out of reach of the content script, which reads these settings too.
 import { secrets, withoutSecrets } from './secrets.js';
 import { DEFAULT_MODEL_IDLE_MINUTES, modelIdleMinutes } from './model-idle.js';
+import { syncProfiles } from './local-profiles.js';
 
 export const DEFAULT_SETTINGS = {
   // Kokoro by default: it runs in the browser, so a new install reads aloud with no API key.
@@ -177,6 +178,19 @@ export const SHUTS_DOWN = { openai: { 'gpt-4o-mini-tts': '2027-01-06' } };
 export async function getSettings() {
   const stored = await chrome.storage.local.get('settings');
   return normalize(stored.settings);
+}
+
+// Opening settings can create the first saved server. The reader or popup can change the
+// engine meanwhile, so migrate the current settings under the same lock as their edits.
+export async function getSettingsForOptions() {
+  let result = await getSettings();
+  if (syncProfiles(result)) {
+    await updateSettings((current) => {
+      syncProfiles(current);
+      result = current;
+    });
+  }
+  return result;
 }
 
 const normalize = (stored) => bringUpToDate(mergeDeep(structuredClone(DEFAULT_SETTINGS), withoutSecrets(stored || {})));

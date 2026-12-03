@@ -13,6 +13,20 @@ describes which behaviours still need a real account.
 
 ## Summary
 
+### Reading controls in 1.7
+
+The toolbar popup shows the current reading, voice and speed. With text selected, it offers to
+read that selection. Both the popup and the on-page player can jump to a paragraph. Use the
+player's previous and next buttons to move by sentence. Move the player using its handle, or
+minimise it to leave more of the page visible. The full settings page groups the engine choices,
+reading preferences, saved keys and keyboard controls.
+
+An error card offers actions for the reported problem, such as unlocking a key in settings.
+**Copy details** uses a fixed set of diagnostic fields so a reader can share the report without
+including their text, address, custom voice or the provider's response.
+
+### Changes across releases
+
 | Change | Why |
 |---|---|
 | Current OpenAI and Google speech models | The models the original shipped with are being retired. |
