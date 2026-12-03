@@ -1,6 +1,6 @@
 // The cost line under each cloud model in the picker, on the settings page as built, with the
 // model lists from models.json as shipped and as older or hand-edited copies may have them.
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { build } from 'esbuild';
@@ -12,6 +12,9 @@ const script = (await build({
 const OPTIONS_HTML = readFileSync(new URL('../src/options.html', import.meta.url), 'utf8');
 const MODELS = JSON.parse(readFileSync(new URL('../src/models.json', import.meta.url), 'utf8'));
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// Closed at the end, which stops their timers (the page checks the date at midnight) so the run ends.
+const pages = [];
+after(() => { for (const window of pages) window.close(); });
 
 const V4 = 'About $0.08 a minute ($4.80 an hour), an estimate\n$0.08 per 1,000 characters, at about 1,000 a minute';
 const V4_TURBO = 'About $0.04 a minute ($2.40 an hour), an estimate\n$0.04 per 1,000 characters, at about 1,000 a minute';
@@ -20,6 +23,7 @@ const V4_TURBO = 'About $0.04 a minute ($2.40 an hour), an estimate\n$0.04 per 1
 async function picker(models, elevenlabs = { model: 'eleven_v4' }) {
   const dom = new JSDOM(OPTIONS_HTML, { url: 'chrome-extension://narro-test/options.html', runScripts: 'outside-only', pretendToBeVisual: true });
   const { window } = dom;
+  pages.push(window);
   const stored = { settings: { engine: 'elevenlabs', elevenlabs } };
   const area = (data) => ({
     get: async (keys) => {

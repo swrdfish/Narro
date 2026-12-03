@@ -5,9 +5,12 @@
 
 // Three significant figures, and whole cents when there's a part of a dollar: $0.0135, $0.08, $4.80.
 const money = (usd) => '$' + String(Number(usd.toPrecision(3))).replace(/\.\d$/, (tenths) => tenths + '0');
-const shortDate = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-// A price takes effect at the start of its date, local time.
-const startsOn = (price) => (price.from ? new Date(`${price.from}T00:00:00`) : -Infinity);
+// A date in models.json ("2027-01-01") is the start of that day, local time, as the shutdown dates in
+// settings.js are. (A bare date given to new Date() would be midnight UTC: the day before, west of it.)
+const startOfDay = (iso) => new Date(`${iso}T00:00:00`);
+const shortDate = (iso) => startOfDay(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+// A price takes effect at the start of its date.
+const startsOn = (price) => (price.from ? startOfDay(price.from) : -Infinity);
 // A rate is a positive number; anything else counts as no rate, and nothing is shown for it.
 const rate = (value) => (Number.isFinite(value) && value > 0 ? value : undefined);
 

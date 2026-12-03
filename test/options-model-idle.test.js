@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { build } from 'esbuild';
@@ -11,10 +11,14 @@ const script = (await build({
 const OPTIONS_HTML = readFileSync(new URL('../src/options.html', import.meta.url), 'utf8');
 const wait = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
 const SAVE_DELAY = 300; // saves wait 250 ms for more edits
+// Closed at the end, which stops their timers (the page checks the date at midnight) so the run ends.
+const pages = [];
+after(() => { for (const window of pages) window.close(); });
 
 function fixture({ saved = {}, popup = false } = {}) {
   const dom = new JSDOM(OPTIONS_HTML, { url: `chrome-extension://narro/options.html${popup ? '?popup' : ''}`, runScripts: 'outside-only', pretendToBeVisual: true });
   const { window } = dom;
+  pages.push(window);
   const store = { settings: structuredClone(saved) };
   const saves = [];
   const changeListeners = [];

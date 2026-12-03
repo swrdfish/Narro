@@ -1,9 +1,10 @@
 import {
-  getSettings, saveSettings, originsFor, PENDING_ENGINE_KEY, DEFAULT_SETTINGS, openaiVoicesFor, isRealtimeModel, isShutDown, GEMINI_VOICES, KITTEN_VOICES, KOKORO_VOICES, SUPERTONIC_VOICES, SUPERTONIC_LANGUAGES,
+  getSettings, saveSettings, originsFor, PENDING_ENGINE_KEY, DEFAULT_SETTINGS, openaiVoicesFor, isRealtimeModel, isShutDown, bringUpToDate, GEMINI_VOICES, KITTEN_VOICES, KOKORO_VOICES, SUPERTONIC_VOICES, SUPERTONIC_LANGUAGES,
 } from './settings.js';
 import { PAGE_SHORTCUTS, shortcutKeys } from './shortcuts.js';
 import { enhanceSelects } from './select.js';
 import { costText } from './cost.js';
+import { watchForNewDay } from './new-day.js';
 import { parseVoiceList, voiceChoices, voiceNamesFrom, modelIdsFrom } from './local-server.js';
 import { testSpeech, hideKey } from './engines.js';
 import {
@@ -378,6 +379,25 @@ function labelCosts(cost, today = new Date()) {
 // to the default already (see getSettings).
 const offered = (list, engine, today = new Date()) => Object.fromEntries(Object.entries(list || {}).filter(([id]) => !isShutDown(engine, id, today)));
 
+// The cloud models offered on `today`, each with its cost then: when the page opens, and again each
+// time the date changes while it's open. A saved model that has shut down by then moves on first, as
+// it does in getSettings, so the list never offers it again and it's never saved again; and a model
+// changed this way is handled as if chosen here. Other settings, and edits not yet saved, are kept.
+function showModels(models, today) {
+  const before = canonical(settings);
+  bringUpToDate(settings, today);
+  const moved = canonical(settings) !== before;
+  for (const engine of ['openai', 'elevenlabs', 'gemini']) {
+    fillSelect($(`#${engine}-models`), offered(models[engine], engine, today), settings[engine].model);
+  }
+  labelCosts(models.cost, today);
+  if (moved) {
+    updateStyleField();
+    fillOpenAIVoices();
+    scheduleSave();
+  }
+}
+
 // --- Download size and memory of the in-browser models (models.json "local") ---
 
 // Auto runs Kokoro and Supertonic on WebGPU when the browser offers an adapter, as the voice worker
@@ -740,11 +760,15 @@ async function loadDynamicVoices() {
 // Every save goes through here, so the active saved server always follows the server in use.
 let saveTimer = null;
 let lastSaved = '';
+let newDay = null; // follows the date while the page is open (see showModels)
 // Settings as text, with keys in a fixed order, to tell this page's own saves from others'.
 const canonical = (value) => JSON.stringify(value, (_key, v) => (v && typeof v === 'object' && !Array.isArray(v)
   ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : v));
 
 function persistNow() {
+  // A save due just after midnight, before the page has noticed the new day, catches up first, so it
+  // never writes back a model that has just shut down.
+  newDay?.check();
   clearTimeout(saveTimer);
   saveTimer = null;
   updateActiveProfile(settings);
@@ -815,10 +839,8 @@ async function init() {
   fillSelect($('#supertonic-languages'), SUPERTONIC_LANGUAGES, settings.supertonic.language);
   fillSelect($('#elevenlabs-voices'), { [settings.elevenlabs.voiceId]: 'George (default) — add API key to list voices' }, settings.elevenlabs.voiceId);
   const models = await loadModels();
-  fillSelect($('#openai-models'), offered(models.openai, 'openai'), settings.openai.model);
-  fillSelect($('#elevenlabs-models'), models.elevenlabs || {}, settings.elevenlabs.model);
-  fillSelect($('#gemini-models'), offered(models.gemini, 'gemini'), settings.gemini.model);
-  labelCosts(models.cost);
+  const shownFor = new Date();
+  showModels(models, shownFor);
   // Until OpenRouter's list loads, show the saved choices.
   fillSelect($('#openrouter-models'), { [settings.openrouter.model]: settings.openrouter.model }, settings.openrouter.model);
   fillOpenRouterVoices();
@@ -923,6 +945,7 @@ async function init() {
     scheduleSave();
   });
   followOtherChanges();
+  newDay = watchForNewDay((today) => showModels(models, today), { shownFor });
   $('#local-test-play').onclick = () => sampleUrl && new Audio(sampleUrl).play().catch(() => {});
   $('#local-open-settings').onclick = () => chrome.runtime.openOptionsPage();
   $('#read').onclick = () => startOnPage('toggle');
