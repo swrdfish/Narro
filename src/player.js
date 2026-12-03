@@ -96,7 +96,7 @@ const STYLE = `
     width: 32px; height: 32px; border-radius: 8px; color: inherit;
   }
   button.icon:hover, .grip:hover { background: var(--hover); }
-  button:focus-visible, summary:focus-visible, .info:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  button:focus-visible, summary:focus-visible, .info:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
   button[aria-disabled="true"] { opacity: .4; cursor: default; }
   button.icon[aria-disabled="true"]:hover { background: none; }
   svg { width: 18px; height: 18px; fill: currentColor; }
@@ -208,7 +208,6 @@ const STYLE = `
   details { border-top: 1px solid var(--border); padding-top: 8px; }
   summary { cursor: pointer; font-weight: 600; font-size: 12.5px; border-radius: 4px; }
   .said-text { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .card a { color: var(--green-text); text-underline-offset: 2px; }
   pre {
     margin: 8px 0 0; padding: 8px 10px; max-height: 160px; overflow: auto; border-radius: 8px; background: var(--field);
     font: 11.5px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere;
@@ -729,26 +728,6 @@ export function createPlayer(h) {
   let info = { text: '' };
   let problem = null; // { category, message, detail, advice } while a problem shows
 
-  // Text becomes nodes and only http(s) addresses become links: nothing from a server is parsed as HTML.
-  function linkify(target, text) {
-    target.replaceChildren();
-    const pattern = /https?:\/\/[^\s<>"'`]+/g;
-    let last = 0;
-    for (let match; (match = pattern.exec(text));) {
-      const url = match[0].replace(/[.,;:!?)\]]+$/, ''); // sentence punctuation isn't part of the URL
-      target.append(text.slice(last, match.index));
-      const link = document.createElement('a');
-      link.href = url;
-      link.textContent = url;
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      target.append(link);
-      last = match.index + url.length;
-      pattern.lastIndex = last;
-    }
-    target.append(text.slice(last));
-  }
-
   function placeholder() {
     const s = h.getState();
     if (s.sourceInfo && s.status !== 'idle') return s.sourceInfo;
@@ -1057,7 +1036,8 @@ export function createPlayer(h) {
       $('.said-title').textContent = `What ${ENGINE_NAMES[engine] || 'the voice'} said`;
       said.hidden = !message || OWN_WORDS.has(category) || SAID_IN_FULL.has(category);
       said.open = false;
-      linkify($('.said-text'), said.hidden ? '' : message);
+      // Plain text only: an address in a server's words is never made a link, and nothing is parsed as HTML.
+      $('.said-text').textContent = said.hidden ? '' : message;
       $('.said-raw').hidden = said.hidden || !detail;
       $('.said-raw').textContent = said.hidden ? '' : detail;
       $('.report').open = false;

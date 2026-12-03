@@ -79,6 +79,45 @@ const QUOTA_ERROR = {
   status: 429,
 };
 
+// A provider's words that look like addresses or markup (harmless stand-ins) are shown as they came,
+// as text: nothing in them becomes a link, an element, or something the page would follow.
+const LOOKALIKE_ERROR = {
+  message: 'OpenAI 429: see <a href="https://provider.example/billing">billing</a>, https://provider.example/help?a=1&b=<2>, '
+    + 'javascript:void(0), <img src="x" alt="x"> <script>/* never run */</script> &amp; www.provider.example.',
+  detail: '{ "note": "<b>still text</b> https://provider.example/raw" }',
+  code: 'quota',
+  status: 429,
+};
+
+test("a provider's address- and markup-looking words are shown exactly, as text nodes only", async () => {
+  const context = fixture();
+  try {
+    await failWith(context, LOOKALIKE_ERROR);
+    const root = context.root();
+    const { TEXT_NODE } = context.window.Node;
+    const onlyText = (el) => el.childNodes.length > 0 && [...el.childNodes].every((node) => node.nodeType === TEXT_NODE);
+    assert.equal(root.querySelector('.said').hidden, false);
+    const text = root.querySelector('.said-text');
+    assert.equal(text.textContent, LOOKALIKE_ERROR.message, 'shown exactly as sent');
+    assert.ok(onlyText(text), 'only text nodes');
+    const raw = root.querySelector('.said-raw');
+    assert.equal(raw.textContent, LOOKALIKE_ERROR.detail);
+    assert.ok(onlyText(raw), 'the raw answer too');
+    const card = root.querySelector('.card');
+    assert.equal(card.querySelectorAll('a, img, script, [href], [src]').length, 0, 'nothing in the card links or loads anywhere');
+    // What can be done is still offered, and the copied details keep to the known facts.
+    assert.deepEqual([...root.querySelectorAll('.actions button')].map((b) => b.dataset.action), ['free-voice', 'settings', 'retry']);
+    context.click(root.querySelector('.copy'));
+    await wait(10);
+    assert.equal(context.clipboard.length, 1);
+    assert.match(context.clipboard[0], /Problem: /);
+    assert.ok(!/provider\.example|<a|<img|<script|javascript:/.test(context.clipboard[0]), "none of the provider's words are copied");
+  } finally {
+    context.message({ type: 'control', action: 'stop' });
+    context.dom.window.close();
+  }
+});
+
 test('a failed voice shows a card saying what happened and what can be done', async () => {
   const context = fixture({ settings: { engine: 'openai', openai: { voice: 'alloy' } } });
   try {
@@ -109,7 +148,7 @@ test('a failed voice shows a card saying what happened and what can be done', as
   }
 });
 
-test("the server's own words can be read, with links, but never as HTML", async () => {
+test("the server's own words can be read, as plain text: no links, never HTML", async () => {
   const context = fixture();
   try {
     await failWith(context, QUOTA_ERROR);
@@ -119,11 +158,7 @@ test("the server's own words can be read, with links, but never as HTML", async 
     assert.equal(said.open, false, 'folded away until asked for');
     const text = root.querySelector('.said-text');
     assert.equal(text.textContent, QUOTA_ERROR.message, 'full, untruncated message');
-    const links = text.querySelectorAll('a');
-    assert.equal(links.length, 1);
-    assert.equal(links[0].href, CANARIES.url, 'trailing full stop is not part of the link');
-    assert.equal(links[0].target, '_blank');
-    assert.equal(links[0].rel, 'noopener noreferrer');
+    assert.equal(text.querySelector('a'), null, 'an address in the message is not made a link');
     assert.equal(text.querySelector('b'), null, 'server text is never parsed as HTML');
     assert.equal(root.querySelector('.said-raw').hidden, false);
     assert.match(root.querySelector('.said-raw').textContent, /insufficient_quota/);
