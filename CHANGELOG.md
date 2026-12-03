@@ -4,7 +4,7 @@ What changed in each version of this fork of [Narro](https://github.com/swrdfish
 to 1.3.1 are the original project's; see its releases for those. [FORK_CHANGES.md](FORK_CHANGES.md)
 explains the fork's changes in more depth.
 
-## Unreleased
+## 1.8.0 (3 December 2026)
 
 - Search voices from the popup, player or settings. Gemini's 30 built-in voices appear first,
   with Google's extended voice library available using your key. Filter by language and accent
@@ -19,12 +19,15 @@ explains the fork's changes in more depth.
 - English in-browser voices now get their pronunciations from the same eSpeak NG as the other
   languages, whose exact source ships with each release. British English is unchanged. US English
   says the vowel in words like "four", "more" and "board" as in "horse", as current eSpeak NG does.
-
 - Pausing as audio starts or resumes keeps your place. Resuming uses the existing clip.
   Opening the popup during a seek shows the latest reading position.
 - Pressing **Lock now** while a vault setting is being saved locks the keys when that save finishes.
 - Supertonic and Piper preview the chosen language. The chooser names the Kitten model alongside
   its voice.
+
+The extension is the `narro-1.8.0.zip` download. The separate
+`narro-espeak-source-1.8.0.tar.gz` archive contains the source and build scripts for the bundled
+pronunciation engine. Both downloads have SHA-256 checksums and GitHub build attestations.
 
 ## 1.7.0 (3 December 2026)
 
