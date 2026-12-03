@@ -1,0 +1,452 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  createSecretStore, inProcessLocks, withEngineKey, secretIdFor, legacySecretsIn, withoutSecrets, hasSecretFields, isSecretId,
+  profileSecretId, secrets, STORE_KEY, SESSION_KEY, KDF_DEFAULT_ITERATIONS, SecretsLockedError, WrongPassphraseError, SecretsUnreadableError,
+} from '../src/secrets.js';
+
+// A chrome.storage area: values are copied in and out, as Chrome does, and every write is recorded.
+function storageArea() {
+  const data = new Map();
+  const listeners = new Set();
+  const copy = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
+  const writes = [];
+  const notify = (changes) => listeners.forEach((listener) => listener(changes));
+  return {
+    data,
+    writes,
+    async get(keys) {
+      const list = keys == null ? [...data.keys()] : [].concat(keys);
+      return Object.fromEntries(list.filter((key) => data.has(key)).map((key) => [key, copy(data.get(key))]));
+    },
+    async set(items) {
+      writes.push(Object.keys(items).sort());
+      const changes = {};
+      for (const [key, value] of Object.entries(items)) {
+        changes[key] = { oldValue: copy(data.get(key)), newValue: copy(value) };
+        data.set(key, copy(value));
+      }
+      notify(changes);
+    },
+    async remove(keys) {
+      const changes = {};
+      for (const key of [].concat(keys)) {
+        if (!data.has(key)) continue;
+        changes[key] = { oldValue: copy(data.get(key)) };
+        data.delete(key);
+      }
+      if (Object.keys(changes).length) notify(changes);
+    },
+    clear() { data.clear(); }, // Chrome closing, for chrome.storage.session
+    onChanged: { addListener: (l) => listeners.add(l), removeListener: (l) => listeners.delete(l) },
+  };
+}
+
+function memoryDeviceKeys() {
+  let key = null;
+  return {
+    async get() { return key; },
+    async getOrCreate() {
+      key ??= await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+      return key;
+    },
+    lose() { key = null; },
+  };
+}
+
+// Small work factors keep the tests quick; the real ones are checked separately.
+const KDF = { defaultIterations: 2000, minIterations: 1000 };
+
+function setup({ local = storageArea(), session = storageArea(), deviceKeys = memoryDeviceKeys(), locks = inProcessLocks(), ...rest } = {}) {
+  const onChanged = {
+    addListener: (l) => { local.onChanged.addListener(l); session.onChanged.addListener(l); },
+    removeListener: (l) => { local.onChanged.removeListener(l); session.onChanged.removeListener(l); },
+  };
+  const store = createSecretStore({ local, session, deviceKeys, locks, onChanged, kdf: KDF, ...rest });
+  return { local, session, deviceKeys, locks, store, another: () => createSecretStore({ local, session, deviceKeys, locks, onChanged, kdf: KDF, ...rest }) };
+}
+
+const record = (local) => local.data.get(STORE_KEY);
+const PASS = 'correct horse battery';
+
+// --- Remember (the default) -----------------------------------------------------------------------
+
+test('remember: keys are kept encrypted in local storage, readable by every Narro page', async () => {
+  const { local, session, store, another } = setup();
+  await store.set('openai', 'sk-secret-openai');
+  await store.set(profileSecretId('p1'), 'local-key');
+  assert.equal(await store.get('openai'), 'sk-secret-openai');
+  assert.equal(await store.get('gemini'), '', 'a key never set is empty');
+
+  const saved = JSON.stringify(record(local));
+  assert.equal(record(local).mode, 'remember');
+  assert.doesNotMatch(saved, /sk-secret-openai|local-key/, 'no key in the clear');
+  assert.doesNotMatch(atob(record(local).box.ct), /sk-secret-openai/, 'the box is ciphertext');
+  assert.equal(session.data.size, 0, 'nothing in the session');
+
+  assert.equal(await another().get(profileSecretId('p1')), 'local-key', 'another page reads the same keys');
+  assert.deepEqual((await store.state()).ids, ['openai', 'profile:p1']);
+  const ivs = new Set([record(local).box.iv]);
+  await store.set('gemini', 'g');
+  ivs.add(record(local).box.iv);
+  assert.equal(ivs.size, 2, 'a fresh IV for every write');
+});
+
+test('an empty value deletes a key; copy gives a saved server the key of another', async () => {
+  const { store } = setup();
+  await store.set('elevenlabs', 'xi-1');
+  await store.set('elevenlabs', '');
+  assert.equal(await store.get('elevenlabs'), '');
+  await store.set(profileSecretId('a'), 'k-a');
+  await store.copy(profileSecretId('a'), profileSecretId('b'));
+  assert.equal(await store.get(profileSecretId('b')), 'k-a');
+  await store.copy(profileSecretId('none'), profileSecretId('b'));
+  assert.equal(await store.get(profileSecretId('b')), '', 'copying from a server without a key clears the copy');
+  await store.delete(profileSecretId('a'));
+  assert.deepEqual(await store.getMany([profileSecretId('a'), 'elevenlabs']), { 'profile:a': '', elevenlabs: '' });
+});
+
+test('only known key names are accepted', async () => {
+  const { store } = setup();
+  for (const id of ['__proto__', 'constructor', 'profile:', 'profile:../x', 'system', 42]) {
+    assert.equal(isSecretId(id), false, String(id));
+    await assert.rejects(store.set(id, 'x'), TypeError);
+  }
+  await assert.rejects(store.set('openai', 7), TypeError);
+  await assert.rejects(store.set('openai', 'x'.repeat(9000)), RangeError);
+});
+
+test('a lost device key makes remembered keys unreadable, never wrong; reset starts again', async () => {
+  const { store, deviceKeys } = setup();
+  await store.set('openai', 'sk-1');
+  deviceKeys.lose();
+  await assert.rejects(store.get('openai'), SecretsUnreadableError);
+  await assert.rejects(store.set('gemini', 'g'), SecretsUnreadableError, "a new key doesn't silently replace the unreadable ones");
+  assert.equal((await store.state()).unreadable, true);
+  await store.reset();
+  await store.set('gemini', 'g');
+  assert.equal(await store.get('gemini'), 'g');
+});
+
+test('keys saved by a newer Narro are never overwritten', async () => {
+  const { store, local } = setup();
+  local.data.set(STORE_KEY, { v: 2, mode: 'remember', box: { future: true } });
+  await assert.rejects(store.get('openai'), SecretsUnreadableError);
+  await assert.rejects(store.set('openai', 'x'), SecretsUnreadableError);
+  assert.equal(record(local).v, 2);
+});
+
+// --- Session: forgotten when Chrome closes --------------------------------------------------------
+
+test('session: keys move to session storage, and are forgotten when Chrome closes', async () => {
+  const { store, local, session } = setup();
+  await store.set('openai', 'sk-1');
+  await store.setMode('session');
+  assert.deepEqual(record(local), { v: 1, mode: 'session' }, 'nothing about the keys stays in local storage');
+  assert.equal(await store.get('openai'), 'sk-1');
+  await store.set('gemini', 'g-1');
+  assert.doesNotMatch(JSON.stringify([...local.data]), /sk-1|g-1/);
+
+  session.clear(); // Chrome closed
+  assert.equal(await store.get('openai'), '');
+  assert.equal((await store.state()).mode, 'session', 'the choice itself is remembered');
+
+  await store.set('openai', 'sk-2');
+  await store.setMode('remember');
+  assert.equal(session.data.has(SESSION_KEY), false, 'the session copy is cleared');
+  session.clear();
+  assert.equal(await store.get('openai'), 'sk-2', 'remembered again');
+});
+
+// --- Passphrase ---------------------------------------------------------------------------------
+
+test('passphrase: encrypted with a key derived from it, locked and unlocked', async () => {
+  const { store, local, session } = setup();
+  await store.set('openai', 'sk-1');
+  await store.setMode('passphrase', { passphrase: PASS });
+  const saved = record(local);
+  assert.equal(saved.mode, 'passphrase');
+  assert.deepEqual({ ...saved.kdf, salt: undefined }, { name: 'PBKDF2', hash: 'SHA-256', iterations: KDF.defaultIterations, salt: undefined });
+  assert.equal(atob(saved.kdf.salt).length, 16, 'a 16-byte salt');
+  assert.doesNotMatch(JSON.stringify(saved), /sk-1/);
+  assert.equal(await store.get('openai'), 'sk-1', 'unlocked right after');
+
+  await store.lock();
+  assert.equal(session.data.has(SESSION_KEY), false);
+  await assert.rejects(store.get('openai'), SecretsLockedError);
+  await assert.rejects(store.set('openai', 'x'), SecretsLockedError, "can't change keys while locked");
+  assert.deepEqual(await store.state(), { mode: 'passphrase', locked: true, unreadable: false, ids: null, iterations: KDF.defaultIterations, pending: false });
+
+  await assert.rejects(store.unlock('not the passphrase'), WrongPassphraseError);
+  await assert.rejects(store.get('openai'), SecretsLockedError, 'still locked');
+  await store.unlock(PASS);
+  assert.equal(await store.get('openai'), 'sk-1');
+
+  session.clear(); // Chrome closed
+  await assert.rejects(store.get('openai'), SecretsLockedError, 'locked again after a restart');
+});
+
+test('the real work factor is OWASP\'s 600,000 PBKDF2-SHA-256 iterations, and weaker ones are refused', async () => {
+  assert.equal(KDF_DEFAULT_ITERATIONS, 600_000);
+  const { store } = setup({ kdf: {} });
+  await assert.rejects(store.setMode('passphrase', { passphrase: PASS, iterations: 100_000 }), RangeError);
+  await assert.rejects(store.setMode('passphrase', { passphrase: 'short' }), RangeError);
+  const custom = setup();
+  await custom.store.setMode('passphrase', { passphrase: PASS, iterations: 5000 });
+  assert.equal(record(custom.local).kdf.iterations, 5000, 'a higher work factor can be chosen');
+});
+
+test('unlocking keys stored with a lower work factor re-encrypts them with the current one', async () => {
+  const older = setup({ kdf: { defaultIterations: 1000, minIterations: 1000 } });
+  await older.store.setMode('passphrase', { passphrase: PASS });
+  await older.store.set('gemini', 'g-1');
+  await older.store.lock();
+  const oldSalt = record(older.local).kdf.salt;
+
+  const newer = createSecretStore({ local: older.local, session: older.session, deviceKeys: older.deviceKeys, locks: older.locks, kdf: KDF });
+  await newer.unlock(PASS);
+  assert.equal(record(older.local).kdf.iterations, KDF.defaultIterations);
+  assert.notEqual(record(older.local).kdf.salt, oldSalt);
+  assert.equal(await newer.get('gemini'), 'g-1');
+  await newer.lock();
+  await newer.unlock(PASS);
+  assert.equal(await newer.get('gemini'), 'g-1');
+});
+
+test('a tampered box or work factor is refused, never read', async () => {
+  const { store, local } = setup();
+  await store.set('openai', 'sk-1');
+  await store.setMode('passphrase', { passphrase: PASS });
+  await store.lock();
+  const original = structuredClone(record(local));
+
+  const ct = atob(original.box.ct);
+  local.data.set(STORE_KEY, { ...original, box: { ...original.box, ct: btoa(String.fromCharCode(ct.charCodeAt(0) ^ 1) + ct.slice(1)) } });
+  await assert.rejects(store.unlock(PASS), WrongPassphraseError);
+
+  local.data.set(STORE_KEY, { ...original, kdf: { ...original.kdf, iterations: 1 } });
+  await assert.rejects(store.unlock(PASS), SecretsUnreadableError, 'a work factor below the floor is damage');
+
+  local.data.set(STORE_KEY, original);
+  await store.unlock(PASS);
+  assert.equal(await store.get('openai'), 'sk-1');
+});
+
+test('changing the passphrase keeps the keys; the old one stops working', async () => {
+  const { store } = setup();
+  await store.setMode('passphrase', { passphrase: PASS });
+  await store.set('openrouter', 'sk-or-1');
+  await store.lock();
+  await assert.rejects(store.changePassphrase('wrong passphrase', 'a new passphrase'), WrongPassphraseError);
+  await store.changePassphrase(PASS, 'a new passphrase', { iterations: 3000 });
+  assert.equal(await store.get('openrouter'), 'sk-or-1', 'unlocked with the new one');
+  await store.lock();
+  await assert.rejects(store.unlock(PASS), WrongPassphraseError);
+  await store.unlock('a new passphrase');
+  assert.equal((await store.state()).iterations, 3000);
+});
+
+test('leaving passphrase mode needs the keys unlocked, then moves them', async () => {
+  const { store, session } = setup();
+  await store.set('openai', 'sk-1');
+  await store.setMode('passphrase', { passphrase: PASS });
+  await store.lock();
+  await assert.rejects(store.setMode('remember'), SecretsLockedError);
+  await store.unlock(PASS);
+  await store.setMode('remember');
+  session.clear();
+  assert.equal(await store.get('openai'), 'sk-1');
+  await store.setMode('passphrase', { passphrase: PASS });
+  await store.setMode('session');
+  assert.equal(await store.get('openai'), 'sk-1');
+});
+
+// --- Aborts and concurrency ---------------------------------------------------------------------
+
+test('an aborted unlock leaves the keys locked', async () => {
+  const { store, local, session, deviceKeys, locks } = setup();
+  await store.setMode('passphrase', { passphrase: PASS });
+  await store.set('openai', 'sk-1');
+  await store.lock();
+
+  const before = new AbortController();
+  before.abort();
+  await assert.rejects(store.unlock(PASS, { signal: before.signal }), { name: 'AbortError' });
+
+  // Aborted while the passphrase is being stretched.
+  const during = new AbortController();
+  const subtle = new Proxy(crypto.subtle, {
+    get(target, name) {
+      const value = target[name].bind(target);
+      return name === 'deriveBits' ? (...args) => { during.abort(); return value(...args); } : value;
+    },
+  });
+  const slow = createSecretStore({ local, session, deviceKeys, locks, subtle, kdf: KDF });
+  await assert.rejects(slow.unlock(PASS, { signal: during.signal }), { name: 'AbortError' });
+  await assert.rejects(store.get('openai'), SecretsLockedError);
+});
+
+test('lock pressed during an unlock wins', async () => {
+  const { store } = setup();
+  await store.setMode('passphrase', { passphrase: PASS });
+  await store.lock();
+  const unlocking = store.unlock(PASS);
+  const locking = store.lock();
+  await Promise.all([unlocking, locking]);
+  assert.equal((await store.state()).locked, true);
+});
+
+test('changes made at the same moment, from several pages, are all kept', async () => {
+  const { store, another } = setup();
+  const pages = [store, another(), another()];
+  const ids = Array.from({ length: 24 }, (_, i) => profileSecretId(`s${i}`));
+  await Promise.all(ids.map((id, i) => pages[i % pages.length].set(id, `key-${i}`)));
+  assert.deepEqual(await store.getMany(ids), Object.fromEntries(ids.map((id, i) => [id, `key-${i}`])));
+});
+
+test('onChange tells pages that keys changed, without the keys', async () => {
+  const { store } = setup();
+  const calls = [];
+  const stop = store.onChange((...args) => calls.push(args));
+  await store.set('openai', 'sk-1');
+  stop();
+  await store.set('openai', 'sk-2');
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0], []);
+});
+
+// --- Existing installs: keys left in the settings by Narro 1.5 and earlier --------------------------
+
+const legacySettings = () => ({
+  engine: 'openai',
+  rate: 1.3,
+  openai: { apiKey: 'sk-old', model: 'gpt-realtime-2.1-mini', voice: 'marin' },
+  elevenlabs: { apiKey: '', model: 'eleven_flash_v2_5', voiceId: 'v' },
+  gemini: { apiKey: 'g-old', model: 'gemini-3.8-flash-tts', voice: 'Leda' },
+  localServer: { baseUrl: 'http://localhost:8880/v1', apiKey: 'in-use', model: 'kokoro', voice: 'af_sky', voices: '' },
+  localServerProfiles: [
+    { id: 'p1', name: 'One', baseUrl: 'http://localhost:8880/v1', apiKey: 'stale-copy', model: 'kokoro', voice: 'af_sky', voices: '' },
+    { id: 'p2', name: 'Two', baseUrl: 'http://10.0.0.2:8880/v1', apiKey: 'k2', model: 'kokoro', voice: 'af_sky', voices: '' },
+  ],
+  activeLocalProfile: 'p1',
+});
+
+test('the keys an older Narro saved in the settings move to the store, in one write with the settings', async () => {
+  const { store, local } = setup();
+  local.data.set('settings', legacySettings());
+  assert.equal(await store.get('openai'), 'sk-old');
+  assert.deepEqual(local.writes, [['secretStore', 'settings']], 'one write: the keys never exist in neither place, or stay in both');
+  assert.equal(await store.get('gemini'), 'g-old');
+  assert.equal(await store.get(profileSecretId('p1')), 'in-use', 'the server in use wins over its saved copy');
+  assert.equal(await store.get(profileSecretId('p2')), 'k2');
+  assert.equal(await store.get('elevenlabs'), '');
+
+  const settings = local.data.get('settings');
+  assert.equal(hasSecretFields(settings), false, 'no apiKey field left anywhere');
+  assert.doesNotMatch(JSON.stringify([...local.data]), /sk-old|g-old|in-use|k2/);
+  assert.equal(settings.rate, 1.3, 'everything else is kept');
+  assert.equal(settings.localServerProfiles[1].name, 'Two');
+  assert.equal(await store.migrate(), false, 'a second run has nothing to do');
+});
+
+test('a key for the server in use before saved servers existed goes to the "default" server', () => {
+  const settings = { localServer: { apiKey: 'k' }, localServerProfiles: [], activeLocalProfile: '' };
+  assert.deepEqual(legacySecretsIn(settings), { 'profile:default': 'k' });
+  assert.equal(secretIdFor(settings, 'localServer'), 'profile:default');
+  assert.equal(secretIdFor({ ...settings, localServerProfiles: [{ id: 'x' }], activeLocalProfile: 'gone' }, 'localServer'), 'profile:x');
+  assert.equal(secretIdFor({ engine: 'kokoro' }), null);
+});
+
+test('keys found while passphrase-protected keys are locked wait, encrypted, for the next unlock', async () => {
+  const { store, local } = setup();
+  await store.set('openai', 'sk-new');
+  await store.setMode('passphrase', { passphrase: PASS });
+  await store.lock();
+  local.data.set('settings', { ...legacySettings(), openai: { apiKey: 'sk-from-old-narro' } });
+  assert.equal(await store.migrate(), true);
+  assert.equal(hasSecretFields(local.data.get('settings')), false);
+  assert.ok(record(local).pending, 'kept aside');
+  assert.doesNotMatch(JSON.stringify(record(local)), /sk-from-old-narro/);
+  assert.equal((await store.state()).pending, true);
+  await store.unlock(PASS);
+  assert.equal(await store.get('openai'), 'sk-from-old-narro', 'the newer key, from the settings, wins');
+  assert.equal(await store.get('gemini'), 'g-old');
+  assert.equal(record(local).pending, undefined, 'folded in');
+});
+
+test('keys found in session mode join the session keys', async () => {
+  const { store, local, session, another } = setup();
+  await store.setMode('session');
+  local.data.set('settings', legacySettings());
+  assert.equal(await another().get('gemini'), 'g-old', 'each page moves old keys before its first use');
+  assert.doesNotMatch(JSON.stringify([...local.data]), /g-old/);
+  session.clear();
+  assert.equal(await store.get('gemini'), '');
+});
+
+test('saving settings never stores keys, and keys not yet moved are never lost', async () => {
+  const { store, local } = setup();
+  local.data.set('settings', legacySettings());
+  await store.writeSettings({ ...legacySettings(), rate: 2, openai: { apiKey: 'typed-into-a-settings-object', model: 'm' } });
+  assert.equal(local.data.get('settings').rate, 2);
+  assert.equal(hasSecretFields(local.data.get('settings')), false);
+  assert.equal(await store.get('openai'), 'sk-old', 'keys change only through set(): a key inside saved settings is ignored');
+
+  let seen;
+  await store.writeSettings((stored) => {
+    seen = stored;
+    return { ...stored, rate: 0.8 };
+  });
+  assert.equal(hasSecretFields(seen), false, 'the stored settings are handed over without keys');
+  assert.equal(local.data.get('settings').rate, 0.8);
+});
+
+test('if the keys cannot be moved (the key database fails), a settings save still keeps them where they were', async () => {
+  const deviceKeys = { get: async () => null, getOrCreate: async () => { throw new Error('IndexedDB unavailable'); } };
+  const { store, local } = setup({ deviceKeys });
+  local.data.set('settings', legacySettings());
+  const error = console.error;
+  console.error = () => {};
+  try {
+    await store.writeSettings((stored) => ({ ...stored, rate: 2.5 }));
+  } finally {
+    console.error = error;
+  }
+  const settings = local.data.get('settings');
+  assert.equal(settings.rate, 2.5, 'the change is saved');
+  assert.deepEqual(legacySecretsIn(settings), legacySecretsIn(legacySettings()), 'and every key is still there');
+});
+
+test('withoutSecrets copies; it never changes what it is given', () => {
+  const settings = legacySettings();
+  const clean = withoutSecrets(settings);
+  assert.equal(settings.openai.apiKey, 'sk-old');
+  assert.equal(hasSecretFields(clean), false);
+  assert.equal(clean.localServerProfiles.length, 2);
+});
+
+// --- Synthesis gets one key; content scripts get none ---------------------------------------------
+
+test('synthesis gets the key of the engine in use, and no other', async () => {
+  const { store } = setup();
+  await store.set('openai', 'sk-1');
+  await store.set('gemini', 'g-1');
+  await store.set(profileSecretId('p2'), 'local-2');
+  const settings = { engine: 'gemini', openai: { model: 'm' }, gemini: { model: 'g', voice: 'Leda' }, localServer: { baseUrl: 'x' }, localServerProfiles: [{ id: 'p1' }, { id: 'p2' }], activeLocalProfile: 'p2' };
+  const gemini = await withEngineKey(settings, store);
+  assert.equal(gemini.gemini.apiKey, 'g-1');
+  assert.equal(gemini.openai.apiKey, undefined);
+  assert.equal(settings.gemini.apiKey, undefined, 'the settings given are left alone');
+  assert.equal((await withEngineKey({ ...settings, engine: 'localServer' }, store)).localServer.apiKey, 'local-2');
+  const kokoro = { ...settings, engine: 'kokoro' };
+  assert.equal(await withEngineKey(kokoro, store), kokoro, 'in-browser voices need no key');
+
+  await store.setMode('passphrase', { passphrase: PASS });
+  await store.lock();
+  await assert.rejects(withEngineKey(settings, store), SecretsLockedError);
+});
+
+test("outside Narro's own pages (a content script) the key store refuses to open", async () => {
+  assert.equal(globalThis.location, undefined);
+  await assert.rejects(secrets.get('openai'), /only be used from its own pages/);
+});
