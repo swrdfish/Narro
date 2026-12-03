@@ -4,16 +4,19 @@ What changed in each version of this fork of [Narro](https://github.com/swrdfish
 to 1.3.1 are the original project's; see its releases for those. [FORK_CHANGES.md](FORK_CHANGES.md)
 explains the fork's changes in more depth.
 
-## Unreleased
+## 1.6.0 (3 December 2026)
 
 - Pin the downloads for Kokoro, Supertonic, Piper and Kitten to specific revisions. Narro checks
   each file against its bundled SHA-256 before loading it, including previously cached files.
 - Release the in-browser model after five idle minutes. The full settings page lets you change
   the delay or keep the model loaded. The next passage uses the cached model files.
-- Add Eleven v4 and Eleven v4 Turbo. Their picker estimates are about $0.08 and $0.04 per minute.
-  Existing Turbo v2.5 selections move to Flash v2.5.
+- Add Eleven v4 and Eleven v4 Turbo. The picker shows their rates of $0.08 and $0.04 per
+  1,000 characters alongside estimates per minute based on 1,000 characters of narration.
+  Prices and scheduled changes wrap in the picker. Existing Turbo v2.5 selections move to Flash v2.5.
 - Move provider and saved-server keys out of speech preferences. Keys can be remembered on this
   device, kept for one browser session, or encrypted with a passphrase.
+- The project website directs readers to the fork's release ZIP and explains unpacked installation.
+  The site no longer loads the original project's analytics.
 
 ## 1.5.0 (1 December 2026)
 
