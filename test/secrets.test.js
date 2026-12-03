@@ -326,7 +326,7 @@ const legacySettings = () => ({
   localServer: { baseUrl: 'http://localhost:8880/v1', apiKey: 'in-use', model: 'kokoro', voice: 'af_sky', voices: '' },
   localServerProfiles: [
     { id: 'p1', name: 'One', baseUrl: 'http://localhost:8880/v1', apiKey: 'stale-copy', model: 'kokoro', voice: 'af_sky', voices: '' },
-    { id: 'p2', name: 'Two', baseUrl: 'http://10.0.0.2:8880/v1', apiKey: 'k2', model: 'kokoro', voice: 'af_sky', voices: '' },
+    { id: 'p2', name: 'Two', baseUrl: 'http://10.0.0.2:8880/v1', apiKey: 'k-2', model: 'kokoro', voice: 'af_sky', voices: '' },
   ],
   activeLocalProfile: 'p1',
 });
@@ -338,12 +338,12 @@ test('the keys an older Narro saved in the settings move to the store, in one wr
   assert.deepEqual(local.writes, [['secretStore', 'settings']], 'one write: the keys never exist in neither place, or stay in both');
   assert.equal(await store.get('gemini'), 'g-old');
   assert.equal(await store.get(profileSecretId('p1')), 'in-use', 'the server in use wins over its saved copy');
-  assert.equal(await store.get(profileSecretId('p2')), 'k2');
+  assert.equal(await store.get(profileSecretId('p2')), 'k-2');
   assert.equal(await store.get('elevenlabs'), '');
 
   const settings = local.data.get('settings');
   assert.equal(hasSecretFields(settings), false, 'no apiKey field left anywhere');
-  assert.doesNotMatch(JSON.stringify([...local.data]), /sk-old|g-old|in-use|k2/);
+  assert.doesNotMatch(JSON.stringify([...local.data]), /sk-old|g-old|in-use|k-2/);
   assert.equal(settings.rate, 1.3, 'everything else is kept');
   assert.equal(settings.localServerProfiles[1].name, 'Two');
   assert.equal(await store.migrate(), false, 'a second run has nothing to do');
