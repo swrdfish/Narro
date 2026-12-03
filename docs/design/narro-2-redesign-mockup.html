@@ -111,6 +111,8 @@ input[type=range]:focus-visible { outline: none; }
 input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--ring); border-color: var(--green); }
 .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; cursor: pointer; }
 .switch-row .sub { display: block; font-size: 12.5px; color: var(--muted); }
+.switch-row:has(input:disabled) { opacity: .55; cursor: default; }
+.switch-row input[role=switch]:disabled { cursor: default; }
 input[role=switch] { appearance: none; flex: none; position: relative; width: 34px; height: 20px; margin: 0; border-radius: 999px; background: var(--track); cursor: pointer; transition: background .15s; }
 input[role=switch]::before { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: var(--shadow-sm); transition: transform .15s; }
 input[role=switch]:checked { background: var(--green); }
@@ -137,7 +139,15 @@ kbd { min-width: 20px; padding: 1px 5px; font: 500 11px/16px system-ui, sans-ser
 .now-status::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: #e5484d; }
 .now-status.paused::before { background: var(--muted); }
 .now-title { font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.seek { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.seek { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* The position bar, split into the page's paragraphs: each part jumps to the start of its paragraph. */
+.pbar { display: flex; gap: 3px; align-items: center; min-width: 0; }
+.pseg { flex: 1 1 0; min-width: 8px; height: 22px; padding: 0; border: 0; border-radius: 4px; background: none; cursor: pointer; display: flex; align-items: center; }
+.pseg .ptrack { display: block; width: 100%; height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; transition: height .12s; }
+.pseg .pfill { display: block; width: 0; height: 100%; background: var(--green); }
+.pseg:hover .ptrack, .pseg:focus-visible .ptrack { height: 10px; }
+.pseg[aria-current="true"] .ptrack { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--green) 70%, transparent); }
+.pseg:focus-visible { outline: 2px solid var(--green); outline-offset: 1px; }
 .setting-row { display: grid; gap: 6px; }
 .voice-button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; text-align: left; background: var(--field); border: 1px solid var(--border); border-radius: 10px; cursor: pointer; }
 .voice-button:hover { border-color: var(--border-strong); }
@@ -418,6 +428,11 @@ table.keys td.act { text-align: right; white-space: nowrap; }
     <h1>Narro 2.0: a proposal for the next look</h1>
     <p>This page is a working mockup for the owner to approve before any of it is built. Everything here can be clicked, typed into and moved, but nothing is saved, nothing is sent anywhere, and every name, price-tag total and figure of use is made up for illustration (per-minute prices are the ones Narro lists today). Section 7 lists the decisions needed.</p>
     <div class="why"><strong>The idea in one line</strong><p>The popup becomes a remote control for reading; everything you set once (engines, keys, fallbacks, spending, backups, how reading looks) moves to a full settings page.</p></div>
+    <div class="why"><strong>Changed in this revision</strong><ul>
+      <li>The position bar is split into the page's paragraphs and jumps to the start of one. Previous and next still step one sentence.</li>
+      <li>Automatic previews of paid voices are off until you turn them on. Previews from your own servers are marked cost unknown, and no single price per preview is promised for every cloud engine.</li>
+      <li>Fallbacks are settled as the main voice, then up to three, in order.</li>
+    </ul></div>
   </div>
 
   <!-- ============================== 1. POPUP ============================== -->
@@ -480,16 +495,16 @@ table.keys td.act { text-align: right; white-space: nowrap; }
           <div class="now" data-now>
             <div class="now-top">
               <button type="button" class="link now-text" style="text-decoration:none;text-align:left" data-toast="Goes to the tab that's reading">
-                <span class="now-status" data-now-status>Reading · sentence 14 of 41</span>
+                <span class="now-status" data-now-status>Reading · paragraph 4 of 9</span>
                 <span class="now-title">The Mill on the River</span>
               </button>
               <button type="button" class="round play" data-now-toggle aria-label="Pause reading"><svg class="i f"><use href="#pause"/></svg></button>
               <button type="button" class="round" aria-label="Stop reading" data-toast="Stops reading"><svg class="i f"><use href="#stop"/></svg></button>
             </div>
             <div class="seek">
-              <span data-seek-now>1:24</span>
-              <input type="range" min="0" max="40" value="13" aria-label="Position in the page" aria-valuetext="Sentence 14 of 41, 1:24 of 4:06" data-seek>
-              <span>4:06</span>
+              <span data-seek-now>1:18</span>
+              <div class="pbar" role="group" aria-label="Jump to a paragraph" data-now-pbar></div>
+              <span data-seek-total>4:06</span>
             </div>
           </div>
           <div class="setting-row">
@@ -560,7 +575,7 @@ table.keys td.act { text-align: right; white-space: nowrap; }
     <div class="why"><strong>Why</strong><ul>
       <li>Today the popup is also the settings form, so it grows with every engine. Reading is the frequent task; set-up is rare.</li>
       <li>The main button follows what's on the page: <em>Read selection</em> with text selected, <em>Read this page</em> otherwise, with the count and time shown so it's clear what will be read.</li>
-      <li>The position bar in "Now reading" can be dragged or moved with the arrow keys; screen readers hear the sentence and time.</li>
+      <li>The position bar in "Now reading" is split into the page's paragraphs: click one, or move along it with the arrow keys and press Enter, to jump to the start of that paragraph. Screen readers hear "Paragraph 4 of 9, from 1:12".</li>
     </ul></div>
   </section>
 
@@ -584,13 +599,16 @@ table.keys td.act { text-align: right; white-space: nowrap; }
   <section class="board" id="picker" aria-labelledby="picker-h">
     <div class="board-head">
       <h2 id="picker-h"><span class="num">3</span> Searchable voice picker, with previews</h2>
-      <p>One picker for every engine, opened from the popup, the player and Settings. Type to search by name, accent or language; filter; press <em>Preview</em> to hear a short sample before choosing.</p>
+      <p>One picker for every engine, opened from the popup, the player and Settings. Type to search by name, accent or language; filter; press <em>Preview</em> to hear a short sample before choosing. Free voices also play their preview when you stop on one.</p>
     </div>
     <div class="two">
       <div data-picker-inline></div>
       <div class="why" style="align-self:start"><strong>How it behaves</strong><ul>
         <li>Arrow keys move through the voices (they're radio buttons); <kbd>Tab</kbd> reaches each Preview.</li>
-        <li>A preview reads one fixed sentence. Cloud previews are kept after the first play, so each costs once, a fraction of a cent.</li>
+        <li>Pressing <em>Preview</em> plays one fixed sentence in that voice, whatever kind of voice it is.</li>
+        <li>Stopping on a free voice for a moment plays its preview by itself. Paid voices and your servers don't, unless you turn that on in <button type="button" class="link" data-goto-previews>Settings › Voices</button>; it's off by default.</li>
+        <li>Each voice is marked free, paid or cost unknown. Your servers are cost unknown: one you set up may run free on your own computer or be a paid service, and Narro can't tell which.</li>
+        <li>What a paid preview costs depends on the engine, so no one price is shown for all of them: OpenAI and Google charge their price per minute for those few seconds, ElevenLabs takes them from your plan, and OpenRouter prices by model. A preview is kept once it has played, so hearing it again costs nothing more.</li>
         <li>Voices that need a download say how big it is before the first preview.</li>
         <li>Engines that can't list their voices (some local servers) show the names you typed in Settings.</li>
       </ul></div>
@@ -601,7 +619,7 @@ table.keys td.act { text-align: right; white-space: nowrap; }
   <section class="board" id="player" aria-labelledby="player-h">
     <div class="board-head">
       <h2 id="player-h"><span class="num">4</span> The on-page player: movable, minimisable, seekable</h2>
-      <p>Drag it by its handle, or move it without a mouse: focus the handle and use the arrow keys, or choose a place from <em>Position</em>. Minimise it to a small round button that still shows progress. The bar under the controls jumps to any sentence.</p>
+      <p>Drag it by its handle, or move it without a mouse: focus the handle and use the arrow keys, or choose a place from <em>Position</em>. Minimise it to a small round button that still shows progress. The bar under the controls is split into the page's paragraphs: choose one to jump to its start. The previous and next buttons still step one sentence.</p>
     </div>
     <div class="place-menu">
       <label for="place" class="label">Position</label>
@@ -642,8 +660,8 @@ table.keys td.act { text-align: right; white-space: nowrap; }
           </div>
           <div class="seek">
             <span data-p-now>0:00</span>
-            <input type="range" min="0" max="9" value="0" data-p-seek aria-label="Position in the page">
-            <span data-p-total>1:00</span>
+            <div class="pbar" role="group" aria-label="Jump to a paragraph" data-p-pbar></div>
+            <span data-p-total>0:49</span>
           </div>
         </div>
         <div class="player-mini" data-player-mini hidden>
@@ -767,7 +785,7 @@ table.keys td.act { text-align: right; white-space: nowrap; }
             <label class="switch-row">Scroll to follow the reading <input type="checkbox" role="switch" checked></label>
             <label class="field"><span>Player size</span>
               <select><option>Compact</option><option selected>Standard</option><option>Large (bigger buttons)</option></select></label>
-            <label class="switch-row">Show the position bar on the player <input type="checkbox" role="switch" checked></label>
+            <label class="switch-row">Show the paragraph bar on the player <input type="checkbox" role="switch" checked></label>
           </div>
           <div>
             <p class="label" style="margin-bottom:6px">Preview</p>
@@ -831,6 +849,13 @@ table.keys td.act { text-align: right; white-space: nowrap; }
       <div class="panel" role="tabpanel" id="s-voices" aria-labelledby="t-voices" hidden>
         <h3>Voices</h3>
         <p class="lead">The engine cards (section 2), the voice picker (section 3), model choice, and each engine's own settings: saved servers, device, style instructions. Shown above rather than repeated here.</p>
+        <div class="group" id="previews-group">
+          <h4>Previews in the voice picker</h4>
+          <label class="switch-row"><span>Play a preview when I stop on a voice<span class="sub">Free voices only, unless you include more below. Pressing Preview always plays.</span></span><input type="checkbox" role="switch" checked data-auto="free"></label>
+          <label class="switch-row"><span>Include paid voices<span class="sub">Off by default. Each new preview is paid speech, billed by the voice's provider: by the minute for OpenAI and Google, from your plan for ElevenLabs, by model for OpenRouter.</span></span><input type="checkbox" role="switch" data-auto="paid"></label>
+          <label class="switch-row"><span>Include your servers (cost unknown)<span class="sub">Off by default. A server you set up may be free on your own computer or a paid service; Narro can't tell which.</span></span><input type="checkbox" role="switch" data-auto="unknown"></label>
+          <p class="hint" role="status" data-auto-status></p>
+        </div>
       </div>
     </div>
   </section>
@@ -844,10 +869,10 @@ table.keys td.act { text-align: right; white-space: nowrap; }
     <div class="decisions" data-decisions>
       <label class="decision"><input type="checkbox" data-d="Popup as a remote control; set-up moves to Settings"><span><span class="d-q">1 · Popup as a remote control</span><br><span class="d-note">Engine set-up, keys and models leave the popup. Only voice, speed and saved server remain.</span></span></label>
       <label class="decision"><input type="checkbox" data-d="Engine cards with price, offline and download"><span><span class="d-q">2 · Engine cards</span><br><span class="d-note">Replace the engine dropdown with cards. Prices come from models.json, as today.</span></span></label>
-      <label class="decision"><input type="checkbox" data-d="One searchable voice picker with previews"><span><span class="d-q">3 · Voice picker with previews</span><br><span class="d-note">Cloud previews cost a fraction of a cent once each. Approve paid previews, or limit previews to free voices?</span></span></label>
-      <label class="decision"><input type="checkbox" data-d="Movable, minimisable, seekable player"><span><span class="d-q">4 · Player</span><br><span class="d-note">Position remembered per site. Seeking moves by sentence, not by second, so it never starts mid-word.</span></span></label>
+      <label class="decision"><input type="checkbox" data-d="Voice picker; free voices preview by themselves, paid and server previews only when turned on"><span><span class="d-q">3 · Voice picker with previews</span><br><span class="d-note">Preview plays whenever it's pressed. Only free voices preview by themselves; paid voices and your servers (cost unknown) do so only once turned on in Settings › Voices, off by default. No single price per preview is promised. Open question: the server engine card still says "Free (your hardware)"; should it say "Cost unknown", as its previews do?</span></span></label>
+      <label class="decision"><input type="checkbox" data-d="Movable, minimisable player with a paragraph seek bar"><span><span class="d-q">4 · Player</span><br><span class="d-note">Position remembered per site. The position bar is split by paragraph and jumps to the start of one; previous and next still step one sentence, so reading never starts mid-word.</span></span></label>
       <label class="decision"><input type="checkbox" data-d="Error panel with actions and details"><span><span class="d-q">5 · Error panel</span><br><span class="d-note">Plain words first, the provider's message under Details, Copy for bug reports (keys are never included).</span></span></label>
-      <label class="decision"><input type="checkbox" data-d="Fallbacks: three ordered slots after the main voice"><span><span class="d-q">6 · Fallbacks: three slots after the main voice</span><br><span class="d-note">Read here as the main voice plus up to three fallbacks. If "three" should include the main voice, it becomes two fallbacks.</span></span></label>
+      <label class="decision"><input type="checkbox" data-d="Fallbacks: the main voice, then up to three, in order"><span><span class="d-q">6 · Fallbacks: three slots after the main voice</span><br><span class="d-note">The main voice, then up to three fallbacks, tried in that order.</span></span></label>
       <label class="decision"><input type="checkbox" data-d="Usage and spend, estimated locally, with a monthly limit"><span><span class="d-q">7 · Usage and spend</span><br><span class="d-note">Counted on this computer only; no provider account access. A limit can switch to a free voice.</span></span></label>
       <label class="decision"><input type="checkbox" data-d="Backups as files; keys only when chosen and encrypted"><span><span class="d-q">8 · Backups</span><br><span class="d-note">No Chrome sync in this proposal; it would need its own decision about keys.</span></span></label>
     </div>
@@ -908,29 +933,73 @@ table.keys td.act { text-align: right; white-space: nowrap; }
     for (const p of presets) p.addEventListener('click', () => { range.value = p.dataset.preset; show(); });
     show();
   }
-  // "Now reading" in frame B.
+  const clock = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+
+  // --- The position bar, split into the page's paragraphs (popup and player) ---
+  // Choosing a part jumps to the start of its paragraph; the previous and next buttons still step one
+  // sentence. One tab stop: the arrow keys, Home and End move along the bar, Enter or Space jumps.
+  // `counts`: sentences in each paragraph; `seconds`: each sentence's length.
+  function paragraphBar(host, counts, seconds, onJump) {
+    const timeAt = (i) => seconds.slice(0, i).reduce((a, b) => a + b, 0);
+    const starts = counts.map((_, k) => counts.slice(0, k).reduce((a, b) => a + b, 0));
+    const ends = starts.map((start, k) => start + counts[k]);
+    host.innerHTML = counts.map((_, k) => `<button type="button" class="pseg" tabindex="-1" style="flex-grow:${timeAt(ends[k]) - timeAt(starts[k])}"><span class="ptrack"><span class="pfill"></span></span></button>`).join('');
+    const parts = $$('.pseg', host);
+    parts.forEach((part, k) => {
+      const label = `Paragraph ${k + 1} of ${counts.length}, from ${clock(timeAt(starts[k]))}`;
+      part.setAttribute('aria-label', label);
+      part.title = label;
+      part.addEventListener('click', () => onJump(starts[k]));
+      part.addEventListener('keydown', (event) => {
+        const to = { ArrowLeft: k - 1, ArrowRight: k + 1, Home: 0, End: parts.length - 1 }[event.key];
+        if (to === undefined) return;
+        event.preventDefault();
+        const target = parts[Math.max(0, Math.min(parts.length - 1, to))];
+        for (const p of parts) p.tabIndex = p === target ? 0 : -1;
+        target.focus();
+      });
+    });
+    return {
+      total: timeAt(seconds.length),
+      timeAt,
+      // Shows sentence i as the one being read, and returns the index of its paragraph.
+      show(i) {
+        const t = timeAt(i);
+        const current = starts.findLastIndex((start) => start <= i);
+        parts.forEach((part, k) => {
+          const from = timeAt(starts[k]);
+          const to = timeAt(ends[k]);
+          $('.pfill', part).style.width = `${t >= to ? 100 : t <= from ? 0 : ((t - from) / (to - from)) * 100}%`;
+          if (k === current) part.setAttribute('aria-current', 'true');
+          else part.removeAttribute('aria-current');
+        });
+        // The tab stop follows the paragraph being read, unless the keyboard is on the bar.
+        if (!host.contains(document.activeElement)) parts.forEach((part, k) => { part.tabIndex = k === current ? 0 : -1; });
+        return current;
+      },
+    };
+  }
+
+  // "Now reading" in frame B: 41 sentences of about 6 seconds, in 9 paragraphs (made up).
+  const NOW_PARAGRAPHS = [4, 5, 3, 6, 4, 5, 4, 6, 4];
+  const nowStatus = $('[data-now-status]');
+  let nowSentence = 13;
+  const showNow = () => {
+    const k = nowBar.show(nowSentence);
+    $('[data-seek-now]').textContent = clock(nowBar.timeAt(nowSentence));
+    nowStatus.textContent = `${nowStatus.classList.contains('paused') ? 'Paused' : 'Reading'} · paragraph ${k + 1} of ${NOW_PARAGRAPHS.length}`;
+  };
+  const nowBar = paragraphBar($('[data-now-pbar]'), NOW_PARAGRAPHS, Array(41).fill(6), (i) => { nowSentence = i; showNow(); });
+  $('[data-seek-total]').textContent = clock(nowBar.total);
+  showNow();
   const nowToggle = $('[data-now-toggle]');
   nowToggle.addEventListener('click', () => {
     const playing = nowToggle.getAttribute('aria-label') === 'Pause reading';
     nowToggle.setAttribute('aria-label', playing ? 'Resume reading' : 'Pause reading');
     nowToggle.innerHTML = icon(playing ? 'play' : 'pause', true);
-    const status = $('[data-now-status]');
-    status.classList.toggle('paused', playing);
-    status.textContent = `${playing ? 'Paused' : 'Reading'} · sentence ${Number($('[data-seek]').value) + 1} of 41`;
+    nowStatus.classList.toggle('paused', playing);
+    showNow();
   });
-  const clock = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
-  const popupSeek = $('[data-seek]');
-  const showPopupSeek = () => {
-    const i = Number(popupSeek.value);
-    const t = Math.round((i / 41) * 246);
-    $('[data-seek-now]').textContent = clock(t);
-    popupSeek.setAttribute('aria-valuetext', `Sentence ${i + 1} of 41, ${clock(t)} of 4:06`);
-    const status = $('[data-now-status]');
-    status.textContent = `${status.classList.contains('paused') ? 'Paused' : 'Reading'} · sentence ${i + 1} of 41`;
-    fill(popupSeek);
-  };
-  popupSeek.addEventListener('input', showPopupSeek);
-  showPopupSeek();
   // Frame C: unlocking.
   $('[data-unlock-form]').addEventListener('submit', (event) => {
     event.preventDefault();
@@ -990,20 +1059,38 @@ table.keys td.act { text-align: right; white-space: nowrap; }
   }
 
   // --- Voices for the picker (Narro's own voice lists; tags as shown in the app) ---
-  const V = (engine, name, desc, tag, group) => ({ engine, name, desc, tag, group: group || engine, id: `${engine}:${name}` });
+  // Each voice is free, paid, or of unknown cost: a server you set up may be free or a paid service.
+  const V = (engine, name, desc, tag, cost, group) => ({ engine, name, desc, tag, cost, group: group || engine, id: `${engine}:${name}` });
   const VOICES = [
-    ...[['Heart', 'US English · female'], ['Bella', 'US English · female'], ['Nicole', 'US English · female'], ['Sarah', 'US English · female'], ['Michael', 'US English · male'], ['Adam', 'US English · male'], ['Emma', 'UK English · female'], ['Isabella', 'UK English · female'], ['Alice', 'UK English · female'], ['Lily', 'UK English · female'], ['George', 'UK English · male'], ['Fable', 'UK English · male'], ['Lewis', 'UK English · male'], ['Daniel', 'UK English · male']].map(([n, d]) => V('Kokoro', n, d, 'Free · offline')),
-    ...[['Alba', 'UK English (Scottish) · female · 63 MB'], ['Jenny', 'UK English · female · 63 MB'], ['Cori', 'UK English · female · higher quality · 114 MB'], ['Northern English male', 'UK English (Northern) · male · 63 MB'], ['Lessac', 'US English · female · 63 MB'], ['Ryan', 'US English · male · higher quality · 121 MB'], ['Thorsten', 'German · male · 114 MB'], ['Siwis', 'French · female · 63 MB'], ['Paola', 'Italian · female · 64 MB'], ['Faber', 'Portuguese (Brazil) · male · 63 MB'], ['Pratham', 'Hindi · male · 64 MB']].map(([n, d]) => V('Piper', n, d, 'Free · offline')),
-    ...[['Jasper', 'US English · male'], ['Bella', 'US English · female'], ['Luna', 'US English · female'], ['Hugo', 'US English · male']].map(([n, d]) => V('Kitten TTS Nano', n, d, 'Free · offline')),
-    ...['marin', 'cedar', 'alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse'].map((n) => V('OpenAI', n, `gpt-realtime-2.1-mini${n === 'marin' || n === 'cedar' ? ' · recommended by OpenAI' : ''}`, '$0.024/min')),
-    ...['Leda', 'Puck', 'Kore', 'Charon', 'Aoede', 'Zephyr', 'Fenrir', 'Orus'].map((n) => V('Google Gemini', n, 'Gemini 3.8 Flash TTS · many languages', '$0.0135/min')),
+    ...[['Heart', 'US English · female'], ['Bella', 'US English · female'], ['Nicole', 'US English · female'], ['Sarah', 'US English · female'], ['Michael', 'US English · male'], ['Adam', 'US English · male'], ['Emma', 'UK English · female'], ['Isabella', 'UK English · female'], ['Alice', 'UK English · female'], ['Lily', 'UK English · female'], ['George', 'UK English · male'], ['Fable', 'UK English · male'], ['Lewis', 'UK English · male'], ['Daniel', 'UK English · male']].map(([n, d]) => V('Kokoro', n, d, 'Free · offline', 'free')),
+    ...[['Alba', 'UK English (Scottish) · female · 63 MB'], ['Jenny', 'UK English · female · 63 MB'], ['Cori', 'UK English · female · higher quality · 114 MB'], ['Northern English male', 'UK English (Northern) · male · 63 MB'], ['Lessac', 'US English · female · 63 MB'], ['Ryan', 'US English · male · higher quality · 121 MB'], ['Thorsten', 'German · male · 114 MB'], ['Siwis', 'French · female · 63 MB'], ['Paola', 'Italian · female · 64 MB'], ['Faber', 'Portuguese (Brazil) · male · 63 MB'], ['Pratham', 'Hindi · male · 64 MB']].map(([n, d]) => V('Piper', n, d, 'Free · offline', 'free')),
+    ...[['Jasper', 'US English · male'], ['Bella', 'US English · female'], ['Luna', 'US English · female'], ['Hugo', 'US English · male']].map(([n, d]) => V('Kitten TTS Nano', n, d, 'Free · offline', 'free')),
+    ...['marin', 'cedar', 'alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse'].map((n) => V('OpenAI', n, `gpt-realtime-2.1-mini${n === 'marin' || n === 'cedar' ? ' · recommended by OpenAI' : ''}`, '$0.024/min', 'paid')),
+    ...['Leda', 'Puck', 'Kore', 'Charon', 'Aoede', 'Zephyr', 'Fenrir', 'Orus'].map((n) => V('Google Gemini', n, 'Gemini 3.8 Flash TTS · many languages', '$0.0135/min', 'paid')),
+    // No price a minute: ElevenLabs bills under your plan.
+    ...[['George', 'UK English · male'], ['Sarah', 'US English · female']].map(([n, d]) => V('ElevenLabs', n, d, 'Paid · from your plan', 'paid')),
+    // A saved server's voices, as typed in Settings: Narro can't know what the server costs to run.
+    ...['af_heart', 'af_bella', 'af_bella+af_sky', 'am_adam'].map((n) => V('Your server', n, 'Kokoro on the desktop · a name typed in Settings', 'Cost unknown', 'unknown')),
   ];
   const FILTERS = [
     ['uk', 'UK English', (v) => /UK English/.test(v.desc)],
     ['us', 'US English', (v) => /US English/.test(v.desc)],
     ['other', 'Other languages', (v) => /German|French|Italian|Portuguese|Hindi|many languages/.test(v.desc)],
-    ['free', 'Free', (v) => v.tag.startsWith('Free')],
+    ['free', 'Free', (v) => v.cost === 'free'],
   ];
+  const COST_WORDS = { paid: 'paid', unknown: 'cost unknown' };
+  // Previews that play by themselves when you stop on a voice (Settings › Voices): free voices unless
+  // turned off; paid voices and your servers only once turned on. Pressing Preview always plays.
+  const autoPreview = { free: true, paid: false, unknown: false };
+  const playsByItself = (v) => autoPreview.free && (v.cost === 'free' || autoPreview[v.cost] === true);
+  const listed = (words) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
+  function autoHint() {
+    if (!autoPreview.free) return 'Voices preview only when you press Preview.';
+    const own = ['Free voices', autoPreview.paid && 'paid voices', autoPreview.unknown && 'your servers'].filter(Boolean);
+    const wait = [!autoPreview.paid && 'paid voices', !autoPreview.unknown && 'your servers (cost unknown)'].filter(Boolean);
+    const rest = listed(wait);
+    return `${listed(own)} preview when you stop on them.${rest ? ` ${rest[0].toUpperCase()}${rest.slice(1)} wait for you to press Preview.` : ''}`;
+  }
   // The main voice is shared by every picker; choosing a fallback in the dialog picks for that slot only.
   let mainVoice = 'Kokoro:Heart';
   let pickerCount = 0;
@@ -1016,6 +1103,21 @@ table.keys td.act { text-align: right; white-space: nowrap; }
 
   function stopAllPreviews() { for (const stop of [...previewStop]) stop(); }
 
+  // Plays (pretends to play) one voice's preview; any other stops.
+  function playPreview(button) {
+    stopAllPreviews();
+    button.setAttribute('aria-pressed', 'true');
+    $('.pv-text', button).textContent = 'Stop';
+    const stop = () => {
+      button.setAttribute('aria-pressed', 'false');
+      $('.pv-text', button).textContent = 'Preview';
+      clearTimeout(timer);
+      previewStop.delete(stop);
+    };
+    const timer = setTimeout(stop, reduced ? 1500 : 3200);
+    previewStop.add(stop);
+  }
+
   function makePicker(host, access = mainAccess) {
     const n = ++pickerCount;
     host.innerHTML = `
@@ -1023,6 +1125,7 @@ table.keys td.act { text-align: right; white-space: nowrap; }
         <div class="picker-search">${icon('search')}<label class="sr-only" for="vs-${n}">Search voices</label><input id="vs-${n}" type="search" placeholder="Search by name, accent or language" autocomplete="off"></div>
         <div class="chips" role="group" aria-label="Filter voices">${FILTERS.map(([id, label]) => `<button type="button" class="chip" aria-pressed="false" data-vf="${id}">${label}</button>`).join('')}</div>
         <ul class="voice-list" role="radiogroup" aria-label="Voices"></ul>
+        <p class="hint" data-auto-hint></p>
         <div class="picker-foot"><span role="status" data-count></span><span data-chosen></span></div>
       </div>`;
     const list = $('.voice-list', host);
@@ -1038,13 +1141,16 @@ table.keys td.act { text-align: right; white-space: nowrap; }
         <li class="voice">
           <label><input type="radio" name="voice-${n}" value="${v.id}"${v.id === chosen ? ' checked' : ''}>
             <span class="v-name">${v.name}</span><span class="v-desc">${v.desc} · ${v.tag}</span></label>
-          <button type="button" class="preview" aria-pressed="false" data-preview="${v.id}" aria-label="Preview ${v.name} (${g})"><span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="pv-text">Preview</span></button>
+          <button type="button" class="preview" aria-pressed="false" data-preview="${v.id}" aria-label="Preview ${v.name} (${g})${COST_WORDS[v.cost] ? `, ${COST_WORDS[v.cost]}` : ''}"><span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="pv-text">Preview</span></button>
         </li>`).join('')}`).join('');
       // Keep one voice tabbable even when the chosen one is filtered out.
       if (!$('input:checked', list)) { const first = $('input', list); if (first) first.tabIndex = 0; }
       $('[data-count]', host).textContent = shown.length ? `${shown.length} voice${shown.length === 1 ? '' : 's'}` : 'No voices match. Try fewer filters.';
+      $('[data-auto-hint]', host).textContent = autoHint();
       const c = VOICES.find((v) => v.id === chosen);
-      $('[data-chosen]', host).textContent = c ? `Chosen: ${c.name} (${c.engine})` : 'None chosen yet';
+      // A voice that waits for Preview says why, so silence isn't mistaken for a fault.
+      const waits = c && !playsByItself(c) && COST_WORDS[c.cost] && autoPreview.free ? ` · ${COST_WORDS[c.cost]}: press Preview to hear it` : '';
+      $('[data-chosen]', host).textContent = c ? `Chosen: ${c.name} (${c.engine})${waits}` : 'None chosen yet';
     }
     search.addEventListener('input', render);
     for (const chip of $$('[data-vf]', host)) {
@@ -1055,28 +1161,30 @@ table.keys td.act { text-align: right; white-space: nowrap; }
         render();
       });
     }
+    let dwell = null;
     list.addEventListener('change', (event) => {
-      access.set(event.target.value);
+      const id = event.target.value;
+      clearTimeout(dwell);
+      stopAllPreviews();
+      access.set(id);
       render();
       // Re-rendering replaced the radio; keep the keyboard on the one just chosen.
-      $(`input[value="${CSS.escape(event.target.value)}"]`, list)?.focus();
+      $(`input[value="${CSS.escape(id)}"]`, list)?.focus();
+      // Stopping on a voice plays its preview, if it's a kind allowed to play by itself. The pause
+      // lets the arrow keys run through the list without a burst of sound.
+      const v = VOICES.find((x) => x.id === id);
+      if (!v || !playsByItself(v)) return;
+      dwell = setTimeout(() => {
+        const button = $(`[data-preview="${CSS.escape(id)}"]`, list);
+        if (button && $(`input[value="${CSS.escape(id)}"]`, list)?.checked) playPreview(button);
+      }, 700);
     });
     list.addEventListener('click', (event) => {
       const button = event.target.closest('[data-preview]');
       if (!button) return;
-      const playing = button.getAttribute('aria-pressed') === 'true';
-      stopAllPreviews();
-      if (playing) return;
-      button.setAttribute('aria-pressed', 'true');
-      $('.pv-text', button).textContent = 'Stop';
-      const stop = () => {
-        button.setAttribute('aria-pressed', 'false');
-        $('.pv-text', button).textContent = 'Preview';
-        clearTimeout(timer);
-        previewStop.delete(stop);
-      };
-      const timer = setTimeout(stop, reduced ? 1500 : 3200);
-      previewStop.add(stop);
+      clearTimeout(dwell);
+      if (button.getAttribute('aria-pressed') === 'true') stopAllPreviews();
+      else playPreview(button);
     });
     render();
     const picker = { host, render };
@@ -1126,13 +1234,12 @@ table.keys td.act { text-align: right; white-space: nowrap; }
   const stage = $('[data-stage]');
   const player = $('[data-player]');
   const sentences = $$('.s', $('[data-article]'));
-  const seek = $('[data-p-seek]');
   const SECONDS = [4, 7, 4, 4, 4, 4, 5, 4, 4, 9]; // made-up timings per sentence
+  const PARAGRAPHS = [3, 4, 3]; // sentences in each of the example page's paragraphs
   sentences.length = SECONDS.length;
-  const startOf = (i) => SECONDS.slice(0, i).reduce((a, b) => a + b, 0);
-  const total = startOf(SECONDS.length);
+  const bar = paragraphBar($('[data-p-pbar]'), PARAGRAPHS, SECONDS, (i) => showSentence(i));
+  const total = bar.total;
   $('[data-p-total]').textContent = clock(total);
-  seek.max = String(SECONDS.length - 1);
   let current = 0;
   let playing = false;
   let tick = null;
@@ -1140,11 +1247,9 @@ table.keys td.act { text-align: right; white-space: nowrap; }
   function showSentence(i, { scroll = true } = {}) {
     current = Math.max(0, Math.min(SECONDS.length - 1, i));
     sentences.forEach((s, k) => s.classList.toggle('current', k === current));
-    seek.value = String(current);
-    const t = startOf(current);
+    bar.show(current);
+    const t = bar.timeAt(current);
     $('[data-p-now]').textContent = clock(t);
-    seek.setAttribute('aria-valuetext', `Sentence ${current + 1} of ${SECONDS.length}, ${clock(t)} of ${clock(total)}`);
-    fill(seek);
     $('.ring').style.setProperty('--p', `${Math.round((t / total) * 100)}%`);
     if (scroll && !reduced) sentences[current].scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
@@ -1170,7 +1275,6 @@ table.keys td.act { text-align: right; white-space: nowrap; }
   $('[data-mini-toggle]').addEventListener('click', () => setPlaying(!playing));
   $('[data-prev]').addEventListener('click', () => showSentence(current - 1));
   $('[data-next]').addEventListener('click', () => showSentence(current + 1));
-  seek.addEventListener('input', () => showSentence(Number(seek.value)));
   const showSpeed = () => { $('[data-spd]').textContent = `${speed.toFixed(1)}×`; };
   $('[data-slower]').addEventListener('click', () => { speed = Math.max(0.5, +(speed - 0.1).toFixed(1)); showSpeed(); });
   $('[data-faster]').addEventListener('click', () => { speed = Math.min(3, +(speed + 0.1).toFixed(1)); showSpeed(); });
@@ -1316,6 +1420,28 @@ table.keys td.act { text-align: right; white-space: nowrap; }
     });
   }
 
+  // Settings › Voices: which previews play by themselves. Paid voices and your servers stay off
+  // until turned on here; with the first switch off, none do.
+  const autoSwitches = $$('[data-auto]');
+  const AUTO_SAID = {
+    free: (on) => (on ? 'Free voices preview when you stop on them.' : 'Voices now preview only when you press Preview.'),
+    paid: (on) => (on ? 'Paid voices now preview when you stop on them. Each new preview is billed by its provider.' : 'Paid voices now preview only when you press Preview.'),
+    unknown: (on) => (on ? 'Your servers now preview when you stop on them, whatever they cost to run.' : 'Your servers now preview only when you press Preview.'),
+  };
+  function showAutoPreview(changed) {
+    for (const s of autoSwitches) autoPreview[s.dataset.auto] = s.checked;
+    for (const s of autoSwitches) if (s.dataset.auto !== 'free') s.disabled = !autoPreview.free;
+    for (const p of pickers) p.render();
+    if (changed) $('[data-auto-status]').textContent = AUTO_SAID[changed](autoPreview[changed]);
+  }
+  for (const s of autoSwitches) s.addEventListener('change', () => showAutoPreview(s.dataset.auto));
+  showAutoPreview();
+  $('[data-goto-previews]').addEventListener('click', () => {
+    selectTab($('#t-voices'));
+    $('#previews-group').scrollIntoView({ block: 'center', behavior: reduced ? 'auto' : 'smooth' });
+    $('[data-auto="paid"]').focus({ preventScroll: true });
+  });
+
   // Usage & spend (made-up use, real per-minute prices).
   const USAGE = {
     month: { pages: 63, rows: [['OpenAI · gpt-realtime-2.1-mini', 96, 0.024], ['Google · Gemini 3.8 Flash-Lite', 132, 0.009], ['Google · Gemini 3.8 Flash', 26, 0.0135], ['Kokoro (free)', 120, 0]] },
@@ -1374,7 +1500,7 @@ table.keys td.act { text-align: right; white-space: nowrap; }
     ol.innerHTML = `<li class="primary-voice"><span class="pos" aria-hidden="true">★</span><span><span class="c-name">OpenAI · marin</span><br><span class="c-sub">Main voice · gpt-realtime-2.1-mini · $0.024/min</span></span><button type="button" class="btn small" data-goto-voices>Change in Voices</button></li>`
       + chain.map((v, i) => `<li class="${v ? '' : 'empty'}" data-i="${i}">
         <span class="pos" aria-hidden="true">${i + 1}</span>
-        <span><span class="c-name">${v ? v.name : 'None'}</span><br><span class="c-sub"><span>${ORD[i]}</span>${v ? v.sub.map((s) => `<span class="tag${/Free/.test(s) ? ' free' : /\$/.test(s) ? ' paid' : ''}">${s}</span>`).join('') : ''}</span></span>
+        <span><span class="c-name">${v ? v.name : 'None'}</span><br><span class="c-sub"><span>${ORD[i]}</span>${v ? v.sub.map((s) => `<span class="tag${/Free/.test(s) ? ' free' : /\$|Paid/.test(s) ? ' paid' : ''}">${s}</span>`).join('') : ''}</span></span>
         <span class="c-acts">
           <button type="button" class="icon-btn" data-act="up" aria-label="Move ${v ? v.name : 'empty slot'} up"${i === 0 ? ' disabled' : ''}>${icon('up')}</button>
           <button type="button" class="icon-btn" data-act="down" aria-label="Move ${v ? v.name : 'empty slot'} down"${i === chain.length - 1 ? ' disabled' : ''}>${icon('down')}</button>
