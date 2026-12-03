@@ -1,5 +1,6 @@
 // Downloads real model files into a temporary Chrome profile and runs the shipped worker.
 // Usage: CHROME_FOR_TESTING=<binary> node scripts/smoke-local-model.mjs [dist] [engine ...]
+// Set NARRO_SMOKE_OPTIONS to JSON engine options when testing a specific model or voice.
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import puppeteer from 'puppeteer-core';
@@ -8,6 +9,8 @@ import { DEFAULT_SETTINGS } from '../src/settings.js';
 const [dist = 'dist', ...selected] = process.argv.slice(2);
 const engines = ['kokoro', 'supertonic', 'piper', 'kitten'];
 for (const engine of selected) assert.ok(engines.includes(engine), 'Unknown engine: ' + engine);
+const overrides = JSON.parse(process.env.NARRO_SMOKE_OPTIONS || '{}');
+assert.ok(Object.keys(overrides).length === 0 || selected.length === 1, 'Choose one engine for custom options');
 const executablePath = process.env.CHROME_FOR_TESTING;
 if (!executablePath) throw new Error('Set CHROME_FOR_TESTING to the Chrome for Testing executable.');
 
@@ -19,7 +22,7 @@ try {
   const page = await browser.newPage();
   await page.goto(`chrome-extension://${id}/options.html`);
   for (const engine of selected.length ? selected : engines) {
-    const options = { ...DEFAULT_SETTINGS[engine], device: 'wasm' };
+    const options = { ...DEFAULT_SETTINGS[engine], device: 'wasm', ...overrides };
     try {
       const duration = await page.evaluate(async (engine, options) => {
         const worker = new Worker(chrome.runtime.getURL('local-worker.js'), { type: 'module' });
