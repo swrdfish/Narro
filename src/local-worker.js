@@ -36,7 +36,18 @@ const verifiedFetch = createVerifiedFetch({
   isLocal: (url) => new URL(url, self.location.href).origin === self.location.origin,
   onProgress: (event) => reportProgress?.(event),
 });
-self.fetch = verifiedFetch;
+// A failed external-data download can leave Transformers.js's model promise pending. Propagate
+// that download failure to the matching model load even when the library loses the rejection.
+let rejectLoad;
+self.fetch = async (input, init) => {
+  const fail = rejectLoad;
+  try {
+    return await verifiedFetch(input, init);
+  } catch (error) {
+    fail?.(error);
+    throw error;
+  }
+};
 Object.defineProperty(self, 'caches', { configurable: true, value: { open: async () => NO_CACHE, has: async () => false, delete: async () => false, keys: async () => [], match: async () => undefined } });
 transformersEnv.useBrowserCache = false;
 transformersEnv.useCustomCache = false;
@@ -53,9 +64,11 @@ const progressReporter = (label) => downloadProgress(label, status);
 // Loads a model with `label`'s download progress reported.
 async function withProgress(label, load) {
   reportProgress = progressReporter(label);
+  const downloadFailed = new Promise((_, reject) => { rejectLoad = reject; });
   try {
-    return await load();
+    return await Promise.race([load(), downloadFailed]);
   } finally {
+    rejectLoad = null;
     reportProgress = null;
   }
 }

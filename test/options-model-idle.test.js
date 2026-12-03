@@ -13,7 +13,7 @@ const wait = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
 const SAVE_DELAY = 300; // saves wait 250 ms for more edits
 
 function fixture({ saved = {}, popup = false } = {}) {
-  const dom = new JSDOM(OPTIONS_HTML, { url: `https://narro.test/options.html${popup ? '?popup' : ''}`, runScripts: 'outside-only', pretendToBeVisual: true });
+  const dom = new JSDOM(OPTIONS_HTML, { url: `chrome-extension://narro/options.html${popup ? '?popup' : ''}`, runScripts: 'outside-only', pretendToBeVisual: true });
   const { window } = dom;
   const store = { settings: structuredClone(saved) };
   const saves = [];
@@ -24,7 +24,10 @@ function fixture({ saved = {}, popup = false } = {}) {
     storage: {
       local: {
         get: async () => structuredClone(store),
-        set: async (items) => { saves.push(structuredClone(items.settings)); store.settings = structuredClone(items.settings); },
+        set: async (items) => {
+          Object.assign(store, structuredClone(items));
+          if ('settings' in items) saves.push(structuredClone(items.settings));
+        },
       },
       session: { get: async () => ({}), set: async () => {}, remove: async () => {} },
       onChanged: { addListener: (listener) => changeListeners.push(listener) },

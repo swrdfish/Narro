@@ -69,6 +69,7 @@ function showPosition() {
 
 let current = null; // { tabId, seq, url, ahead: keys of the clips that follow }
 let rate = 1;
+let prefetchGeneration = 0;
 
 function emit(tabId, seq, event, extra = {}) {
   chrome.runtime.sendMessage({ target: 'background', type: 'tts-event', tabId, seq, event, ...extra });
@@ -270,7 +271,11 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     case 'prefetch':
       // Warm the cache, one at a time, without interrupting what's playing.
       (async () => {
-        for (const text of msg.texts) await getAudio(msg.settings, text).catch(() => {});
+        const generation = prefetchGeneration;
+        for (const text of msg.texts) {
+          if (generation !== prefetchGeneration) return;
+          await getAudio(msg.settings, text).catch(() => {});
+        }
       })();
       break;
     case 'pause':
@@ -299,6 +304,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       showPosition();
       break;
     case 'stop':
+      prefetchGeneration++;
       stopAudio();
       // Speech still being made for the stopped reading isn't needed: once it's dropped, an
       // in-browser voice's worker can go idle and free its model.

@@ -80,6 +80,14 @@ test('downloaded bytes that do not match the pin are refused and never cached', 
   assert.equal(net.calls.length, 1, 'no retry after a bad download');
 });
 
+test('integrity uses the decoded size when the transfer was compressed', async () => {
+  const fetch = createVerifiedFetch({
+    pins, caches: fakeCaches(),
+    fetch: async () => new Response(good, { headers: { 'content-encoding': 'gzip', 'content-length': '36' } }),
+  });
+  assert.deepEqual(await bytesOf(await fetch(PINNED_URL)), good);
+});
+
 test('a download longer than the pinned size is cut off and refused', async () => {
   const long = new Uint8Array(good.length + 10);
   const fetch = createVerifiedFetch({
@@ -214,7 +222,7 @@ test('the worker downloads only through the verified fetch, with the libraries\'
   const worker = readFileSync(new URL('../src/local-worker.js', import.meta.url), 'utf8');
   assert.doesNotMatch(worker, /resolve\/main/, 'no unpinned URLs');
   assert.doesNotMatch(worker, /caches\.open\(/, 'no cache read that skips verification');
-  assert.match(worker, /self\.fetch = verifiedFetch/);
+  assert.match(worker, /return await verifiedFetch\(input, init\)/);
   assert.match(worker, /useBrowserCache = false/);
   assert.match(worker, /defineProperty\(self, 'caches'/);
 });

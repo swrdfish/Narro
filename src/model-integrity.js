@@ -58,11 +58,7 @@ export function createVerifiedFetch({ pins, fetch, caches, isLocal = () => false
   async function download(url, entry) {
     const res = await fetch(url);
     if (!res.ok) throw new Error(`couldn't download ${url.split('/').pop()} (HTTP ${res.status})`);
-    const declared = Number(res.headers.get('content-length'));
-    if (declared && declared !== entry.size) {
-      res.body?.cancel().catch(() => {});
-      throw integrityError(`${url.split('/').pop()} isn't the pinned file (unexpected size)`);
-    }
+    // Fetch exposes decoded bytes. Content-Length may count compressed bytes on the wire.
     const bytes = new Uint8Array(entry.size);
     let loaded = 0;
     if (res.body) {
@@ -103,11 +99,15 @@ export function createVerifiedFetch({ pins, fetch, caches, isLocal = () => false
         const hit = await legacy.match(key);
         if (!hit) continue;
         const bytes = new Uint8Array(await hit.arrayBuffer());
-        await legacy.delete(key);
         if (await matches(bytes, entry)) {
-          await cache.put(url, new Response(bytes)).catch(() => {});
+          // Keep a valid offline copy if the new cache has insufficient space.
+          try {
+            await cache.put(url, new Response(bytes));
+            await legacy.delete(key);
+          } catch {}
           return bytes;
         }
+        await legacy.delete(key);
       }
     }
     return null;
@@ -136,9 +136,9 @@ export function createVerifiedFetch({ pins, fetch, caches, isLocal = () => false
 
   return async function verifiedFetch(input, init) {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (isLocal(url)) return fetch(input, init);
     const pin = resolvePin(pins, url);
     if (!pin) {
-      if (isLocal(url)) return fetch(input, init);
       throw integrityError(`refused to download ${url}`);
     }
     if (pin.absent) return new Response(null, { status: 404, statusText: 'Not Found' });
