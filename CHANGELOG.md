@@ -17,6 +17,12 @@ explains the fork's changes in more depth.
   Mini reads Japanese using a dictionary bundled with the extension. Existing Nano 0.8 voices
   stay available. Non-English Piper voices use the multilingual phonemizer too.
 
+- Pausing as audio starts or resumes keeps your place. Resuming uses the existing clip.
+  Opening the popup during a seek shows the latest reading position.
+- Pressing **Lock now** while a vault setting is being saved locks the keys when that save finishes.
+- Supertonic and Piper preview the chosen language. The chooser names the Kitten model alongside
+  its voice.
+
 ## 1.7.0 (3 December 2026)
 
 - If you change voices or switch saved servers while Chrome is asking for access, granting the

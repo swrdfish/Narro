@@ -221,13 +221,39 @@ function stopAudio() {
   current = null;
 }
 
+// A pause or a different clip can arrive while either native play() promise is pending.
+// Only the latest start of the current clip can publish playback state.
+async function startPlayback(clip) {
+  const attempt = Symbol();
+  clip.startAttempt = attempt;
+  const active = () => current === clip && clip.startAttempt === attempt;
+  try {
+    // Start the silent loop first so Chrome holds the media keys for short clips.
+    await keysHolder.play().catch(() => {});
+    if (!active()) return;
+    await audio.play();
+    if (!active()) return;
+    showNowPlaying(clip.title);
+    showPosition();
+    emit(clip.tabId, clip.seq, 'started');
+  } catch {
+    if (active()) playbackFailed(clip);
+  }
+}
+
+function playbackFailed(clip) {
+  if (current !== clip || clip.failed) return;
+  clip.failed = true;
+  emit(clip.tabId, clip.seq, 'error', { message: 'Audio playback failed.', code: 'playback' });
+}
+
 // `startAt` (0–1): start partway into the clip, at the pause nearest that point, when a jump lands
 // on a sentence inside a cached clip.
 async function speak({ tabId, seq, text, prefetch = [], settings, startAt = 0, title }) {
   stopAudio();
   stopPreview(); // reading starts: a preview playing gives way
   sessionFor(settings); // another voice than before: what was synthesizing for the old one stops
-  current = { tabId, seq, ahead: prefetch.map((t) => keyOf(settings, t)) };
+  current = { tabId, seq, title, ready: false, ahead: prefetch.map((t) => keyOf(settings, t)) };
   const token = current;
   rate = settings.rate;
   const generation = prefetchGeneration;
@@ -258,7 +284,7 @@ async function speak({ tabId, seq, text, prefetch = [], settings, startAt = 0, t
     clipLevels(blob).then((levels) => current === token && emit(tabId, seq, 'levels', { levels }), () => {});
     audio.playbackRate = rate;
     audio.onended = () => current === token && emit(tabId, seq, 'ended');
-    audio.onerror = () => current === token && emit(tabId, seq, 'error', { message: 'Audio playback failed.', code: 'playback' });
+    audio.onerror = () => playbackFailed(token);
     audio.ontimeupdate = () => {
       if (current !== token || !Number.isFinite(audio.duration)) return;
       // Lets the reader move the highlight through a clip that holds several sentences.
@@ -280,13 +306,8 @@ async function speak({ tabId, seq, text, prefetch = [], settings, startAt = 0, t
       const time = startAt * audio.duration;
       if (Number.isFinite(time)) audio.currentTime = levels ? quietestTime(levels, time) : time;
     }
-    if (token.paused) return; // resume() will start it
-    // The silent loop first: started after a short clip, Chrome takes the pair for a short sound.
-    await keysHolder.play().catch(() => {});
-    await audio.play();
-    showNowPlaying(title);
-    showPosition();
-    emit(tabId, seq, 'started');
+    token.ready = true;
+    if (!token.paused && !token.failed) void startPlayback(token);
   } catch (e) {
     // Only Narro's own facts about the error go with its message: its code, an HTTP status, a
     // time-out (see diagnostics.js). The player shows the message; a report never includes it.
@@ -428,7 +449,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       for (const key of [...freePreviews.keys()]) if (key.startsWith('gemini|')) freePreviews.delete(key);
       break;
     case 'pause':
-      if (current) current.paused = true;
+      if (current) {
+        current.paused = true;
+        current.startAttempt = null;
+      }
       audio.pause();
       keysHolder.pause();
       break;
@@ -436,11 +460,9 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       // If the document was recreated (or the sentence is gone), the caller must re-speak.
       if (current && current.seq === msg.seq) {
         const c = current;
-        c.paused = false;
-        if (c.url) {
-          keysHolder.play().catch(() => {})
-            .then(() => audio.play())
-            .then(() => emit(c.tabId, c.seq, 'started'));
+        if (c.paused) {
+          c.paused = false;
+          if (c.ready && !c.failed) void startPlayback(c);
         }
         sendResponse({ resumed: true });
       } else {
