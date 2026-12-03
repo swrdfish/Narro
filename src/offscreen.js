@@ -1,5 +1,5 @@
 // Offscreen document: synthesizes and plays audio. Driven by the background service worker.
-import { synthesize, cacheKey, cancelLocalSpeech } from './engines.js';
+import { synthesize, cacheKey, cancelLocalSpeech, hideKey } from './engines.js';
 import { recognizeKindle, cancelKindle } from './kindle-ocr.js';
 import { LEVEL_BANDS, bandLevels, quietestTime } from './levels.js';
 
@@ -69,6 +69,7 @@ function showPosition() {
 
 let current = null; // { tabId, seq, url, ahead: keys of the clips that follow }
 let rate = 1;
+// Stop warming queued clips when a reading stops or its credentials change.
 let prefetchGeneration = 0;
 
 function emit(tabId, seq, event, extra = {}) {
@@ -193,7 +194,9 @@ async function speak({ tabId, seq, text, prefetch = [], settings, startAt = 0, t
   current = { tabId, seq, ahead: prefetch.map((t) => keyOf(settings, t)) };
   const token = current;
   rate = settings.rate;
-  const onStatus = (status) => emit(tabId, seq, 'status', { status });
+  const generation = prefetchGeneration;
+  // A server may echo the key in an error; the reading page never sees it.
+  const onStatus = (status) => emit(tabId, seq, 'status', { status: hideKey(status, settings) });
   reportBuffer();
   // Not ready yet (starting, or synthesis fell behind): buffer before playing, below.
   const buffering = !sizes.has(keyOf(settings, text)) && prefetch.length > 0;
@@ -204,7 +207,7 @@ async function speak({ tabId, seq, text, prefetch = [], settings, startAt = 0, t
     // Warm the cache for the next sentences, one at a time to stay under rate limits.
     (async () => {
       for (const t of prefetch) {
-        if (current !== token) return;
+        if (current !== token || generation !== prefetchGeneration) return;
         await getAudio(settings, t).catch(() => {});
       }
     })();
@@ -249,7 +252,7 @@ async function speak({ tabId, seq, text, prefetch = [], settings, startAt = 0, t
     showPosition();
     emit(tabId, seq, 'started');
   } catch (e) {
-    if (current === token) emit(tabId, seq, 'error', { message: e.message, detail: e.detail });
+    if (current === token) emit(tabId, seq, 'error', { message: hideKey(e.message, settings), detail: hideKey(e.detail, settings) });
   }
 }
 
@@ -268,15 +271,19 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     case 'cached':
       sendResponse({ index: firstCached(msg.settings, msg.texts) });
       return;
-    case 'prefetch':
+    case 'prefetch': {
       // Warm the cache, one at a time, without interrupting what's playing.
+      const generation = prefetchGeneration;
       (async () => {
-        const generation = prefetchGeneration;
         for (const text of msg.texts) {
           if (generation !== prefetchGeneration) return;
           await getAudio(msg.settings, text).catch(() => {});
         }
       })();
+      break;
+    }
+    case 'drop-keys':
+      prefetchGeneration++;
       break;
     case 'pause':
       if (current) current.paused = true;

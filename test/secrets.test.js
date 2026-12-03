@@ -2,62 +2,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createSecretStore, inProcessLocks, withEngineKey, secretIdFor, legacySecretsIn, withoutSecrets, hasSecretFields, isSecretId,
-  profileSecretId, secrets, STORE_KEY, SESSION_KEY, KDF_DEFAULT_ITERATIONS, SecretsLockedError, WrongPassphraseError, SecretsUnreadableError,
+  profileSecretId, secrets, STORE_KEY, SESSION_KEY, POLICY_KEY, DEADLINE_KEY, KDF_DEFAULT_ITERATIONS, SecretsLockedError, WrongPassphraseError,
+  SecretsUnreadableError,
 } from '../src/secrets.js';
-
-// A chrome.storage area: values are copied in and out, as Chrome does, and every write is recorded.
-function storageArea() {
-  const data = new Map();
-  const listeners = new Set();
-  const copy = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
-  const writes = [];
-  const notify = (changes) => listeners.forEach((listener) => listener(changes));
-  return {
-    data,
-    writes,
-    async get(keys) {
-      const list = keys == null ? [...data.keys()] : [].concat(keys);
-      return Object.fromEntries(list.filter((key) => data.has(key)).map((key) => [key, copy(data.get(key))]));
-    },
-    async set(items) {
-      writes.push(Object.keys(items).sort());
-      const changes = {};
-      for (const [key, value] of Object.entries(items)) {
-        changes[key] = { oldValue: copy(data.get(key)), newValue: copy(value) };
-        data.set(key, copy(value));
-      }
-      notify(changes);
-    },
-    async remove(keys) {
-      const changes = {};
-      for (const key of [].concat(keys)) {
-        if (!data.has(key)) continue;
-        changes[key] = { oldValue: copy(data.get(key)) };
-        data.delete(key);
-      }
-      if (Object.keys(changes).length) notify(changes);
-    },
-    clear() { data.clear(); }, // Chrome closing, for chrome.storage.session
-    onChanged: { addListener: (l) => listeners.add(l), removeListener: (l) => listeners.delete(l) },
-  };
-}
-
-function memoryDeviceKeys() {
-  let key = null;
-  return {
-    async get() { return key; },
-    async getOrCreate() {
-      key ??= await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
-      return key;
-    },
-    lose() { key = null; },
-  };
-}
+import { storageArea, memoryDeviceKeys, fakeClock } from './fake-chrome.js';
 
 // Small work factors keep the tests quick; the real ones are checked separately.
 const KDF = { defaultIterations: 2000, minIterations: 1000 };
 
-function setup({ local = storageArea(), session = storageArea(), deviceKeys = memoryDeviceKeys(), locks = inProcessLocks(), ...rest } = {}) {
+function setup({ local = storageArea('local'), session = storageArea('session'), deviceKeys = memoryDeviceKeys(), locks = inProcessLocks(), ...rest } = {}) {
   const onChanged = {
     addListener: (l) => { local.onChanged.addListener(l); session.onChanged.addListener(l); },
     removeListener: (l) => { local.onChanged.removeListener(l); session.onChanged.removeListener(l); },
@@ -175,7 +128,9 @@ test('passphrase: encrypted with a key derived from it, locked and unlocked', as
   assert.equal(session.data.has(SESSION_KEY), false);
   await assert.rejects(store.get('openai'), SecretsLockedError);
   await assert.rejects(store.set('openai', 'x'), SecretsLockedError, "can't change keys while locked");
-  assert.deepEqual(await store.state(), { mode: 'passphrase', locked: true, unreadable: false, ids: null, iterations: KDF.defaultIterations, pending: false });
+  assert.deepEqual(await store.state(), {
+    mode: 'passphrase', locked: true, unreadable: false, ids: ['openai'], hasKeys: true, iterations: KDF.defaultIterations, pending: false, idleLockMinutes: 0, lockAt: null,
+  }, 'which keys are saved is known while locked; the keys themselves are not');
 
   await assert.rejects(store.unlock('not the passphrase'), WrongPassphraseError);
   await assert.rejects(store.get('openai'), SecretsLockedError, 'still locked');
@@ -476,4 +431,245 @@ test('synthesis gets the key of the engine in use, and no other', async () => {
 test("outside Narro's own pages (a content script) the key store refuses to open", async () => {
   assert.equal(globalThis.location, undefined);
   await assert.rejects(secrets.get('openai'), /only be used from its own pages/);
+});
+
+// --- The idle lock ---------------------------------------------------------------------------------
+
+const MINUTE = 60_000;
+// The store's own clean-up runs a moment after a read finds the time run out.
+const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+function idleSetup() {
+  const clock = fakeClock();
+  const page = setup({ now: clock.now, wake: clock.wake });
+  return { ...page, clock };
+}
+
+test('by default an unlock lasts until the browser closes: no deadline, no alarm', async () => {
+  const { store, session, clock } = idleSetup();
+  await store.set('openai', 'sk-1');
+  await store.setMode('passphrase', { passphrase: PASS });
+  assert.equal((await store.state()).idleLockMinutes, 0);
+  assert.deepEqual({ ...session.data.get(DEADLINE_KEY), recordId: undefined }, { v: 1, recordId: undefined, at: null });
+  assert.equal(clock.alarm.at, null);
+  clock.advance(24 * 60 * MINUTE);
+  assert.equal(await store.use('openai'), 'sk-1', 'still unlocked a day later');
+  session.clear(); // Chrome closed
+  await assert.rejects(store.use('openai'), SecretsLockedError);
+});
+
+test('an idle lock runs from the last use, and locks on time even if nothing wakes Narro', async () => {
+  const { store, session, clock } = idleSetup();
+  await store.set('openai', 'sk-1');
+  await store.setMode('passphrase', { passphrase: PASS });
+  await store.setIdleLock(5);
+  const start = clock.now();
+  assert.equal((await store.state()).lockAt, start + 5 * MINUTE, 'starts from the change');
+  assert.equal(clock.alarm.at, start + 5 * MINUTE, 'and sets the alarm');
+
+  clock.advance(4 * MINUTE);
+  assert.equal(await store.use('openai'), 'sk-1');
+  assert.equal((await store.state()).lockAt, start + 9 * MINUTE, 'using a key starts it again');
+  assert.equal(clock.alarm.at, start + 9 * MINUTE);
+
+  clock.advance(4 * MINUTE + 59_000);
+  for (let i = 0; i < 5; i++) await store.state();
+  await store.get('openai');
+  await store.getMany(['openai', 'gemini']);
+  assert.equal((await store.state()).lockAt, start + 9 * MINUTE, 'looking at the state or the keys is not use');
+
+  clock.advance(1000);
+  await assert.rejects(store.use('openai'), SecretsLockedError, 'locked from the deadline on, before any alarm');
+  await assert.rejects(store.get('openai'), SecretsLockedError);
+  assert.equal((await store.state()).locked, true);
+  await settled();
+  assert.equal(session.data.has(SESSION_KEY), false, 'the unlocked key is then removed');
+  assert.equal(session.data.has(DEADLINE_KEY), false);
+  assert.equal(clock.alarm.at, null);
+});
+
+test('changing a key counts as use; a use moments after another writes nothing new', async () => {
+  const { store, session, clock } = idleSetup();
+  await store.setMode('passphrase', { passphrase: PASS });
+  await store.setIdleLock(15);
+  clock.advance(MINUTE);
+  await store.set('gemini', 'g-1');
+  assert.equal((await store.state()).lockAt, clock.now() + 15 * MINUTE);
+  const writes = session.writes.length;
+  clock.advance(2000);
+  await store.use('gemini');
+  await store.use('gemini');
+  assert.equal(session.writes.length, writes, 'within ten seconds of the last start, nothing is written');
+});
+
+test('the alarm locks only once the time has run out; early, it waits again', async () => {
+  const { store, session, clock } = idleSetup();
+  await store.setMode('passphrase', { passphrase: PASS });
+  await store.setIdleLock(1);
+  const due = clock.now() + MINUTE;
+  clock.advance(30_000);
+  assert.equal(await store.expire(), false);
+  assert.equal(clock.alarm.at, due, 'set again for when it is due');
+  assert.equal((await store.state()).locked, false);
+  clock.advance(30_000);
+  assert.equal(await store.expire(), true);
+  assert.equal(session.data.has(SESSION_KEY), false);
+  assert.equal((await store.state()).locked, true);
+  assert.equal(await store.expire(), false, 'nothing left to lock');
+});
+
+test('a use never unlocks: after a lock, or once the time has run out, it stays locked', async () => {
+  const { store, session, clock } = idleSetup();
+  await store.set('openai', 'sk-1');
+  await store.setMode('passphrase', { passphrase: PASS });
+  await store.setIdleLock(1);
+  await store.lock();
+  assert.equal(session.data.has(DEADLINE_KEY), false, 'locking clears the deadline');
+  assert.equal(clock.alarm.at, null, 'and the alarm');
+  await assert.rejects(store.use('openai'), SecretsLockedError);
+  assert.equal(session.data.has(DEADLINE_KEY), false);
+});
+
+test('an unlock without a deadline of its own counts as run out', async () => {
+  const { store, session } = idleSetup();
+  await store.set('openai', 'sk-1');
+  await store.setMode('passphrase', { passphrase: PASS });
+  session.data.delete(DEADLINE_KEY); // as if the browser stopped between two writes
+  await assert.rejects(store.get('openai'), SecretsLockedError);
+  await settled();
+  assert.equal(session.data.has(SESSION_KEY), false);
+  await store.unlock(PASS);
+  assert.equal(await store.get('openai'), 'sk-1');
+});
+
+test('the idle time is a whole number of minutes up to a day, and is kept through a reset', async () => {
+  const { store, local, clock } = idleSetup();
+  for (const bad of [-1, 1.5, 24 * 60 + 1, '5', null]) await assert.rejects(store.setIdleLock(bad), RangeError);
+  await store.setIdleLock(24 * 60);
+  await store.setIdleLock(30);
+  assert.deepEqual(local.data.get(POLICY_KEY), { v: 1, idleLockMinutes: 30 });
+  assert.equal(clock.alarm.at, null, 'nothing to time while not in passphrase mode');
+  await store.reset();
+  assert.equal((await store.state()).idleLockMinutes, 30);
+  await store.setMode('passphrase', { passphrase: PASS });
+  assert.equal((await store.state()).lockAt, clock.now() + 30 * MINUTE, 'applies when passphrase mode starts');
+  await store.setIdleLock(0);
+  assert.equal((await store.state()).lockAt, null);
+  assert.equal(clock.alarm.at, null);
+});
+
+test('leaving passphrase mode or a reset clears the deadline and the alarm', async () => {
+  for (const leave of [(store) => store.setMode('remember'), (store) => store.setMode('session'), (store) => store.reset()]) {
+    const { store, session, clock } = idleSetup();
+    await store.setMode('passphrase', { passphrase: PASS });
+    await store.setIdleLock(5);
+    await leave(store);
+    assert.equal(session.data.has(DEADLINE_KEY), false);
+    assert.equal(clock.alarm.at, null);
+  }
+});
+
+test('a change of the idle time tells other pages, but a use does not', async () => {
+  const { store, clock } = idleSetup();
+  await store.setMode('passphrase', { passphrase: PASS });
+  let calls = 0;
+  const stop = store.onChange(() => calls++);
+  await store.setIdleLock(5);
+  assert.equal(calls, 1);
+  clock.advance(MINUTE);
+  await store.use('openai');
+  assert.equal(calls, 1);
+  stop();
+});
+
+// --- Which keys are saved, while locked ------------------------------------------------------------
+
+test('while locked, the vault knows which keys are saved, so a local server without one still works', async () => {
+  const { store, local } = setup();
+  await store.set('openai', 'sk-1');
+  await store.set(profileSecretId('with-key'), 'local-key');
+  await store.setMode('passphrase', { passphrase: PASS });
+  await store.lock();
+  assert.deepEqual(record(local).ids, ['openai', 'profile:with-key'], 'names only');
+  assert.doesNotMatch(JSON.stringify(record(local)), /sk-1|local-key/);
+  const state = await store.state();
+  assert.equal(state.hasKeys, true);
+  assert.deepEqual(state.ids, ['openai', 'profile:with-key']);
+
+  const server = (id) => ({ engine: 'localServer', localServer: { baseUrl: 'http://localhost:8880/v1' }, localServerProfiles: [{ id }], activeLocalProfile: id });
+  assert.equal((await withEngineKey(server('no-key'), store)).localServer.apiKey, '', 'no key saved: it reads without one');
+  await assert.rejects(withEngineKey(server('with-key'), store), SecretsLockedError, 'a saved key is locked');
+  await assert.rejects(store.use('openai'), SecretsLockedError);
+  assert.equal(await store.use('gemini'), '', 'a cloud key never saved: unlocking would not help');
+});
+
+test('an empty passphrase store has no keys, even while locked', async () => {
+  const { store } = setup();
+  await store.setMode('passphrase', { passphrase: PASS });
+  await store.lock();
+  const state = await store.state();
+  assert.deepEqual([state.locked, state.hasKeys, state.ids], [true, false, []]);
+});
+
+test('a record from before records listed their keys: hasKeys is still told, and the next unlock lists them once', async () => {
+  const { store, local } = setup();
+  await store.set('openai', 'sk-1');
+  await store.setMode('passphrase', { passphrase: PASS });
+  await store.lock();
+  const { ids, ...older } = record(local);
+  local.data.set(STORE_KEY, older);
+  const state = await store.state();
+  assert.deepEqual([state.ids, state.hasKeys], [null, true], 'told from the size of the encrypted box');
+  const server = { engine: 'localServer', localServer: {}, localServerProfiles: [{ id: 'x' }], activeLocalProfile: 'x' };
+  await assert.rejects(withEngineKey(server, store), SecretsLockedError, "can't tell, so it doesn't guess");
+
+  const empty = setup();
+  await empty.store.setMode('passphrase', { passphrase: PASS });
+  await empty.store.lock();
+  const { ids: none, ...emptyOlder } = record(empty.local);
+  empty.local.data.set(STORE_KEY, emptyOlder);
+  assert.equal((await empty.store.state()).hasKeys, false);
+
+  await store.unlock(PASS);
+  assert.deepEqual(record(local).ids, ['openai']);
+  const writes = local.writes.length;
+  await store.lock();
+  await store.unlock(PASS);
+  assert.equal(local.writes.length, writes, 'a second unlock writes nothing');
+});
+
+test('an unlock drops the keys of saved servers deleted while locked, and keeps the rest', async () => {
+  const { store, local } = setup();
+  local.data.set('settings', { localServerProfiles: [{ id: 'kept' }, { id: 'gone' }], activeLocalProfile: 'kept' });
+  await store.set('openai', 'sk-1');
+  await store.set(profileSecretId('kept'), 'k1');
+  await store.set(profileSecretId('gone'), 'k2');
+  await store.setMode('passphrase', { passphrase: PASS });
+  await store.lock();
+  await assert.rejects(store.delete(profileSecretId('gone')), SecretsLockedError);
+  local.data.set('settings', { localServerProfiles: [{ id: 'kept' }], activeLocalProfile: 'kept' }); // deleted meanwhile
+  await store.unlock(PASS);
+  assert.deepEqual((await store.state()).ids, ['openai', 'profile:kept']);
+  assert.equal(await store.get(profileSecretId('kept')), 'k1');
+
+  const fresh = setup();
+  fresh.local.data.set('settings', { localServerProfiles: [], activeLocalProfile: '' });
+  await fresh.store.set(profileSecretId('default'), 'from-1.5');
+  await fresh.store.setMode('passphrase', { passphrase: PASS });
+  await fresh.store.lock();
+  await fresh.store.unlock(PASS);
+  assert.equal(await fresh.store.get(profileSecretId('default')), 'from-1.5', 'the server in use before saved servers existed is kept');
+});
+
+test('moving keys out of old settings is done once, whichever page starts first', async () => {
+  const { store, local, another } = setup();
+  local.data.set('settings', legacySettings());
+  const pages = [store, another(), another()];
+  const moved = await Promise.all(pages.map((page) => page.migrate()));
+  assert.deepEqual(moved.filter(Boolean).length, 1, 'only the first moves anything');
+  const writes = local.writes.length;
+  await Promise.all(pages.map((page) => page.state()));
+  await store.writeSettings((stored) => stored);
+  assert.equal(local.writes.length, writes + 1, 'later reads and saves move nothing again');
+  assert.equal(await another().get('openai'), 'sk-old');
 });

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { synthesize, cacheKey, serverMessage } from '../src/engines.js';
+import { synthesize, cacheKey, serverMessage, hideKey } from '../src/engines.js';
 
 // Records requests and answers with a fixed response.
 function fakeFetch(respond) {
@@ -430,4 +430,13 @@ test('error messages are read from the shapes services send', () => {
   assert.equal(serverMessage(null), '');
   assert.equal(serverMessage([1, 2]), '');
   assert.equal(serverMessage('plain text'), 'plain text');
+});
+
+test('an error that echoes the API key shows it blanked out', () => {
+  const settings = { engine: 'localServer', localServer: { apiKey: 'local-secret-123' } };
+  assert.equal(hideKey('Local server 401: bad key local-secret-123 (local-secret-123)', settings), 'Local server 401: bad key [API key] ([API key])');
+  assert.equal(hideKey('OpenAI 429: slow down', { engine: 'openai', openai: { apiKey: 'sk-1234' } }), 'OpenAI 429: slow down');
+  assert.equal(hideKey(undefined, settings), undefined, 'no detail stays none');
+  assert.equal(hideKey('short a', { engine: 'openai', openai: { apiKey: 'a' } }), 'short a', 'too short to be a key');
+  assert.equal(hideKey('no key', { engine: 'kokoro' }), 'no key');
 });

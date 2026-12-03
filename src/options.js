@@ -5,7 +5,7 @@ import { PAGE_SHORTCUTS, shortcutKeys } from './shortcuts.js';
 import { enhanceSelects } from './select.js';
 import { costText } from './cost.js';
 import { parseVoiceList, voiceChoices, voiceNamesFrom, modelIdsFrom } from './local-server.js';
-import { testSpeech } from './engines.js';
+import { testSpeech, hideKey } from './engines.js';
 import {
   syncProfiles, updateActiveProfile, switchProfile, addProfile, deleteProfile, renameProfile, profileLabel, activeProfile,
 } from './local-profiles.js';
@@ -110,40 +110,115 @@ function addRevealButtons() {
 // The page keeps the keys in its copy of the settings (settings.<engine>.apiKey, and
 // settings.localServer.apiKey for the saved server in use) so the fields and lookups can use them;
 // saving the settings leaves them out. A key is saved when its field is edited, and only then.
+//
+// Keys change elsewhere too (another tab, a lock, a reset), so they're read again often. A field
+// being edited here is never overwritten, a read overtaken by a later one is dropped, and each key is
+// matched to the field by the key's name at the time it was read: a server's key never lands in the
+// field (or the lookups) of another server.
 
-let keysUnavailable = ''; // why the keys can't be shown (locked, unreadable), or ''
-const keyTimers = new Map(); // secret id -> pending save
+const KEY_PATHS = [...ENGINE_SECRET_IDS.map((engine) => `${engine}.apiKey`), 'localServer.apiKey'];
+const keyIdFor = (path) => (path === 'localServer.apiKey' ? secretIdFor(settings, 'localServer') : path.split('.')[0]);
+let keyStatus = null; // what the key vault last reported (key-storage.js), or null
+let keysBlocked = ''; // 'locked', or why the keys can't be read, or '' when they were read
+let keyReads = 0; // the latest read of the keys
+const keyEdits = new Map(); // secret id -> { value, timer }: typed here, not yet sent
+const keyWrites = new Map(); // secret id -> the save on its way
+
+// Whether the key under `id` is being edited here, so a read mustn't replace what the field shows.
+const editing = (id) => keyEdits.has(id) || keyWrites.has(id);
 
 async function loadKeys() {
-  const ids = [...ENGINE_SECRET_IDS, secretIdFor(settings, 'localServer')].filter(Boolean);
-  let values = {};
-  keysUnavailable = '';
+  const read = ++keyReads;
+  const fields = KEY_PATHS.map((path) => [path, keyIdFor(path)]).filter(([, id]) => id);
+  let values = null;
+  let blocked = '';
   try {
-    values = await secrets.getMany(ids);
+    values = await secrets.getMany(fields.map(([, id]) => id));
   } catch (error) {
-    keysUnavailable = error.message;
+    blocked = error.code === 'locked' ? 'locked' : error.message;
   }
-  for (const engine of ENGINE_SECRET_IDS) settings[engine].apiKey = values[engine] ?? '';
-  settings.localServer.apiKey = values[secretIdFor(settings, 'localServer')] ?? '';
-  for (const input of document.querySelectorAll('[data-key$=".apiKey"]')) {
-    input.disabled = !!keysUnavailable;
-    input.title = keysUnavailable;
+  if (read !== keyReads) return; // a later read replaces this one
+  keysBlocked = blocked;
+  for (const [path, id] of fields) {
+    // The server in use changed meanwhile (its key comes with the next read), or the field is
+    // being edited.
+    if (keyIdFor(path) !== id || editing(id)) continue;
+    setPath(settings, path, values?.[id] ?? '');
   }
-  if (keysUnavailable) setStatus(keysUnavailable, true);
+  refreshKeyInputs();
+  showKeyState();
+  if (blocked && blocked !== 'locked') setStatus(blocked, true);
 }
 
-// Saves a key field's value. The id is taken when the field is edited: a local server key typed
-// just before switching servers stays with the server it was typed for.
+// The key fields, from the page's settings, except one being edited.
+function refreshKeyInputs() {
+  for (const input of keyInputs()) {
+    if (editing(keyIdFor(input.dataset.key))) continue;
+    const value = getPath(settings, input.dataset.key) ?? '';
+    if (input.value !== value) input.value = value;
+  }
+}
+
+// The one place the key fields are enabled or not: off while the keys are locked or unreadable.
+function showKeyState() {
+  const locked = !!keyStatus?.locked || keysBlocked === 'locked';
+  const problem = keysBlocked === 'locked' ? '' : keysBlocked;
+  for (const input of keyInputs()) {
+    input.dataset.placeholder ??= input.placeholder;
+    const reveal = input.nextElementSibling?.classList.contains('reveal') ? input.nextElementSibling : null;
+    if (locked) input.dispatchEvent(new Event('conceal')); // hide a key that was shown
+    input.disabled = locked || !!problem;
+    if (reveal) reveal.disabled = input.disabled;
+    input.placeholder = locked ? 'Locked. Unlock your keys below.' : input.dataset.placeholder;
+    input.title = problem;
+  }
+}
+
+// Saves a key field's value, a moment after typing stops (or `now`). The key's name is taken when
+// the field is edited: a local server key typed just before switching servers stays with the server
+// it was typed for.
 function saveKey(path, value, { now = false } = {}) {
-  const id = path === 'localServer.apiKey' ? secretIdFor(settings, 'localServer') : path.split('.')[0];
-  if (!id) return;
-  clearTimeout(keyTimers.get(id));
-  const save = () => {
-    keyTimers.delete(id);
-    secrets.set(id, value).catch((error) => setStatus(`Couldn't save the API key: ${error.message}`, true));
-  };
-  if (now) save();
-  else keyTimers.set(id, setTimeout(save, 300));
+  const id = keyIdFor(path);
+  if (!id) return Promise.resolve();
+  clearTimeout(keyEdits.get(id)?.timer);
+  keyEdits.set(id, { value, timer: now ? null : setTimeout(() => sendKey(id), 300) });
+  return now ? sendKey(id) : Promise.resolve();
+}
+
+function sendKey(id) {
+  const edit = keyEdits.get(id);
+  if (!edit) return keyWrites.get(id) ?? Promise.resolve();
+  clearTimeout(edit.timer);
+  keyEdits.delete(id);
+  const write = secrets.set(id, edit.value)
+    .catch((error) => setStatus(`Couldn't save the API key: ${error.message}`, true))
+    .finally(() => {
+      if (keyWrites.get(id) !== write) return;
+      keyWrites.delete(id);
+      loadKeys(); // the field shows what was kept, now that it's no longer being edited
+    });
+  keyWrites.set(id, write);
+  return write;
+}
+
+/** Sends every key typed here and waits for them: before the keys lock or move elsewhere. */
+async function saveKeysNow() {
+  await Promise.all([...keyEdits.keys()].map(sendKey));
+  await Promise.all(keyWrites.values());
+}
+
+/** Drops keys typed here and not yet sent: a reset deletes every key, these included. */
+async function dropKeyEdits() {
+  for (const { timer } of keyEdits.values()) clearTimeout(timer);
+  keyEdits.clear();
+  await Promise.all(keyWrites.values());
+}
+
+// Settings read again from storage have no keys: keep showing the page's until the keys are read.
+function keepKeys(from, to) {
+  for (const engine of ENGINE_SECRET_IDS) to[engine].apiKey = from[engine]?.apiKey ?? '';
+  const sameServer = secretIdFor(from, 'localServer') === secretIdFor(to, 'localServer');
+  to.localServer.apiKey = sameServer ? from.localServer?.apiKey ?? '' : '';
 }
 
 // --- Now reading: pause/resume or stop whichever tab is reading ---
@@ -447,6 +522,8 @@ function showLocalServer() {
 
 async function useProfile(id) {
   if (!switchProfile(settings, id)) return;
+  // Never the last server's key with this server's address, even for a moment.
+  settings.localServer.apiKey = '';
   await loadKeys();
   showLocalServer();
   // Saved before asking for access: Chrome closes the popup while it asks.
@@ -455,13 +532,18 @@ async function useProfile(id) {
 }
 
 async function addServer() {
-  const from = settings.activeLocalProfile;
+  const from = secretIdFor(settings, 'localServer');
   addProfile(settings);
-  // The copy uses the same server, so it gets the same key.
-  await secrets.copy(profileSecretId(from), profileSecretId(settings.activeLocalProfile))
+  // Saved before its key is copied, so the key always has its server (an unlock drops the keys of
+  // servers that are gone).
+  await persistNow();
+  // The copy uses the same server, so it gets the same key, as typed so far. While the keys are
+  // locked it starts without one.
+  await saveKeysNow();
+  await secrets.copy(from, profileSecretId(settings.activeLocalProfile))
     .catch((error) => setStatus(`Couldn't copy the API key: ${error.message}`, true));
+  await loadKeys();
   showLocalServer();
-  persistNow();
   $('#local-profile-name').focus();
   $('#local-profile-name').select();
 }
@@ -471,6 +553,8 @@ function deleteServer() {
   if (!profile || settings.localServerProfiles.length < 2) return;
   if (!confirm(`Delete the server "${profileLabel(profile)}" from the list?`)) return;
   deleteProfile(settings, profile.id);
+  settings.localServer.apiKey = '';
+  // While the keys are locked this can't be done yet: the next unlock drops the key instead.
   secrets.delete(profileSecretId(profile.id)).catch(() => {});
   loadKeys().then(() => {
     showLocalServer();
@@ -566,7 +650,7 @@ async function testLocalServer() {
       onStage: (next) => { stage = next; since = Date.now(); show(); },
     });
   } catch (error) {
-    setTestStatus(error.cancelled ? 'Test cancelled.' : error.message, !error.cancelled);
+    setTestStatus(error.cancelled ? 'Test cancelled.' : hideKey(error.message, { engine: 'localServer', localServer: settings.localServer }), !error.cancelled);
   } finally {
     clearInterval(clock);
     if (testRun === run) testRun = null;
@@ -592,39 +676,25 @@ function setStatus(text, isError = false) {
 // --- API keys while locked (Passphrase mode; see key-storage.js) ---
 
 const keyInputs = () => [...document.querySelectorAll('.secret input[data-key]')];
-// Whether the popup offers to unlock for the engine in use. Cloud voices always need a key; a local
-// server only might, so it asks only when some key is saved.
-const unlockHelps = (status) => CLOUD_ENGINES.has(settings.engine) || (settings.engine === 'localServer' && !!status?.hasKeys);
-
-// The page holds no key while locked: the fields are emptied and disabled until the keys are unlocked.
-function forgetKeys() {
-  for (const input of keyInputs()) setPath(settings, input.dataset.key, '');
-  for (const profile of settings.localServerProfiles) profile.apiKey = '';
-  refreshInputs();
+// Whether unlocking would help the engine in use, so the popup offers it. Cloud voices always need a
+// key; a local server only if one is saved for it (or might be: the vault can't always tell).
+function unlockHelps(status) {
+  if (CLOUD_ENGINES.has(settings.engine)) return true;
+  if (settings.engine !== 'localServer') return false;
+  const id = secretIdFor(settings, 'localServer');
+  return status?.savedIds ? status.savedIds.includes(id) : !!status?.hasKeys;
 }
 
-// After unlocking or a reset: the keys as the vault now has them, saved servers' keys included.
-async function reloadKeys() {
-  const saved = await getSettings();
-  for (const input of keyInputs()) setPath(settings, input.dataset.key, getPath(saved, input.dataset.key) ?? '');
-  for (const profile of settings.localServerProfiles) {
-    profile.apiKey = saved.localServerProfiles?.find((p) => p?.id === profile.id)?.apiKey ?? '';
-  }
-  refreshInputs();
-  loadDynamicVoices();
-}
-
+// The vault's status, from the key controls: the fields follow it. A lock empties them (the page
+// holds no key while locked); an unlock, a reset or another mode reads them again.
 async function followKeyStatus(status, reason, previous) {
-  for (const input of keyInputs()) {
-    input.dataset.placeholder ??= input.placeholder;
-    const reveal = input.nextElementSibling?.classList.contains('reveal') ? input.nextElementSibling : null;
-    if (status.locked) input.dispatchEvent(new Event('conceal')); // hide a key that was shown
-    input.disabled = status.locked;
-    if (reveal) reveal.disabled = status.locked;
-    input.placeholder = status.locked ? 'Locked. Unlock your keys below.' : input.dataset.placeholder;
+  keyStatus = status;
+  showKeyState();
+  const changed = !previous || previous.locked !== status.locked || previous.mode !== status.mode || reason === 'reset';
+  if (changed) {
+    await loadKeys();
+    if (!status.locked) loadDynamicVoices();
   }
-  if (status.locked && !previous?.locked) forgetKeys();
-  else if ((previous?.locked && !status.locked) || reason === 'reset') await reloadKeys();
   // In the popup the unlock form goes once it has worked, so say so and offer the read button.
   if (isPopup && reason === 'unlock') {
     setStatus('Keys unlocked.');
@@ -687,10 +757,12 @@ function scheduleSave() {
   saveTimer = setTimeout(persistNow, 250);
 }
 
-// Puts the settings into the page's fields, changing only those that differ.
+// Puts the settings into the page's fields, changing only those that differ (and no key field
+// being edited).
 function refreshInputs() {
   fillModelIdle(); // its choices first, in case the saved wait isn't one of them
   for (const el of document.querySelectorAll('[data-key]')) {
+    if (el.dataset.key.endsWith('.apiKey')) continue;
     const value = getPath(settings, el.dataset.key);
     if (el.type === 'checkbox') {
       if (el.checked !== !!value) el.checked = !!value;
@@ -698,6 +770,7 @@ function refreshInputs() {
       el.value = value ?? '';
     }
   }
+  refreshKeyInputs();
   $('#engine').value = settings.engine;
 }
 
@@ -709,7 +782,10 @@ function followOtherChanges() {
     if (area !== 'local' || !changes.settings?.newValue) return;
     if (saveTimer !== null || canonical(changes.settings.newValue) === lastSaved) return;
     const engine = settings.engine;
-    settings = await getSettings();
+    const shown = settings;
+    const next = await getSettings();
+    keepKeys(shown, next);
+    settings = next;
     if (syncProfiles(settings)) scheduleSave();
     await loadKeys();
     $('#rate-out').textContent = `${settings.rate.toFixed(1)}×`;
@@ -726,12 +802,10 @@ async function init() {
   settings = await getSettings();
   if (syncProfiles(settings)) scheduleSave();
   await loadKeys();
-  // Keys changed elsewhere (another settings tab, or unlocked/locked): show them, unless one is
-  // being typed here.
-  secrets.onChange(() => {
-    if (keyTimers.size) return;
-    loadKeys().then(refreshInputs);
-  });
+  // Keys changed elsewhere (another tab, a lock, a reset): show them, except one being typed here.
+  try {
+    secrets.onChange(() => loadKeys());
+  } catch {} // not one of Narro's pages: there are no keys to follow
 
   fillOpenAIVoices();
   fillSelect($('#gemini-voices'), Object.fromEntries(GEMINI_VOICES.map((v) => [v, v])), settings.gemini.voice);
@@ -757,7 +831,24 @@ async function init() {
   fillProfiles();
   fillModelIdle();
   addRevealButtons();
-  keyStorage = setUpKeyStorage($('#key-storage'), await keyVaultAdapter().catch(() => null), {
+  showKeyState();
+  const vault = await keyVaultAdapter().catch(() => null);
+  keyStorage = setUpKeyStorage($('#key-storage'), vault && {
+    ...vault,
+    // Keys typed a moment ago are saved before the keys lock or move, and dropped by a reset.
+    lock: async () => {
+      await saveKeysNow();
+      return vault.lock();
+    },
+    setMode: async (mode, options) => {
+      await saveKeysNow();
+      return vault.setMode(mode, options);
+    },
+    reset: async () => {
+      await dropKeyEdits();
+      return vault.reset();
+    },
+  }, {
     popup: isPopup,
     needsKey: unlockHelps,
     onStatus: followKeyStatus,
@@ -811,7 +902,8 @@ async function init() {
       }
       scheduleSave();
     });
-    if (key.endsWith('.apiKey')) el.addEventListener('change', () => saveKey(key, el.value.trim(), { now: true }));
+    // Leaving a key field sends what was typed at once.
+    if (key.endsWith('.apiKey')) el.addEventListener('change', () => sendKey(keyIdFor(key)));
     // Refresh voice lists once a key or server URL is entered.
     if (/apiKey|baseUrl/.test(key)) el.addEventListener('change', loadDynamicVoices);
   }
@@ -851,14 +943,15 @@ async function init() {
       setStatus("Chrome doesn't allow reading this page.", true);
       return;
     }
-    // A cloud voice can't read without its key. (A local server may not need one, so it's left to try.)
-    if (keyStorage?.isLocked() && CLOUD_ENGINES.has(settings.engine)) {
+    // A voice that needs a locked key can't read. (A local server without a key reads as usual.)
+    if (keyStorage?.isLocked() && unlockHelps(keyStorage.status())) {
       setStatus('Unlock your API keys to read with this voice.', true);
       keyStorage.focusUnlock();
       return;
     }
     if (!await ensureEngineAccess(settings.engine)) return;
     await persistNow();
+    await saveKeysNow(); // a key typed a moment ago is the one used
     const res = await chrome.runtime.sendMessage({ type: 'start-reading', tabId: tab.id, mode });
     if (res?.error) setStatus(res.error, true);
     else window.close();

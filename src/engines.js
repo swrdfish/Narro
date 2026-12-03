@@ -404,6 +404,16 @@ export function cancelLocalSpeech() {
 
 // --- Engine dispatch ----------------------------------------------------------------------------
 
+/**
+ * `text` with the API key of the engine in use blanked out, for messages the player or a page shows:
+ * a server may echo the key it was sent in its error. Anything that isn't text is returned as is.
+ */
+export function hideKey(text, settings) {
+  const key = settings?.[settings?.engine]?.apiKey;
+  if (typeof text !== 'string' || typeof key !== 'string' || key.length < 4) return text;
+  return text.split(key).join('[API key]');
+}
+
 export function cacheKey(settings) {
   return `${settings.engine}|${JSON.stringify(speechFields(settings))}`;
 }

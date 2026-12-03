@@ -12,20 +12,34 @@
 // - passphrase: encrypted with AES-256-GCM under a key derived from a passphrase with PBKDF2-SHA-256
 //   (600,000 iterations by default; the count is stored with the data, so it can be raised later).
 //   Locked until unlocked with the passphrase. Unlocking keeps the derived key in
-//   chrome.storage.session until the keys are locked again or Chrome closes.
+//   chrome.storage.session until the keys are locked again, the idle lock runs out, or Chrome closes.
+//   The record also lists the names of the keys it holds (never the keys), so Narro can tell which
+//   keys are saved while they're locked.
+//
+// The idle lock: in passphrase mode, the keys lock after a chosen number of minutes without use (0,
+// the default, means only when Chrome closes). The deadline is kept in chrome.storage.session beside
+// the unlocked key, and every read checks it, so the keys are locked from the moment it passes even
+// if nothing wakes Narro then; an alarm (`wake`) then removes the unlocked key. Unlocking, changing a
+// key and using one for speech (`use`) start the time again; reading the state or showing the keys
+// doesn't.
 //
 // Every change runs under one Web Lock, so the service worker, the popup and settings tabs never
 // interleave their changes. Each change is a single storage write per area, made in an order that
 // leaves the keys readable if the browser stops between writes.
 //
-// The key API for Narro's pages is `secrets` (below): state, get, getMany, set, delete, copy,
-// setMode, unlock, lock, changePassphrase, reset and onChange. Settings are saved through
-// writeSettings, which first moves any keys still in them (from Narro 1.5 and earlier) into this
-// store, in the same write that removes them from the settings.
+// The key API for Narro's pages is `secrets` (below): state, get, getMany, use, set, delete, copy,
+// setMode, unlock, lock, changePassphrase, reset, setIdleLock, expire and onChange. Settings are
+// saved through writeSettings, which first moves any keys still in them (from Narro 1.5 and earlier)
+// into this store, in the same write that removes them from the settings.
+
+import { DEFAULT_IDLE_LOCK_MINUTES, isIdleLockMinutes } from './key-modes.js';
 
 export const SECRET_MODES = Object.freeze(['remember', 'session', 'passphrase']);
 export const STORE_KEY = 'secretStore'; // chrome.storage.local
 export const SESSION_KEY = 'secretSession'; // chrome.storage.session
+export const POLICY_KEY = 'secretPolicy'; // chrome.storage.local: { v, idleLockMinutes }
+export const DEADLINE_KEY = 'secretDeadline'; // chrome.storage.session: { v, recordId, at }
+export const KEY_LOCK_ALARM = 'narro-key-lock'; // chrome.alarms: wakes the service worker to lock
 const LOCK_NAME = 'narro-secrets';
 const FORMAT = 1;
 
@@ -66,6 +80,14 @@ export function secretIdFor(settings, engine = settings?.engine) {
   if (engine !== 'localServer') return null;
   const id = activeProfileId(settings);
   return PROFILE_ID.test(id) ? profileSecretId(id) : null;
+}
+
+// Whether a saved server's key still has its server in `settings`. A server deleted while the keys
+// were locked keeps its key until the next unlock, which drops it (see unlock).
+function serverExists(id, settings) {
+  if (!id.startsWith(PROFILE_PREFIX)) return true;
+  const profiles = Array.isArray(settings?.localServerProfiles) ? settings.localServerProfiles : [];
+  return id === secretIdFor(settings, 'localServer') || profiles.some((p) => p?.id === id.slice(PROFILE_PREFIX.length));
 }
 
 // --- Keys left in settings by Narro 1.5 and earlier ---------------------------------------------
@@ -277,10 +299,14 @@ export function indexedDbDeviceKeys({ subtle = crypto.subtle, idb = globalThis.i
   };
 }
 
+// An encrypted "{}" is 2 bytes of JSON and a 16-byte tag: a box any longer holds at least one key.
+const EMPTY_BOX_BYTES = 18;
+
 /**
  * Makes a key store over the given storage areas (chrome.storage.local and .session, or stand-ins with
  * the same get/set/remove), device keys, locks and Web Crypto. Narro uses `secrets`, below; tests make
- * their own. `kdf` sets the work factor's default and floor (tests use small ones).
+ * their own. `kdf` sets the work factor's default and floor (tests use small ones). `now` is the
+ * clock, and `wake` ({ schedule(at), cancel() }) the timer that wakes Narro when the idle lock is due.
  */
 export function createSecretStore({
   local,
@@ -290,6 +316,8 @@ export function createSecretStore({
   subtle = crypto.subtle,
   randomBytes = (n) => crypto.getRandomValues(new Uint8Array(n)),
   onChanged = null,
+  now = () => Date.now(),
+  wake = null,
   kdf: { defaultIterations = KDF_DEFAULT_ITERATIONS, minIterations = KDF_MIN_ITERATIONS } = {},
 } = {}) {
   const limits = { create: Math.min(minIterations, defaultIterations), read: Math.min(minIterations, defaultIterations, KDF_READ_FLOOR) };
@@ -297,6 +325,106 @@ export function createSecretStore({
 
   const readLocal = async () => (await local.get(STORE_KEY))[STORE_KEY];
   const readSession = async () => (await session.get(SESSION_KEY))[SESSION_KEY];
+
+  // --- The idle lock ---
+
+  async function idleMinutes() {
+    const minutes = (await local.get(POLICY_KEY))[POLICY_KEY]?.idleLockMinutes;
+    return isIdleLockMinutes(minutes) ? minutes : DEFAULT_IDLE_LOCK_MINUTES;
+  }
+
+  // The deadline for an unlock of `record` that starts now: `at` null means until Chrome closes.
+  const deadlineFrom = (record, minutes) => ({ v: FORMAT, recordId: record.id, at: minutes > 0 ? now() + minutes * 60_000 : null });
+
+  // Whether the unlock of `record` has run out. An unlock without a deadline of its own counts as run
+  // out, so a write interrupted between the two never leaves the keys unlocked for good.
+  function runOut(deadline, record) {
+    if (deadline?.v !== FORMAT || deadline.recordId !== record.id) return true;
+    if (deadline.at === null) return false;
+    return !(Number.isFinite(deadline.at) && now() < deadline.at);
+  }
+
+  const schedule = (at) => {
+    try {
+      Promise.resolve(wake?.schedule(at)).catch(() => {});
+    } catch {} // without a timer, the next read still finds the keys locked
+  };
+  const unschedule = () => {
+    try {
+      Promise.resolve(wake?.cancel()).catch(() => {});
+    } catch {}
+  };
+
+  // Under the lock: drops the unlocked key once its time has run out. Returns whether it did.
+  async function expireLocked() {
+    let record;
+    try {
+      record = parseRecord(await readLocal());
+    } catch {
+      return false;
+    }
+    if (record.mode !== 'passphrase') return false;
+    const { [SESSION_KEY]: entry, [DEADLINE_KEY]: deadline } = await session.get([SESSION_KEY, DEADLINE_KEY]);
+    if (!entry) {
+      if (deadline) await session.remove(DEADLINE_KEY);
+      unschedule();
+      return false;
+    }
+    if (entry.recordId === record.id && !runOut(deadline, record)) {
+      if (deadline.at !== null) schedule(deadline.at); // used since the timer was set: wait again
+      return false;
+    }
+    await session.remove([SESSION_KEY, DEADLINE_KEY]);
+    unschedule();
+    return true;
+  }
+
+  // A read that finds the time run out locks the keys at once (it treats them as locked); the
+  // unlocked key is then removed under the lock, which also tells every page.
+  let expiring = null;
+  const expireSoon = () => {
+    expiring ??= withLock(expireLocked).catch(() => false).finally(() => (expiring = null));
+  };
+
+  // Starts the idle time again after the keys of `record` are used or changed. Never unlocks: keys
+  // that are locked or have run out stay so. Skipped when the time was started a moment ago.
+  async function touch(record) {
+    if (record?.mode !== 'passphrase') return;
+    const minutes = await idleMinutes();
+    const { [SESSION_KEY]: entry, [DEADLINE_KEY]: deadline } = await session.get([SESSION_KEY, DEADLINE_KEY]);
+    if (entry?.recordId !== record.id || runOut(deadline, record)) return;
+    if (minutes === 0) {
+      if (deadline.at !== null) await session.set({ [DEADLINE_KEY]: deadlineFrom(record, 0) });
+      return;
+    }
+    const next = deadlineFrom(record, minutes);
+    if (deadline.at !== null && next.at - deadline.at < Math.min(10_000, minutes * 6_000)) return;
+    await session.set({ [DEADLINE_KEY]: next });
+    schedule(next.at);
+  }
+
+  // What the session holds while `record` is unlocked with `raw`: the key, and its deadline.
+  async function unlockedEntries(record, raw) {
+    const deadline = deadlineFrom(record, await idleMinutes());
+    if (deadline.at !== null) schedule(deadline.at);
+    else unschedule();
+    return { [SESSION_KEY]: { v: FORMAT, mode: 'passphrase', recordId: record.id, key: toBase64(raw) }, [DEADLINE_KEY]: deadline };
+  }
+
+  // The names of the keys a record holds, sorted.
+  const idsOf = (values) => Object.keys(cleanValues(values)).sort();
+  // The names a passphrase record lists, or null for a record written before it listed them.
+  const listedIds = (record) => (Array.isArray(record?.ids) ? record.ids.filter(isSecretId).sort() : null);
+  function holdsKeys(record) {
+    const ids = listedIds(record);
+    if (ids) return ids.length > 0;
+    if (record.pending) return true;
+    try {
+      return fromBase64(record.box.ct).length > EMPTY_BOX_BYTES;
+    } catch {
+      return true;
+    }
+  }
 
   // The stored record, checked. A record from a newer version of Narro is never overwritten.
   function parseRecord(raw) {
@@ -348,10 +476,15 @@ export function createSecretStore({
     }
   }
 
-  // The unlocked key of a passphrase record, from the session, or null while locked.
+  // The unlocked key of a passphrase record, from the session, or null while locked. Every use of the
+  // keys comes through here, so an idle lock that has run out locks them all.
   async function unlockedKey(record) {
-    const entry = await readSession();
+    const { [SESSION_KEY]: entry, [DEADLINE_KEY]: deadline } = await session.get([SESSION_KEY, DEADLINE_KEY]);
     if (entry?.v !== FORMAT || entry.mode !== 'passphrase' || entry.recordId !== record.id || typeof entry.key !== 'string') return null;
+    if (runOut(deadline, record)) {
+      expireSoon();
+      return null;
+    }
     return aesKey(fromBase64(entry.key));
   }
 
@@ -398,17 +531,18 @@ export function createSecretStore({
         if (!key) throw new SecretsLockedError();
         const box = await seal(key, clean, associatedData('passphrase', record.kdf));
         const { pending, ...rest } = record;
-        await local.set({ [STORE_KEY]: { ...rest, box } });
+        await local.set({ [STORE_KEY]: { ...rest, box, ids: idsOf(clean) } });
       }
     }
   }
 
   // Keeps keys found in old settings while the passphrase store is locked: encrypted with the device
-  // key until the next unlock folds them in.
+  // key until the next unlock folds them in. Their names join the record's list.
   async function addPending(record, found) {
     const earlier = record.pending ? await openWithDeviceKey(record.pending, 'pending') : {};
     const pending = await seal(await deviceKeys.getOrCreate(), { ...earlier, ...found }, associatedData('pending'));
-    return { ...record, pending };
+    const ids = listedIds(record);
+    return { ...record, pending, ...(ids ? { ids: [...new Set([...ids, ...idsOf(found)])].sort() } : {}) };
   }
 
   // Moves keys out of the stored settings. Returns the settings write to make with the store's, or
@@ -437,10 +571,10 @@ export function createSecretStore({
       case 'passphrase': {
         const key = await unlockedKey(record);
         if (!key) return { settings: stripped, [STORE_KEY]: await addPending(record, found) };
-        const values = await readValues(record);
-        const box = await seal(key, { ...values, ...found }, associatedData('passphrase', record.kdf));
+        const values = { ...(await readValues(record)), ...found };
+        const box = await seal(key, values, associatedData('passphrase', record.kdf));
         const { pending, ...rest } = record;
-        return { settings: stripped, [STORE_KEY]: { ...rest, box } };
+        return { settings: stripped, [STORE_KEY]: { ...rest, box, ids: idsOf(values) } };
       }
     }
     return null;
@@ -482,24 +616,30 @@ export function createSecretStore({
     return act();
   }, signal);
 
-  async function valuesNow() {
+  // All keys now, and the record they came from.
+  async function readNow() {
     const moved = await ensureMigrated();
-    const values = await readValues(parseRecord(await readLocal()));
-    if (moved) return values;
+    const record = parseRecord(await readLocal());
+    const values = await readValues(record);
+    if (moved) return { record, values };
     // Not moved yet: the keys still in the settings count, as they're the newest.
-    return { ...values, ...legacySecretsIn((await local.get('settings')).settings) };
+    return { record, values: { ...values, ...legacySecretsIn((await local.get('settings')).settings) } };
   }
+  const valuesNow = async () => (await readNow()).values;
 
   function checkId(id) {
     if (!isSecretId(id)) throw new TypeError(`Not a key name: ${String(id).slice(0, 80)}`);
   }
 
+  // A change to the keys counts as use: the idle lock starts again.
   function mutate(change) {
     return withMigrated(async () => {
       const record = parseRecord(await readLocal());
       const values = await readValues(record);
       const next = change({ ...values });
-      if (next) await writeValues(record, next);
+      if (!next) return;
+      await writeValues(record, next);
+      await touch(record).catch(() => {});
     });
   }
 
@@ -521,32 +661,46 @@ export function createSecretStore({
   async function rekey(values, passphrase, iterations) {
     const kdf = newKdf(iterations);
     const raw = await derive(passphrase, kdf);
-    const id = newRecordId();
-    const box = await seal(await aesKey(raw), cleanValues(values), associatedData('passphrase', kdf));
-    await local.set({ [STORE_KEY]: { v: FORMAT, mode: 'passphrase', id, kdf, box } });
-    await session.set({ [SESSION_KEY]: { v: FORMAT, mode: 'passphrase', recordId: id, key: toBase64(raw) } });
+    const record = { v: FORMAT, mode: 'passphrase', id: newRecordId(), kdf };
+    const clean = cleanValues(values);
+    const box = await seal(await aesKey(raw), clean, associatedData('passphrase', kdf));
+    await local.set({ [STORE_KEY]: { ...record, box, ids: idsOf(clean) } });
+    await session.set(await unlockedEntries(record, raw));
+  }
+
+  // The settings that decide which saved servers still exist, or null if there are none to go by.
+  async function storedSettings() {
+    const { settings } = await local.get('settings');
+    return settings && typeof settings === 'object' && !Array.isArray(settings) ? settings : null;
   }
 
   const api = {
     /**
      * What the person can be shown, never the keys themselves: { mode, locked, unreadable, ids,
-     * iterations, pending }. `ids` lists the keys stored (null while locked or unreadable);
-     * `iterations` is the passphrase work factor.
+     * hasKeys, iterations, pending, idleLockMinutes, lockAt }. `ids` names the keys stored, also
+     * while locked when the record lists them (null when that can't be told); `hasKeys` is whether
+     * any is stored. `iterations` is the passphrase work factor; `lockAt`, when the idle lock is due.
+     * Reading the state never counts as use.
      */
     async state() {
       await ensureMigrated();
+      const idleLockMinutes = await idleMinutes();
       let record;
       try {
         record = parseRecord(await readLocal());
       } catch {
-        return { mode: null, locked: false, unreadable: true, ids: null, iterations: null, pending: false };
+        return { mode: null, locked: false, unreadable: true, ids: null, hasKeys: true, iterations: null, pending: false, idleLockMinutes, lockAt: null };
       }
-      const base = { mode: record.mode, locked: false, unreadable: false, ids: null, iterations: record.kdf?.iterations ?? null, pending: !!record.pending };
+      const base = {
+        mode: record.mode, locked: false, unreadable: false, ids: null, hasKeys: false, iterations: record.kdf?.iterations ?? null, pending: !!record.pending, idleLockMinutes, lockAt: null,
+      };
       try {
-        return { ...base, ids: Object.keys(await readValues(record)).sort() };
+        const ids = Object.keys(await readValues(record)).sort();
+        const deadline = record.mode === 'passphrase' ? (await session.get(DEADLINE_KEY))[DEADLINE_KEY] : null;
+        return { ...base, ids, hasKeys: ids.length > 0, lockAt: Number.isFinite(deadline?.at) ? deadline.at : null };
       } catch (error) {
-        if (error instanceof SecretsLockedError) return { ...base, locked: true };
-        if (error instanceof SecretsUnreadableError) return { ...base, unreadable: true };
+        if (error instanceof SecretsLockedError) return { ...base, locked: true, ids: listedIds(record), hasKeys: holdsKeys(record) };
+        if (error instanceof SecretsUnreadableError) return { ...base, unreadable: true, hasKeys: true };
         throw error;
       }
     },
@@ -562,6 +716,25 @@ export function createSecretStore({
       ids.forEach(checkId);
       const values = await valuesNow();
       return Object.fromEntries(ids.map((id) => [id, values[id] ?? '']));
+    },
+
+    /**
+     * The key under `id`, to speak with: like get, but counts as use, so the idle lock starts again.
+     * While locked, a key the record says isn't stored is '' rather than an error, so a local server
+     * that needs no key still works.
+     */
+    async use(id) {
+      checkId(id);
+      try {
+        const { record, values } = await readNow();
+        await touch(record).catch(() => {});
+        return values[id] ?? '';
+      } catch (error) {
+        if (!(error instanceof SecretsLockedError)) throw error;
+        const ids = listedIds(parseRecord(await readLocal()));
+        if (ids && !ids.includes(id)) return '';
+        throw error;
+      }
     },
 
     /** Stores `value` under `id`; an empty value deletes it. */
@@ -608,10 +781,13 @@ export function createSecretStore({
         // The new place first, then the old one cleared: stopping in between leaves the keys readable.
         if (mode === 'remember') {
           await writeValues({ v: FORMAT, mode: 'remember' }, values);
-          await session.remove(SESSION_KEY);
+          await session.remove([SESSION_KEY, DEADLINE_KEY]);
+          unschedule();
         } else if (mode === 'session') {
           await writeValues({ v: FORMAT, mode: 'session' }, values);
           await local.set({ [STORE_KEY]: { v: FORMAT, mode: 'session' } });
+          await session.remove(DEADLINE_KEY);
+          unschedule();
         } else {
           await rekey(values, phrase, iterations ?? defaultIterations);
         }
@@ -619,21 +795,29 @@ export function createSecretStore({
     },
 
     /**
-     * Unlocks passphrase-protected keys until lock() or Chrome closes. A wrong passphrase throws
-     * WrongPassphraseError. An aborted `signal` leaves them locked. Keys kept with an older, lower
-     * work factor are re-encrypted with the current one.
+     * Unlocks passphrase-protected keys until lock(), the idle lock, or Chrome closes. A wrong
+     * passphrase throws WrongPassphraseError. An aborted `signal` leaves them locked. Keys kept with an
+     * older, lower work factor are re-encrypted with the current one. Keys of saved servers deleted
+     * while locked are dropped, and a record from before records listed their keys' names gets the list.
      */
     async unlock(passphrase, { signal } = {}) {
       await withMigrated(async () => {
         const record = parseRecord(await readLocal());
         if (record.mode !== 'passphrase') return;
-        const { raw, values } = await openWithPassphrase(record, passphrase);
+        const { raw, key, values } = await openWithPassphrase(record, passphrase);
         signal?.throwIfAborted();
+        const settings = await storedSettings();
+        const kept = settings ? Object.fromEntries(Object.entries(values).filter(([id]) => serverExists(id, settings))) : values;
         if (record.pending || record.kdf.iterations < defaultIterations) {
-          await rekey(values, checkPassphrase(passphrase), Math.max(record.kdf.iterations, defaultIterations));
-        } else {
-          await session.set({ [SESSION_KEY]: { v: FORMAT, mode: 'passphrase', recordId: record.id, key: toBase64(raw) } });
+          await rekey(kept, checkPassphrase(passphrase), Math.max(record.kdf.iterations, defaultIterations));
+          return;
         }
+        const ids = idsOf(kept);
+        if (JSON.stringify(listedIds(record)) !== JSON.stringify(ids)) {
+          const box = await seal(key, kept, associatedData('passphrase', record.kdf));
+          await local.set({ [STORE_KEY]: { ...record, box, ids } });
+        }
+        await session.set(await unlockedEntries(record, raw));
       }, signal);
     },
 
@@ -644,8 +828,43 @@ export function createSecretStore({
         try {
           mode = parseRecord(await readLocal()).mode;
         } catch {} // unreadable: dropping the unlocked key is still safe
-        if (mode === 'passphrase' || mode === null) await session.remove(SESSION_KEY);
+        if (mode === 'passphrase' || mode === null) {
+          await session.remove([SESSION_KEY, DEADLINE_KEY]);
+          unschedule();
+        }
       });
+    },
+
+    /**
+     * How long passphrase-protected keys stay unlocked without use, in minutes; 0 means until Chrome
+     * closes. Kept whichever way the keys are kept. While unlocked, the time starts again from now.
+     */
+    async setIdleLock(minutes) {
+      if (!isIdleLockMinutes(minutes)) throw new RangeError('The idle lock is a whole number of minutes, up to a day.');
+      await withLock(async () => {
+        await local.set({ [POLICY_KEY]: { v: FORMAT, idleLockMinutes: minutes } });
+        let record;
+        try {
+          record = parseRecord(await readLocal());
+        } catch {
+          return;
+        }
+        if (record.mode !== 'passphrase') return;
+        const { [SESSION_KEY]: entry, [DEADLINE_KEY]: deadline } = await session.get([SESSION_KEY, DEADLINE_KEY]);
+        if (entry?.recordId !== record.id || runOut(deadline, record)) return;
+        const next = deadlineFrom(record, minutes);
+        await session.set({ [DEADLINE_KEY]: next });
+        if (next.at !== null) schedule(next.at);
+        else unschedule();
+      });
+    },
+
+    /**
+     * Locks the keys if their idle time has run out; otherwise sets the timer for when it will. For the
+     * timer (`wake`) to call. Returns whether it locked them.
+     */
+    expire() {
+      return withLock(expireLocked);
     },
 
     /** Changes the passphrase (and optionally the work factor). Works whether locked or not. */
@@ -661,14 +880,18 @@ export function createSecretStore({
       }, signal);
     },
 
-    /** Forgets every key, in every mode, and goes back to remembering them on this device. */
+    /**
+     * Forgets every key, in every mode, and goes back to remembering them on this device. The idle
+     * lock time is a preference, not a key, so it's kept.
+     */
     async reset() {
       await withLock(async () => {
         const { settings } = await local.get('settings');
         const changes = { [STORE_KEY]: { v: FORMAT, mode: 'remember', box: null } };
         if (hasSecretFields(settings)) changes.settings = withoutSecrets(settings);
         await local.set(changes);
-        await session.remove(SESSION_KEY);
+        await session.remove([SESSION_KEY, DEADLINE_KEY]);
+        unschedule();
       });
     },
 
@@ -698,11 +921,14 @@ export function createSecretStore({
       });
     },
 
-    /** Calls `listener()` after keys change anywhere (never with the keys). Returns an unsubscribe. */
+    /**
+     * Calls `listener()` after keys, or how they're kept, change anywhere (never with the keys).
+     * Starting the idle time again isn't a change. Returns an unsubscribe.
+     */
     onChange(listener) {
       if (!onChanged) return () => {};
       const handler = (changes) => {
-        if (STORE_KEY in changes || SESSION_KEY in changes) listener();
+        if (STORE_KEY in changes || SESSION_KEY in changes || POLICY_KEY in changes) listener();
       };
       onChanged.addListener(handler);
       return () => onChanged.removeListener(handler);
@@ -743,11 +969,24 @@ function store() {
     deviceKeys: indexedDbDeviceKeys(),
     locks: globalThis.navigator?.locks ?? inProcessLocks(),
     onChanged: chrome.storage.onChanged,
+    wake: alarmWake(),
   });
   return narroStore;
 }
 
-const METHODS = ['state', 'get', 'getMany', 'set', 'delete', 'copy', 'setMode', 'unlock', 'lock', 'changePassphrase', 'reset', 'migrate', 'writeSettings', 'onChange'];
+// The idle lock's timer: an alarm, which wakes the service worker (see background.js) even after it
+// has been stopped. Chrome may run it up to a minute late; the keys are locked on time regardless,
+// as every read checks the deadline. Without the alarms permission, the next read locks them.
+function alarmWake() {
+  const alarms = globalThis.chrome?.alarms;
+  if (!alarms?.create) return null;
+  return {
+    schedule: (at) => alarms.create(KEY_LOCK_ALARM, { when: Math.max(at, Date.now() + 1000) }),
+    cancel: () => alarms.clear(KEY_LOCK_ALARM),
+  };
+}
+
+const METHODS = ['state', 'get', 'getMany', 'use', 'set', 'delete', 'copy', 'setMode', 'unlock', 'lock', 'changePassphrase', 'reset', 'setIdleLock', 'expire', 'migrate', 'writeSettings', 'onChange'];
 
 // Each method opens the store when first called; outside Narro's pages the promise rejects.
 const call = (name) => (...args) => {
@@ -763,12 +1002,13 @@ const call = (name) => (...args) => {
 export const secrets = Object.freeze(Object.fromEntries(METHODS.map((name) => [name, call(name)])));
 
 /**
- * The settings with the engine in use's key filled in, for synthesis. Only that one key is added.
- * Throws SecretsLockedError while passphrase-protected keys are locked.
+ * The settings with the engine in use's key filled in, for synthesis. Only that one key is added,
+ * and using it starts the idle lock's time again. Throws SecretsLockedError while passphrase-protected
+ * keys are locked, unless the engine's key isn't one of them (a local server without a key).
  */
 export async function withEngineKey(settings, keys = secrets) {
   const id = secretIdFor(settings);
   if (!id) return settings;
   const engine = settings.engine;
-  return { ...settings, [engine]: { ...settings[engine], apiKey: await keys.get(id) } };
+  return { ...settings, [engine]: { ...settings[engine], apiKey: await keys.use(id) } };
 }

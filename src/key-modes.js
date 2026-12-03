@@ -6,8 +6,11 @@
  * @typedef {'remember' | 'session' | 'passphrase'} KeyMode
  *
  * What the key vault reports. `locked` is only ever true in Passphrase mode. `hasKeys` says whether
- * any API key is saved, which the vault can tell even while locked.
- * @typedef {{ mode: KeyMode, locked: boolean, hasKeys: boolean, idleLockMinutes: number }} KeyVaultStatus
+ * any API key is saved, which the vault can tell even while locked. `savedIds` names the keys saved
+ * (the names, never the keys: 'openai', 'profile:<id>'), or is null when the vault can't tell.
+ * `lockAt` is when the idle lock is due (ms since 1970), or null when no idle lock is running.
+ * @typedef {{ mode: KeyMode, locked: boolean, hasKeys: boolean, idleLockMinutes: number,
+ *   savedIds: string[] | null, lockAt: number | null }} KeyVaultStatus
  */
 
 export const KEY_MODES = {
@@ -28,8 +31,17 @@ export const KEY_MODES = {
 /** A new install, and anything after a reset, keeps keys as Narro always has. */
 export const DEFAULT_KEY_MODE = 'remember';
 
-/** Passphrase mode locks the keys after this long without use. 0 means only when the browser closes. */
-export const DEFAULT_IDLE_LOCK_MINUTES = 5;
+/**
+ * Passphrase mode locks the keys after this long without use. 0, the default, means only when the
+ * browser closes: the passphrase is asked for once a session.
+ */
+export const DEFAULT_IDLE_LOCK_MINUTES = 0;
+
+/** The longest idle lock the vault accepts: a day. */
+export const MAX_IDLE_LOCK_MINUTES = 24 * 60;
+
+/** Whether `minutes` is an idle lock time the vault can keep: a whole number from 0 to a day. */
+export const isIdleLockMinutes = (minutes) => Number.isInteger(minutes) && minutes >= 0 && minutes <= MAX_IDLE_LOCK_MINUTES;
 
 export const IDLE_LOCK_CHOICES = {
   1: 'After 1 minute without use',
@@ -55,11 +67,15 @@ export const isKeyMode = (mode) => typeof mode === 'string' && Object.hasOwn(KEY
 export function normaliseStatus(status) {
   const mode = isKeyMode(status?.mode) ? status.mode : DEFAULT_KEY_MODE;
   const minutes = Number(status?.idleLockMinutes);
+  const savedIds = Array.isArray(status?.savedIds) ? status.savedIds.filter((id) => typeof id === 'string') : null;
+  const lockAt = Number(status?.lockAt);
   return {
     mode,
     locked: mode === 'passphrase' && status?.locked === true,
     hasKeys: status?.hasKeys === true,
     idleLockMinutes: Number.isFinite(minutes) && minutes >= 0 ? minutes : DEFAULT_IDLE_LOCK_MINUTES,
+    savedIds,
+    lockAt: status?.lockAt != null && Number.isFinite(lockAt) ? lockAt : null,
   };
 }
 

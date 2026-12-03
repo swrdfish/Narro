@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import { setUpKeyStorage } from '../src/key-storage.js';
-import { keyVaultAdapter } from '../src/key-vault-adapter.js';
 import {
   KEY_MODES, DEFAULT_KEY_MODE, DEFAULT_IDLE_LOCK_MINUTES, IDLE_LOCK_CHOICES, MIN_PASSPHRASE_LENGTH,
   normaliseStatus, passphraseProblem, keyErrorText, lockStateText, idleLockText,
@@ -105,12 +104,13 @@ async function setup(vault, options = {}) {
 
 // --- The defaults and the words ---------------------------------------------------------------------
 
-test('keys are remembered by default, and Passphrase locks after five minutes without use', () => {
+test('keys are remembered by default, and Passphrase asks once a session: it locks when the browser closes', () => {
   assert.equal(DEFAULT_KEY_MODE, 'remember');
-  assert.equal(DEFAULT_IDLE_LOCK_MINUTES, 5);
+  assert.equal(DEFAULT_IDLE_LOCK_MINUTES, 0);
+  assert.equal(IDLE_LOCK_CHOICES[0], 'Only when the browser closes');
   assert.equal(IDLE_LOCK_CHOICES[5], 'After 5 minutes without use');
   assert.deepEqual(Object.values(KEY_MODES).map((mode) => mode.label), ['Remember', 'Until the browser closes', 'Passphrase']);
-  assert.deepEqual(normaliseStatus(undefined), { mode: 'remember', locked: false, hasKeys: false, idleLockMinutes: 5 });
+  assert.deepEqual(normaliseStatus(undefined), { mode: 'remember', locked: false, hasKeys: false, idleLockMinutes: 0, savedIds: null, lockAt: null });
 });
 
 test('a status the vault reports is made safe to draw', () => {
@@ -118,8 +118,13 @@ test('a status the vault reports is made safe to draw', () => {
   assert.equal(normaliseStatus({ mode: '__proto__' }).mode, 'remember');
   assert.equal(normaliseStatus({ mode: 'remember', locked: true }).locked, false, 'only Passphrase mode can be locked');
   assert.equal(normaliseStatus({ mode: 'passphrase', locked: true }).locked, true);
-  assert.equal(normaliseStatus({ idleLockMinutes: -3 }).idleLockMinutes, 5);
-  assert.equal(normaliseStatus({ idleLockMinutes: 0 }).idleLockMinutes, 0, '0 is "only when the browser closes"');
+  assert.equal(normaliseStatus({ idleLockMinutes: -3 }).idleLockMinutes, 0);
+  assert.equal(normaliseStatus({ idleLockMinutes: 15 }).idleLockMinutes, 15);
+  assert.deepEqual(normaliseStatus({ savedIds: ['openai', 3, null] }).savedIds, ['openai'], 'names only');
+  assert.equal(normaliseStatus({ savedIds: 'openai' }).savedIds, null);
+  assert.equal(normaliseStatus({ lockAt: 1234 }).lockAt, 1234);
+  assert.equal(normaliseStatus({ lockAt: null }).lockAt, null);
+  assert.equal(normaliseStatus({ lockAt: 'soon' }).lockAt, null);
 });
 
 test('the page says the same as key-modes.js', () => {
@@ -166,8 +171,7 @@ test('vault errors are put into words', () => {
 
 // --- Without a vault -----------------------------------------------------------------------------
 
-test('without a vault the section stays hidden and nothing counts as locked', async () => {
-  assert.equal(await keyVaultAdapter(), null, 'no vault is connected yet');
+test("if the vault can't be reached at all, the section stays hidden and nothing counts as locked", async () => {
   const { root, storage } = await setup(null);
   assert.ok(root.hidden);
   assert.equal(storage.isLocked(), false);

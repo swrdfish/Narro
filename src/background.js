@@ -1,7 +1,8 @@
 // Service worker: routes messages between the page (content script), the offscreen audio
 // player, and chrome.tts. Kept stateless apart from chrome.storage.session so it survives restarts.
 import { getSettings, updateSettings, originsFor, PENDING_ENGINE_KEY } from './settings.js';
-import { secrets, withEngineKey, SecretsLockedError } from './secrets.js';
+import { secrets, withEngineKey, SecretsLockedError, KEY_LOCK_ALARM } from './secrets.js';
+import { KEYS_LOCKED_MESSAGE } from './key-modes.js';
 import { READER_STATE_KEY, nextReaderState, badgeFor } from './reader-state.js';
 import { captureKindle } from './kindle-capture.js';
 import { isKindleUrl } from './kindle-data.js';
@@ -14,6 +15,40 @@ const kindleRequests = new Map();
 // settings, now rather than at the first save.
 chrome.storage.session.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' })?.catch(() => {});
 secrets.migrate().catch((error) => console.error('Narro: moving API keys out of the settings failed.', error));
+
+// The idle lock (Passphrase mode): the alarm wakes this worker when the keys are due to lock. Reads
+// find them locked from the deadline on anyway; this removes the unlocked key, which every page sees.
+chrome.alarms?.onAlarm.addListener((alarm) => {
+  if (alarm.name === KEY_LOCK_ALARM) secrets.expire().catch(() => {});
+});
+secrets.expire().catch(() => {}); // after a restart of the worker, an alarm may be due already
+
+// When the keys change, lock or are reset, the player stops warming clips with the key it was given,
+// and a key looked up meanwhile is looked up again.
+let keyChanges = 0;
+secrets.onChange(() => {
+  keyChanges++;
+  toOffscreen({ cmd: 'drop-keys' }, { create: false }).catch(() => {});
+});
+
+// The settings with the engine's key, for the player, as they are now: if the keys change while it's
+// looked up, it's looked up again. While locked, says so in the words the player shows.
+async function speechSettings(settings) {
+  for (let tries = 0; ; tries++) {
+    const changes = keyChanges;
+    let speech;
+    try {
+      speech = await withEngineKey(settings);
+    } catch (error) {
+      if (error instanceof SecretsLockedError) throw new Error(KEYS_LOCKED_MESSAGE);
+      throw error;
+    }
+    if (changes === keyChanges || tries >= 2) return speech;
+  }
+}
+
+// The newest speak or stop: a speak whose key lookup is overtaken doesn't start after all.
+let speechTurn = 0;
 
 async function ensureOffscreen() {
   const contexts = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] });
@@ -114,8 +149,10 @@ async function handleFromTab(msg, tabId, title) {
         systemSpeak(tabId, msg.seq, msg.text, settings);
       } else {
         chrome.tts.stop();
+        const turn = ++speechTurn;
         // Only the key of the engine in use goes to the player; while keys are locked, the page says so.
-        const speech = await withEngineKey(settings);
+        const speech = await speechSettings(settings);
+        if (turn !== speechTurn) return { ok: true }; // stopped, or another sentence asked for, meanwhile
         await toOffscreen({ cmd: 'speak', tabId, seq: msg.seq, text: msg.text, prefetch: msg.prefetch, startAt: msg.startAt, title, settings: speech });
       }
       return { ok: true };
@@ -124,11 +161,12 @@ async function handleFromTab(msg, tabId, title) {
       return (await toOffscreen({ cmd: 'cached', texts: msg.texts, settings }, { create: false })) ?? { index: -1 };
     case 'prefetch':
       if (!system && Array.isArray(msg.texts)) {
+        const changes = keyChanges;
         const speech = await withEngineKey(settings).catch((error) => {
           if (error instanceof SecretsLockedError) return null; // nothing to warm while locked
           throw error;
         });
-        if (speech) await toOffscreen({ cmd: 'prefetch', texts: msg.texts.slice(0, 3), settings: speech });
+        if (speech && changes === keyChanges) await toOffscreen({ cmd: 'prefetch', texts: msg.texts.slice(0, 3), settings: speech });
       }
       return { ok: true };
     case 'pause':
@@ -152,6 +190,7 @@ async function handleFromTab(msg, tabId, title) {
       return { ok: true };
     }
     case 'stop':
+      speechTurn++;
       await stopSpeech();
       return { ok: true };
     case 'open-options':
