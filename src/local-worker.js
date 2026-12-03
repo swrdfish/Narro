@@ -3,14 +3,13 @@
 import { KokoroTTS, env as kokoroEnv } from 'kokoro-js';
 import { pipeline, env as transformersEnv } from '@huggingface/transformers';
 import * as ort from 'onnxruntime-web';
-import { phonemize } from 'phonemizer';
 import { workerQueue } from './local-host.js';
 import { downloadProgress } from './progress.js';
 import { KITTEN_REPO, KITTEN_SAMPLE_RATE, KITTEN_TRIM_SAMPLES, KITTEN_VOICE_IDS, kittenChunks, kittenSpeed, kittenStyle, kittenTokens, readNpz } from './kitten.js';
 import { KITTEN2_MODELS, isKitten2, joinKitten2, kitten2Files, kitten2Frontend, kitten2Languages, kitten2Pins, kitten2Style, kitten2Tokens, trimKitten2 } from './kitten2.js';
 import { createVerifiedFetch, pinnedUrl, NO_CACHE } from './model-integrity.js';
 import MODEL_PINS from './model-pins.json';
-import { loadEspeak } from './espeak-engine.js';
+import { espeakNg as allLanguagesEspeak, phonemize } from './espeak-phonemizer.js';
 import { plainPhonemes, punctuatedPhonemes } from './espeak-g2p.js';
 import { loadJapanese } from './japanese-dictionary.js';
 
@@ -127,16 +126,9 @@ function piperPath(name) {
   return `${lang.split('_')[0]}/${lang}/${speaker}/${quality}/${name}`;
 }
 
-// eSpeak NG with the other languages Narro speaks (espeak-engine.js), loaded the first time a voice
-// needs one other than English; the `phonemizer` package bundled here has English voices only.
-let espeakNg = null;
-function allLanguagesEspeak() {
-  if (!espeakNg) {
-    espeakNg = loadEspeak(new URL('espeak/espeak-ng.js', import.meta.url).href);
-    espeakNg.catch(() => { espeakNg = null; }); // a failed load is tried again next time
-  }
-  return espeakNg;
-}
+// eSpeak NG (espeak-phonemizer.js) gives the phonemes of every language but Japanese, English
+// included (kokoro-js reaches it through phonemize() too). It's loaded once, while the first model
+// that needs it loads (see needsEspeak below).
 
 // Japanese for Kitten TTS 2 (japanese-dictionary.js): UniDic and misaki's word list, shipped with
 // Narro in japanese/ and checked against their pins as they're read, then kept in memory until a
@@ -158,7 +150,8 @@ function japanese() {
 }
 
 // eSpeak phonemes for Piper and Kitten TTS Nano 0.8, punctuation kept in place: English voices
-// through the bundled `phonemizer` (as before), the others through eSpeak NG with every language.
+// through phonemize() (phoneme lines as the `phonemizer` package gave them before), the others
+// through eSpeak NG's text-to-phonemes.
 async function espeakPhonemes(text, espeakVoice) {
   if (/^en\b/i.test(espeakVoice)) return punctuatedPhonemes(text, async (piece) => (await phonemize(piece, espeakVoice)).join(' '));
   const espeak = await allLanguagesEspeak();
@@ -264,6 +257,9 @@ async function loadKitten2({ model, language = 'en', weights = 'int8' }) {
 
 // --- Dispatch -----------------------------------------------------------------------------------
 
+// Every voice but Supertonic and Kitten TTS 2's Japanese reads eSpeak's phonemes.
+const needsEspeak = (engine, options) => engine !== 'supertonic' && !(engine === 'kitten' && isKitten2(options.model) && options.language === 'ja');
+
 const LOADERS = {
   kokoro: loadKokoro,
   supertonic: loadSupertonic,
@@ -293,6 +289,8 @@ self.onmessage = workerQueue(async (data) => {
       status(`Loading ${name}…`);
       // The Japanese dictionary takes about 120 MB; it's let go with the last model that read Japanese.
       if (!(engine === 'kitten' && options.language === 'ja')) japaneseG2P = null;
+      // eSpeak NG loads beside the model, not after it; a failure shows when phonemes are needed.
+      if (needsEspeak(engine, options)) allLanguagesEspeak().catch(() => {});
       const generate = LOADERS[engine](options);
       loaded = { key, generate };
       generate.catch(() => { if (loaded?.generate === generate) loaded = null; });

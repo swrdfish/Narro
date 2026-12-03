@@ -16,6 +16,9 @@ explains the fork's changes in more depth.
 - Choose Kitten TTS 2 Nano in eight languages or Mini in 16. Both offer 4-bit and 8-bit weights.
   Mini reads Japanese using a dictionary bundled with the extension. Existing Nano 0.8 voices
   stay available. Non-English Piper voices use the multilingual phonemizer too.
+- English in-browser voices now get their pronunciations from the same eSpeak NG as the other
+  languages, whose exact source ships with each release. British English is unchanged. US English
+  says the vowel in words like "four", "more" and "board" as in "horse", as current eSpeak NG does.
 
 - Pausing as audio starts or resumes keeps your place. Resuming uses the existing clip.
   Opening the popup during a seek shows the latest reading position.

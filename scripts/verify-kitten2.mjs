@@ -4,7 +4,7 @@
 // For Nano (int8, int4) and Mini (int8, int4), in English: every file in <dir>/<model>/ (fetched
 // from its pinned revision with --download) must match the catalog's size and SHA-256; then two voices
 // each speak a sentence through the same code the extension runs (kitten2.js's front end with the
-// bundled eSpeak NG, ONNX Runtime Web), and the audio must be neither silent, clipped flat, nor of
+// eSpeak NG Narro ships, ONNX Runtime Web), and the audio must be neither silent, clipped flat, nor of
 // an implausible length. The WAVs are written to <dir>. With --asr, Whisper (tiny.en, through
 // Transformers.js) transcribes each clip and the word error rate against the text is reported.
 // With --languages, instead: every other language each model is offered in (int8), one sentence,
@@ -14,13 +14,13 @@
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import * as ort from 'onnxruntime-web';
-import { phonemize } from 'phonemizer';
 import { readNpz } from '../src/kitten.js';
 import {
   KITTEN2_MODELS, joinKitten2, kitten2Files, kitten2Frontend, kitten2Style, kitten2Tokens, kitten2Url, kitten2Voices, sha256Hex, trimKitten2,
 } from '../src/kitten2.js';
 import { toWav } from '../src/engines.js';
 import { espeakEngine } from '../src/espeak-engine.js';
+import { englishPhonemizer } from '../src/espeak-phonemizer.js';
 import { kitten2Languages } from '../src/kitten2.js';
 import { loadJapanese } from '../src/japanese-dictionary.js';
 
@@ -89,6 +89,14 @@ function wordErrorRate(reference, hypothesis) {
   }
   return row[h.length] / r.length;
 }
+
+// The eSpeak NG Narro ships (untrimmed here: the same build), as src/espeak-phonemizer.js uses it.
+let espeakPromise = null;
+const shippedEspeak = () => {
+  espeakPromise ??= import('@echogarden/espeak-ng-emscripten').then(async ({ default: create }) => espeakEngine(await create({})));
+  return espeakPromise;
+};
+const { phonemize } = englishPhonemizer(shippedEspeak);
 
 for (const [model, weights] of languages ? [] : TARGETS) {
   const spec = KITTEN2_MODELS[model];
@@ -193,8 +201,7 @@ function charErrorRate(reference, hypothesis) {
 }
 
 if (languages) {
-  const { default: create } = await import('@echogarden/espeak-ng-emscripten');
-  const espeakNg = espeakEngine(await create({}));
+  const espeakNg = await shippedEspeak();
   let whisper = null;
   if (asr) {
     const { pipeline } = await import('@huggingface/transformers');

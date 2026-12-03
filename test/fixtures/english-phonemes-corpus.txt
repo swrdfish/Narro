@@ -1,0 +1,1698 @@
+Hello world
+The quick brown fox jumps over the lazy dog.
+I read the book yesterday, and I will read it again tomorrow.
+Dr. Smith lives at 221B Baker Street, London NW1 6XE.
+It costs $3.50, or £2.99 in the UK.
+The meeting is at 10:30 a.m. on Tuesday, 4th July 2026.
+She was born on 12/03/1987 and moved in 1999.
+Call me at +1 (555) 123-4567 or email jane.doe@example.com.
+Visit https://www.example.org/path?query=1 for details.
+The temperature dropped to -5°C overnight; that's 23°F.
+About 45% of respondents said yes & 30% said no.
+He scored 1,234,567 points in the 3rd round.
+Version 2.10.3 fixes bug #42.
+NASA, the FBI and UNESCO were mentioned; so was the BBC.
+They're going to record a new record at the record shop.
+The wind was too strong to wind the sail.
+I object to that object being here.
+Please lead the way; the pipe is made of lead.
+The dove dove into the bushes.
+We must polish the Polish furniture.
+A minute later he saw a minute insect.
+The bandage was wound around the wound.
+Don't, won't, can't, shouldn't've, y'all, ma'am, o'clock.
+The children's toys and the Joneses' car.
+Mr. and Mrs. O'Brien met Ms. McDonald at St. Paul's.
+Louis XIV reigned in the 17th century; World War II ended in 1945.
+"Stop!" she shouted. "Why?" he asked.
+Well... I'm not sure — maybe (just maybe) we'll go.
+Rock 'n' roll is here to stay!
+The state-of-the-art, well-known, twenty-one-year-old system.
+e.g. this, i.e. that, etc.
+Isn't it wonderful? Yes! Absolutely.
+1st, 2nd, 3rd, 4th, 11th, 12th, 13th, 21st, 22nd, 101st.
+0, 7, 13, 99, 100, 1000, 10000, 1000000, 3.14159.
+Their phonemes are /ˈfoʊniːmz/ in IPA.
+I ❤️ New York 🗽 and pizza 🍕.
+CamelCaseWords and snake_case_words and kebab-case-words.
+THIS SENTENCE IS IN CAPITAL LETTERS.
+Llanfairpwllgwyngyll is a village in Wales.
+Schadenfreude, déjà vu, café, naïve, façade, jalapeño.
+Tchaikovsky, Nietzsche, Dvořák and Saint-Saëns.
+Worcestershire sauce, Leicester Square, Greenwich, Edinburgh.
+Kitten TTS, Kokoro, Piper and Supertonic speak in the browser.
+The quick brown fox, which was very quick, jumped; then it ran.
+How much wood would a woodchuck chuck if a woodchuck could chuck wood?
+She sells seashells by the seashore.
+Antidisestablishmentarianism is a long word.
+The year 1066, the years 1990s, the '80s and the 2000s.
+At 3 p.m., 15:45, and noon.
+It weighs 5 kg, 12 lb, 3 oz and measures 2.5 cm by 4 in.
+A, B, C, D, E, F, G; x, y, z.
+I.B.M., U.S.A., U.K., A.I.
+Hmm, uh-huh, oh, ah, ugh, wow!
+The café's crème brûlée was exquisite.
+Is it GIF or JIF? SQL or sequel?
+He lives on 5th Ave. near Apt. 3B.
+Tab	separated	words
+Line one; line two: line three.
+‘Curly quotes’ and “double curly quotes”.
+Price: €100, ¥2000, ₹500.
+Fractions like 1/2, 3/4 and 2/3.
+Ellipsis… and an em—dash and an en–dash.
+WiFi, iPhone, eBay, YouTube, LinkedIn.
+x86-64, MP3, 4K, COVID-19, H2O, CO2.
+The ratio was 3:1 and the score 2-1.
+A Voices field takes the names your server accepts, separated by commas (a blend such as afbella+afsky counts as one), and Voice is now a dropdown of those and any the server reports.
+A full settings page in a tab, with sections for Voices, Reading, API keys and Shortcuts & help.
+A longer paragraph is split at sentence ends into parts of about equal length; paragraphs are never joined.
+A new popup for reading: read the page or just the selection (with its word count and reading time), pause, stop, jump to the start of any paragraph, and change the voice, its model, the saved server and the speed.
+A provider that bills per character, like ElevenLabs, gets per1kCharacters beside its perMinute estimate.
+A saved Turbo v2.5 selection moves to Flash v2.5.
+A timer shows while it waits, and pressing the button again cancels it.
+Add Eleven v4 and Eleven v4 Turbo.
+An address that doesn't answer clears the old server's names.
+An idle worker releases the loaded model while preserving the download cache.
+An unpacked extension is identified by its path, so moving or renaming the folder makes the browser treat it as a different extension, without your settings.
+Automatic previews for paid voices and servers with unknown costs each have their own opt-in.
+Being optional, it shouldn't add a warning when the extension is installed or updated (not yet checked).
+Both the popup and the on-page player can jump to a paragraph.
+By default the player asks before it sends that sentence to a paid or unknown-cost backup.
+Check that your use complies with them.
+Choose Cancel to keep Narro loaded: it only works while developer mode is on.
+Choose up to three fallback voices.
+Chrome may show a "Disable developer mode extensions" prompt when it starts.
+Cloud and saved-server credentials have their own encrypted or session-only storage.
+Copy details copies the report shown in the player.
+Decorative fonts, very small text and illustrations reduce accuracy.
+Double-click or Home forgets it for that site.
+During an upgrade, Narro migrates existing credentials and continues to use the selected engine and voice.
+Each cloud model shows what a minute of speech costs under its name, on the provider's standard paid tier.
+Each saved server has a name, address, API key, model, voice list and its own chosen voice.
+Editing the voice list or an API key no longer restarts the sentence being read.
+ElevenLabs bills the text rather than the audio, so its prices also give per1kCharacters, the rate it bills per 1,000 characters.
+ElevenLabs speech models and pricing The four in-browser engines use a file manifest with pinned upstream revisions, byte sizes and SHA-256 checksums.
+Every action is pinned to an exact commit, with its version in a comment, and Dependabot proposes updates monthly.
+Existing Turbo v2.5 selections move to Flash v2.5.
+Filter by language and accent where the catalog provides them.
+For every engine, changing the API key mid-reading no longer restarts the sentence either.
+Free previews can play automatically.
+From a release: download the new zip and unzip it over the same folder, replacing its files.
+Gemini's 30 built-in voices appear first, with Google's extended voice library available using your key.
+If Chrome cannot write its cache, a voice can finish reading online and need another download later.
+If a voice fails, reading can continue at the same sentence.
+If you change voices or switch saved servers while Chrome is asking for access, granting the earlier request no longer switches you back.
+In the popup, the Server list appears once there's more than one, next to Voice, with a Manage servers… link to the settings page.
+It adds the speech models OpenAI and Google released in 2026, shows what each model costs, retires models on schedule and can read just the text you select.
+It can turn the page slightly early, while the page's last sentence is still playing, so there's no pause.
+It is not on the Chrome Web Store: download it from Releases or build it, then load it as an unpacked extension, see Install.
+It makes one attempt, so a wrong voice or model shows the server's own message at once.
+It starts from the original's 1.3.1 release (commit 037cca7) and brings the cloud voices up to date: by late 2026, every model they offered was deprecated, and some had already been shut down.
+It then reads the recognized text with your chosen voice.
+Its Voice list has the names you type under Voices, separated by commas, then any the server's /v1/audio/voices reports.
+Its published approximations are about $0.08 per minute for v4 and $0.04 per minute for v4 Turbo.
+Keys can be remembered on this device, kept for one browser session, or encrypted with a passphrase.
+Kindle is a trademark of Amazon.com, Inc.
+Landing page runs only in the original repository, whose site it publishes.
+Local server: Voice and model lookups send the API key when one is set, and give up after 5 seconds.
+Longer paragraphs are split at sentence ends into parts of about equal length.
+Mini reads Japanese using a dictionary bundled with the extension.
+Models retire on schedule.
+Move or minimise the player.
+Moving the player saves its position for that host name in local extension storage.
+Narro has no analytics, accounts or servers of its own.
+Narro keeps up to 100 such positions.
+Narro reads exactly what's highlighted, even outside the main article, and stops at its end.
+Narro's own source files are released under the MIT License, except The built extension also includes third-party components under their own licences, including eSpeak NG (GPL-3.0-or-later), used for phonemes by Kokoro, Piper and Kitten TTS.
+Non-English Piper voices use the multilingual phonemizer too.
+Only onnxruntime-node's install script uses it, and that still works with tar 8.
+Open a page with text, click the Narro icon, choose a voice engine, then Read this page.
+OpenAI Realtime stopped after the first passage with "Ephemeral token already used".
+OpenAI's GPT-Live models.
+OpenAI: deprecations OpenAI: text-to-speech guide OpenAI: Realtime over WebSocket OpenAI: pricing Gemini API: deprecations Gemini API: speech generation Gemini API: pricing ElevenLabs: API pricing ElevenLabs: Text to Speech API, for its approximation a minute ElevenLabs: models
+Paid voices and local servers with unknown costs have separate opt-ins for automatic previews.
+Pin the downloads for Kokoro, Supertonic, Piper and Kitten to specific revisions.
+Pressing the handle opens Position, to put it at the bottom centre or in a corner, where it stays when the window changes size.
+Previous and next still step one sentence.
+Push the commit and the tag: git push --follow-tags.
+Read just the selection.
+Reading positions: Narro stores a short fingerprint of the last sentence you heard on each page, plus its position, for up to 200 pages.
+Release notes come from the changelog.
+Releases from 1.5.0 on are built by GitHub from this repository's code.
+Resumes where you left off on each page.
+Save several servers, or the same server with different models, each with its own name, voice list and chosen voice, and switch between them from the popup's Server list.
+Search by name, language or accent.
+See CONTRIBUTING.md for guidelines.
+Select text and right-click → Read aloud from here.
+Set them up on the settings page with Add server and Delete.
+Several servers, or models, saved and switched between.
+Starting or jumping still begins with two single sentences, so speech starts quickly.
+Test runs on pull requests and on pushes to master, once per change, with a read-only token.
+Text you have read aloud: with a cloud voice, the text is sent to that provider (OpenAI, ElevenLabs or Google) under your account and their terms.
+That's possible because the extension can now ask for access to any http:// or https:// host.
+The 3.8 models answer with a complete WAV file where the earlier ones sent bare samples, so the code now keeps a WAV as it is and only wraps samples that arrive without a header.
+The Fallbacks section saves up to three ordered voices.
+The OpenAI Realtime connection over a whole page.
+The arrow keys move between the cards and Space or Enter chooses one, so looking never asks Chrome for access.
+The downloaded files stay cached, so the next passage can load the model again offline.
+The figures are in the cost section of src/models.json, with the date each later price starts, and the picker shows the one in force: Both Gemini prices double on 1 January 2027.
+The first time the settings page opens, the server in use becomes the first saved server.
+The full settings page lets you change the delay or keep the model loaded.
+The local server changes against a real server.
+The model reads by request rather than by design: OpenAI says instructions "are not guaranteed to be followed", so a passage may occasionally be reworded.
+The next passage uses the cached model files.
+The original project's listing installs the original version, without this fork's changes, so install this fork by loading it as an unpacked extension.
+The patterns only matched forward slashes, so on Windows the rewrite was skipped.
+The player returns to your shared position from earlier versions, or to the bottom centre if you have none.
+The popup can also pause, resume and stop reading.
+The project website directs readers to the fork's release ZIP and explains unpacked installation.
+The server can be on another computer on your network, or behind an https:// address, not just this computer.
+The site no longer loads the original project's analytics.
+The toolbar popup shows the current reading, voice and speed.
+These models have ten voices, where the speech endpoint has thirteen: fable, nova and onyx are not available, so the voice list follows the chosen model and an unavailable voice becomes marin.
+They read less exactly.
+This can happen on Windows with a long Chrome profile path.
+This fork is not published on the Chrome Web Store.
+To change the delay, choose an in-browser voice in the full settings page and use Unload the voice model.
+To make a permanent change, edit src/models.json and run npm run build.
+Turn on Developer mode with the switch at the top right.
+Use a cloud voice with your own API key, or a voice that runs entirely in your browser, with no account and no server.
+Voice engines are cards that say what each costs (from the chosen model's price, and for ElevenLabs its rate per 1,000 characters), whether it works offline and what it downloads; a local server's cost is shown as unknown.
+What changed in each version of this fork of Narro.
+When a voice fails, the player can continue at the same sentence and asks before using a paid or unknown-cost backup by default.
+With OpenRouter, it goes to OpenRouter and the model's provider.
+You can also drag the handle or move it with the arrow keys.
+gpt-realtime-2.1 read a passage in Chrome, then failed on the next over a reused temporary key.
+leaves it out, and a saved choice of it becomes the engine's default model.
+socket, plus the settings migration, the cost text and the date logic.
+{ "cost": { "openai": { "gpt-realtime-2.1-mini": { "prices": [{ "perMinute": 0.024 }] } }, "elevenlabs": { "elevenv4": { "prices": [{ "perMinute": 0.08, "per1kCharacters": 0.08 }], "estimated": true } } } } A model that will shut down has its date in SHUTSDOWN in src/settings.js.
+A
+AI
+API
+APIs
+About
+Actions
+Add
+Added
+Adding
+After
+Amazon
+Amazon's
+An
+Any
+Anyone
+Architecture
+At
+Audio
+Auto
+Automatic
+Available
+BG
+Because
+Being
+Both
+Brave
+Build
+Building
+Buying
+By
+CHANGELOG
+CHANGES
+CLI
+CLOUD
+CONTRIBUTING
+CPU
+CS
+Cancel
+Change
+Changed
+Changelog
+Changes
+Check
+Choose
+Chrome
+Chrome's
+Chromium
+Click
+Clicking
+Cloud
+CodeQL
+Copy
+Cost
+Costs
+Current
+Custom
+DOWN
+December
+Decorative
+Delete
+Dependabot
+Dependencies
+Deprecated
+Design
+Developer
+Development
+Device
+Disable
+Documents
+Double-click
+Download
+During
+ES
+Each
+Edge
+Editing
+Either
+Eleven
+ElevenLabs
+ElevenLabs'
+Engine
+English
+Enter
+Ephemeral
+Error
+Every
+Existing
+FORK
+Face
+Fallbacks
+FastAPI
+Features
+Feedback
+Filter
+Fixed
+Flash
+Flash-Lite
+For
+Found
+Free
+French
+From
+GPL
+GPL's
+GPL-
+GPT-Live
+GPU
+Gemini
+Gemini's
+Git
+GitHub
+GitHub's
+Google
+Google's
+HTTP
+Hardened
+Home
+How
+Hugging
+ID
+IDs
+If
+In
+Inc
+Install
+It
+Its
+January
+Japanese
+July
+Jump
+KEYS
+Keep
+Keeps
+Keys
+Kindle
+Kindle's
+Kitten
+Kokoro
+Kokoro-
+Kokoro-FastAPI
+Kokoro-FastAPI's
+Korean
+LICENSE
+LR
+LW
+Landing
+Leda
+Lessac
+Licence
+Licences
+License
+Linux
+Load
+Local
+Longer
+Lookups
+M
+MB
+MIT
+MODELS
+Manage
+Manager
+Manifest
+Memory
+Mini
+Mini's
+Model
+Models
+Most
+Move
+Moving
+Multilingual
+NG
+NOTICES
+Nano
+Narro
+Narro's
+Natural
+New
+Next
+No
+Node
+Node's
+Non-English
+None
+Not
+Notes
+November
+OCR
+OFF
+One
+Online
+Only
+Open
+OpenAI
+OpenAI's
+OpenAI-compatible
+OpenRouter
+Or
+Other
+PARTY
+POST
+Paid
+Passphrase
+Per
+Pin
+Piper
+Play
+Player
+Point
+Popular
+Portuguese
+Position
+Press
+Pressing
+Preview
+Previous
+Prices
+Privacy
+Pro
+Problems
+Push
+PyPI
+README
+README's
+RETIRED
+Read
+Reader
+Readers
+Reading
+Realtime
+Refreshing
+Release
+Released
+Releases
+Releasing
+Reloading
+Remember
+Removed
+Report
+Resumes
+Retirement
+Run
+SHA
+SHA-
+SHUTS
+SUMS
+Save
+Saved
+Search
+See
+Select
+Send
+Sentence
+September
+Server
+Servers
+Set
+Setting
+Settings
+Several
+Shortcuts
+So
+Sources
+Space
+Spanish
+Speech
+Start
+Starting
+Status
+Store
+Subsequent
+Summary
+Supertonic
+Supports
+System
+TAB
+THIRD
+TTS
+Task
+Tesseract
+Test
+Tests
+Text
+That
+That's
+The
+Then
+These
+They
+They're
+This
+To
+Toolbar
+Turbo
+Turn
+UI
+URLs
+US
+US-lessac-medium
+Unload
+Unreleased
+Unzip
+Updating
+Use
+V
+Varies
+Versions
+Voice
+Voices
+WAV
+Watch
+Web
+WebAssembly
+WebGPU
+WebRTC
+WebSocket
+What
+What's
+When
+While
+Whole
+Why
+Wider
+Windows
+With
+Workflows
+You
+Your
+ZIP
+a
+about
+accent
+accepts
+access
+account
+accounts
+accuracy
+across
+action
+actions
+activeLocalProfile
+add
+added
+address
+addresses
+adds
+af
+affiliated
+after
+again
+against
+ai
+alerts
+align
+all
+allowing
+alone
+along
+alongside
+aloud
+already
+also
+alt
+amazon
+an
+analytics
+and
+another
+answer
+answers
+any
+anywhere
+api
+appear
+appears
+applies
+approval
+approximation
+approximations
+archive
+archives
+are
+arrive
+arrow
+article
+as
+ask
+asked
+asking
+asks
+assumed
+at
+attempt
+attestation
+audio
+automated
+automatic
+automatically
+available
+b
+back
+background
+backup
+backups
+badge
+bar
+bare
+based
+be
+because
+becomes
+been
+before
+begins
+behaviours
+behind
+being
+bella
+belong
+belongs
+below
+beside
+better
+between
+billed
+bills
+blend
+block
+book
+both
+bottom
+box
+br
+brave
+break
+brings
+broken
+browse
+browser
+buffer
+bug
+build
+build-time
+builds
+built
+built-in
+bundled
+but
+button
+buttons
+buys
+by
+byte
+cache
+cached
+caches
+called
+can
+can't
+cancels
+cannot
+capability
+card
+cards
+carries
+catalog
+category
+cca
+cd
+center
+centre
+change
+changed
+changelog
+changes
+changing
+character
+characters
+charge
+check
+checked
+checkout
+checks
+checksum
+checksums
+choice
+choices
+choose
+chooser
+chooses
+choosing
+chosen
+chrome
+chunks
+ci
+circular
+clears
+cli
+click
+client
+clip
+clone
+closing
+cloud
+co
+code
+column
+com
+combines
+come
+comes
+commas
+comment
+commit
+commits
+compare
+compares
+complete
+completes
+complies
+components
+computer
+computer's
+computers
+configure
+configured
+connecting
+connection
+consecutive
+containing
+content
+contents
+context
+continue
+continues
+controls
+conversation
+conversational
+copied
+copies
+copy
+corner
+cost
+costs
+couldn't
+count
+counts
+covers
+creates
+credentials
+current
+currently
+custom
+cut
+data
+date
+dates
+day
+de
+dearer
+decides
+default
+delay
+demo
+demo-readme
+deprecated
+deprecations
+depth
+describes
+design
+detail
+details
+dev
+developer
+developers
+device
+diagnostic
+dictionary
+didn't
+differ
+different
+directs
+disagree
+dist
+div
+docs
+document
+documentation
+does
+doesn't
+don't
+done
+double
+double-click
+down
+download
+downloadMB
+downloaded
+downloading
+downloads
+drag
+dragged
+draw
+dropdown
+dropdowns
+dropped
+dry
+dummy
+e
+eSpeak
+each
+earlier
+early
+edge
+edit
+edits
+eight
+either
+element
+eleven
+elevenlabs
+else
+elsewhere
+empty
+en
+encrypted
+encrypts
+end
+endorsed
+endpoint
+ends
+engine
+engine's
+engines
+entered
+entirely
+entry
+equal
+error
+esbuild
+espeak
+estimate
+estimated
+estimates
+etc
+even
+events
+ever
+every
+everything
+exact
+exactly
+example
+except
+exercised
+existing
+expect
+explains
+extended
+extension
+extension's
+extensions
+fable
+factor
+facts
+failed
+fails
+fallback
+falling
+fast
+features
+feedback
+female
+fetch
+fewer
+field
+fields
+figure
+figures
+file
+file's
+files
+filled
+filters
+fingerprint
+finish
+finished
+first
+five
+fix
+fixed
+fixes
+flaws
+floating
+flowchart
+flows
+focus
+folder
+follow
+followed
+follows
+fonts
+for
+force
+forget
+forgets
+forgotten
+fork
+fork's
+forward
+found
+four
+framework
+free
+free-text
+from
+front
+full
+g
+gemini-
+gemini-api
+generateContent
+generation
+gets
+gh
+git
+github
+gitignore
+give
+given
+gives
+goes
+gone
+google
+gpt-
+gpt-live-
+gpt-live-not-offered
+gpt-realtime-
+granting
+groups
+guaranteed
+guide
+guidelines
+guides
+gz
+had
+hand
+handle
+happen
+happened
+happens
+has
+hashes
+hasn't
+have
+headed
+header
+headers
+hear
+heard
+hears
+height
+held
+help
+here
+hidden
+high-quality
+highlighted
+highlighting
+highlights
+history
+holds
+host
+hour
+how
+href
+html
+http
+https
+huggingface
+icon
+icons
+idea
+identical
+identified
+idle
+if
+ignores
+illustrations
+images
+img
+immediately
+in
+in-browser
+include
+includes
+including
+incur
+independent
+inside
+install
+installation
+installed
+installs
+instead
+instructions
+into
+intonation
+invalid
+io
+is
+isn't
+issue
+issues
+it
+it's
+item
+its
+itself
+job
+joined
+jpg
+js
+jsdom
+json
+jump
+jumping
+just
+kCharacters
+keep
+keeps
+kept
+key
+keyboard
+keys
+kind
+kindle-cloud-reader
+known
+label
+lack
+landing
+language
+languages
+last
+late
+later
+latest
+least
+leave
+leaves
+left
+length
+less
+lets
+library
+licences
+like
+limits
+line
+link
+list
+listed
+listening
+listing
+lists
+load
+loaded
+loading
+loads
+local
+local-server
+local-worker
+localServer
+localServerProfiles
+localhost
+locally
+locked
+locks
+logic
+long
+longer
+looking
+lookup's
+lookups
+lower
+machines
+made
+main
+make
+makes
+manifest
+manual
+many
+maps
+marin
+master
+match
+matched
+may
+md
+meanwhile
+measured
+measurements
+medium-quality
+memory
+memoryMB
+menu
+mermaid
+message
+messages
+mid-reading
+midnight
+migrates
+migration
+mini
+minimise
+minimised
+minute
+minutes
+missing
+misspelt
+mjs
+mock
+mock-speech-server
+mode
+model
+model's
+models
+modules
+monthly
+more
+most
+move
+moved
+moves
+moving
+much
+multilingual
+muted
+name
+names
+narration
+narro
+narro-
+narro-espeak-source-
+need
+needed
+needs
+neither
+network
+never
+new
+newest
+next
+no
+node
+nodejs
+none
+not
+not-verified
+noted
+notes
+nothing
+notices
+nova
+now
+npm
+number
+o-mini-tts
+object
+observed
+occasionally
+of
+off
+off-centre
+offer
+offered
+offers
+offline
+offscreen
+old
+older
+on
+on-device
+on-page
+once
+one
+ones
+online
+only
+onnxruntime-node
+onnxruntime-node's
+onyx
+open
+openai
+openaiVoicesFor
+openrouter
+opens
+opt-in
+opt-ins
+opting
+optional
+options
+or
+order
+ordered
+org
+origin
+original
+original's
+other
+others
+out
+output
+outside
+over
+overridden
+overrides
+overview
+overwrites
+own
+p
+pace
+package
+packages
+page
+page's
+pages
+paid
+paragraph
+paragraphs
+part
+parts
+passage
+passphrase
+passphrase-protected
+past
+path
+paths
+patterns
+pause
+pausing
+peak
+per
+per-minute
+perMinute
+permanent
+permission
+phonemes
+phonemizer
+phonemizer-port
+picker
+pin
+pinned
+pins
+piper
+piper-voices
+pitch
+place
+placement
+plain
+plain-text
+platform
+play
+playback
+player
+player's
+playing
+plays
+plus
+png
+policy
+popup
+popup's
+port
+position
+positions
+possible
+prebuilt
+preferences
+preserved
+preserves
+preserving
+press
+presses
+pressing
+preview
+previews
+previous
+previously
+price
+prices
+pricing
+privacy
+problem
+profile
+progress
+project
+project's
+prompt
+proposes
+protect
+prototypes
+provenance
+provider
+provider's
+providers
+providers'
+provides
+published
+publishes
+publishing
+pull
+puppeteer-core
+push
+pushes
+put
+puzzle-piece
+quick
+quickly
+quiet
+rate
+rates
+rather
+re-enter
+reach
+read
+read-only
+reader
+readers
+reading
+reads
+real
+realtime
+rebuild
+rebuilding
+rebuilds
+receives
+recognition
+recognized
+records
+redistributed
+reduce
+regional
+release
+release's
+released
+releases
+reload
+remain
+remember
+remembered
+remote
+removed
+removes
+remsky
+renaming
+reopen
+replaced
+replacement
+replacements
+replaces
+replacing
+report
+reported
+reports
+repository
+repository's
+request
+requested
+requests
+require
+requires
+reset
+response
+restart
+restarting
+restarts
+restricted
+resume
+retire
+retired
+retires
+retrieves
+retry
+return
+returns
+reuse
+reused
+reviewed
+revisions
+reword
+reworded
+rewrite
+rewrites
+rhasspy
+right
+right-click
+rise
+roughly
+rounded
+run
+runner
+running
+runs
+runtime
+same
+sample
+samples
+save
+saved
+saved-server
+saves
+say
+says
+schedule
+scheduled
+script
+scripts
+scrolls
+searchable
+second
+seconds
+secrets
+section
+sections
+security
+see
+seek
+select
+selectable
+selected
+selection
+selections
+send
+sends
+sent
+sentence
+sentences
+separate
+separated
+separator
+sequence
+server
+server's
+servers
+servers'
+service
+session
+session-only
+sessions
+set
+settings
+setup
+several
+sh
+share
+shared
+sharp
+shipped
+ships
+short
+shortcuts
+shouldn't
+show
+showed
+showing
+shown
+shows
+shut
+shutdown
+shuts
+silence
+since
+single
+sit
+site
+site's
+sits
+size
+sizes
+sk-or-test
+sk-test
+skipped
+sky
+slashes
+sleep
+slightly
+slow
+slower
+small
+so
+socket
+socket's
+some
+something
+sound
+source
+speak
+speaks
+specific
+speech
+speech-generation
+speed
+spent
+split
+spoken
+src
+stand-in
+stand-ins
+standard
+start
+started
+starts
+status
+stay
+stays
+step
+still
+stop
+stopped
+stops
+storage
+store
+stored
+stores
+story
+straight
+style
+sub
+subgraph
+subprotocols
+such
+suggestions
+suggests
+suite
+support
+supports
+svg
+switch
+switched
+switches
+switching
+synthesizes
+synthetic
+system
+tab
+table
+tag
+tags
+takes
+taking
+tar
+td
+temporary
+ten
+terms
+test
+testing
+tests
+text
+text-to-speech
+text-to-speech-api
+than
+that
+that's
+the
+their
+them
+then
+there
+there's
+these
+they
+third-party
+thirteen
+this
+those
+though
+thought
+three
+through
+tier
+tier's
+time
+timer
+to
+token
+tokens
+too
+toolbar
+top
+touch
+tr
+track
+trademark
+travels
+treat
+tried
+true
+try
+trying
+tts-
+turn
+turns
+two
+txt
+type
+uk
+unasked
+unavailable
+unchanged
+under
+unit
+unknown
+unknown-cost
+unloads
+unlocked
+unlocking
+unpacked
+until
+unzip
+unzipped
+up
+update
+updated
+updates
+upgrade
+upgrading
+upstream
+use
+used
+user's
+uses
+using
+v
+validation
+values
+variation
+vault
+verifiable
+verification
+verified
+verify
+version
+version's
+versions
+very
+visible
+voice
+voice-websockets
+voices
+voices'
+wait
+waiting
+waits
+want
+warning
+was
+wasm
+watch
+way
+web
+webgpu
+website
+weights
+were
+weren't
+what
+what's
+whatever
+when
+where
+whether
+which
+while
+whole
+whose
+why
+width
+will
+window
+wins
+with
+within
+without
+word
+words
+work
+worker
+workflow
+workflows
+working
+works
+wrap
+wraps
+write
+wrong
+wrote
+yet
+yml
+you
+you'll
+you're
+you've
+your
+yourself
+zip

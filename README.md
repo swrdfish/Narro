@@ -266,7 +266,8 @@ After a rebuild, reload Narro at `chrome://extensions`, then reload the tab you'
 
 The tag starts the Release workflow. It tests and packages the extension, then publishes the release
 with the extension ZIP and a separate `narro-espeak-source-<version>.tar.gz` containing the source
-and build scripts for the engine under `dist/espeak/`. The workflow rebuilds the engine and compares
+and build scripts for the engine under `dist/espeak/` (Narro's only eSpeak NG, for English and the
+other languages). The workflow rebuilds the engine and compares
 both shipped files byte for byte. Each archive has a checksum in `SHA256SUMS.txt` and a provenance
 attestation. Release notes come from the changelog. It stops if the tag, `package.json` and `manifest.json` disagree, or the changelog has no
 section for the version. To check a release without publishing one, run the workflow by hand from

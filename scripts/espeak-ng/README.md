@@ -78,9 +78,9 @@ the npm one in both files, so the rebuild is exactly what is in `dist/espeak/`.
 Twice from clean work directories (the second from a fresh clone, with the Docker images already
 built), the source archive and both files came out byte-identical.
 
-Not covered here: the eSpeak NG compiled into the `phonemizer` package (bundled into
-`dist/local-worker.js`, for English), whose revision and build aren't recorded (see
-`THIRD_PARTY_NOTICES.md`). It is the other eSpeak NG in Narro's build.
+This is Narro's only eSpeak NG, English included. Up to Narro 1.7 English went through the
+`phonemizer` package, which compiles in an eSpeak NG of unrecorded revision; `build.mjs` now puts
+`src/espeak-phonemizer.js` in its place and fails if any other copy of eSpeak NG reaches `dist/`.
 
 ## Licences
 
