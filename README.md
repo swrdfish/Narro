@@ -24,7 +24,7 @@ spoken. Use a cloud voice with your own API key, or a voice that runs entirely i
 with no account and no server. It also supports Kindle Online Reader.
 
 <p align="center">
-  <a href="https://swrdfish.github.io/Narro/"><img src="docs/demo-readme.jpg" width="720" alt="Watch the demo: Narro reads a short story aloud and highlights each sentence"></a>
+  <a href="https://swrdfish.dev/Narro/"><img src="docs/demo-readme.jpg" width="720" alt="Watch the demo: Narro reads a short story aloud and highlights each sentence"></a>
   <br>
   <sub>Watch a demo</sub>
 </p>

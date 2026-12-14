@@ -49,7 +49,7 @@ PRIVATE BY DEFAULT
 • With a cloud voice, only the text you ask Narro to read is sent, and only to the provider you chose, using your own key.
 • API keys stay in your browser and are never synced.
 • No accounts, no analytics, no servers of our own.
-Privacy policy: https://swrdfish.github.io/Narro/privacy.html
+Privacy policy: https://swrdfish.dev/Narro/privacy.html
 
 FREE AND OPEN SOURCE
 Narro is free and MIT-licensed. Source code, issues and ideas: https://github.com/swrdfish/Narro
